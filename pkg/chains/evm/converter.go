@@ -44,15 +44,15 @@ type Converter struct {
 // Compile-time guarantee that Converter implements chains.Converter.
 var _ chains.Converter = (*Converter)(nil)
 
-// NewConverter creates a Converter for the chain cfg names. It returns
-// config.ErrChainUnset when cfg is nil or has no chain name or network.
+// NewConverter creates a Converter for the chain and mode cfg names. It
+// returns config.ErrChainUnset when cfg is nil or has no chain name or network.
 func NewConverter(cfg *config.Config) (*Converter, error) {
-	prefix, err := chainPrefixFromConfig(cfg)
+	collections, err := collectionNamesFromConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
 	return &Converter{
-		collections: NewCollectionNames(prefix),
+		collections: collections,
 		cfg:         cfg,
 	}, nil
 }
@@ -289,28 +289,36 @@ func (c *Converter) Collections() chains.Collections {
 // block-number query keeps the tip query at a single row (corruption at the
 // highest block indicates a writer bug, not purge residue).
 func (c *Converter) GetHighestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error) {
-	return chains.QueryBlockNumber(ctx, n, c.collections.Block, constants.NumberFieldName, "DESC", "GetHighestStoredBlockNumber", chains.HighestBlockQueryLimit)
+	return chains.QueryBlockNumber(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName, "DESC", "GetHighestStoredBlockNumber", chains.HighestBlockQueryLimit)
 }
 
 // GetLowestStoredBlockNumber implements chains.Converter.
 func (c *Converter) GetLowestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error) {
-	return chains.QueryBlockNumber(ctx, n, c.collections.Block, constants.NumberFieldName, "ASC", "GetLowestStoredBlockNumber", c.lowestBlockQueryLimit())
+	return chains.QueryBlockNumber(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName, "ASC", "GetLowestStoredBlockNumber", c.lowestBlockQueryLimit())
 }
 
 // GetDocIDsByBlockRange implements chains.Converter. It returns document IDs
 // for every relevant collection whose block-number field falls in [from, to]
 // inclusive. SnapshotSignature is excluded; BlockSignature is included.
 func (c *Converter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error) {
-	cols := []struct {
+	type rangeCollection struct {
 		name  string
 		field string
-	}{
+	}
+	cols := []rangeCollection{
 		{c.collections.Block, constants.NumberFieldName},
 		{c.collections.Transaction, constants.BlockNumberFieldName},
 		{c.collections.Log, constants.BlockNumberFieldName},
 		{c.collections.AccessListEntry, constants.BlockNumberFieldName},
-		{c.collections.BlockSignature, constants.BlockNumberFieldName},
 	}
+	if c.collections.tokenMode() {
+		cols = []rangeCollection{
+			{c.collections.Header, constants.NumberFieldName},
+			{c.collections.Evidence, constants.BlockNumberFieldName},
+			{c.collections.StateCapture, constants.BlockNumberFieldName},
+		}
+	}
+	cols = append(cols, rangeCollection{c.collections.BlockSignatureCollection(), constants.BlockNumberFieldName})
 
 	result := make(map[string][]string)
 	for _, col := range cols {
