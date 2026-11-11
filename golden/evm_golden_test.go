@@ -35,6 +35,8 @@ const (
 	methodGetBlockByNumber      = "eth_getBlockByNumber"
 	methodGetBlockReceipts      = "eth_getBlockReceipts"
 	methodGetTransactionReceipt = "eth_getTransactionReceipt"
+	methodChainID               = "eth_chainId"
+	methodGetProof              = "eth_getProof"
 )
 
 func (evmSpec) fixtures(t *testing.T, folder string) []chainFixture {
@@ -47,13 +49,21 @@ func (evmSpec) modes() []receiptMode {
 }
 
 func (evmSpec) server(t *testing.T, fixtures []chainFixture, mode receiptMode) *httptest.Server {
-	evmFixtures := make([]*evmFixture, 0, len(fixtures))
+	// A full-mode fetcher never asks for the chain ID.
+	return newFixtureRPCServer(evmFixtures(t, fixtures), mode.failBatchReceipts, 0).Server
+}
+
+// evmFixtures indexes each fixture's receipts by transaction hash, the key
+// the per-tx fallback requests by.
+func evmFixtures(t *testing.T, fixtures []chainFixture) []*evmFixture {
+	t.Helper()
+	out := make([]*evmFixture, 0, len(fixtures))
 	for _, fixture := range fixtures {
 		receiptsByHash, err := decodeReceipts(fixture.receiptsRaw)
 		require.NoError(t, err, "receipts fixture for block %d: not a receipt array", fixture.height)
-		evmFixtures = append(evmFixtures, &evmFixture{chainFixture: fixture, receiptsByHash: receiptsByHash})
+		out = append(out, &evmFixture{chainFixture: fixture, receiptsByHash: receiptsByHash})
 	}
-	return newFixtureRPCServer(evmFixtures, mode.failBatchReceipts).Server
+	return out
 }
 
 func (evmSpec) fetcher(t *testing.T, serverURL string) chains.Fetcher {
@@ -130,26 +140,28 @@ func decodeReceipts(raw json.RawMessage) (map[string]json.RawMessage, error) {
 }
 
 // fixtureRPCServer replays captured fixtures over JSON-RPC: block bodies are
-// addressed by the requested hex height, receipts by the block's content
-// hash, mirroring how the real endpoints are addressed. failBatchReceipts
+// addressed by the requested hex height, receipts and proofs by the block's
+// content hash, mirroring how the real endpoints are addressed. failBatchReceipts
 // makes every eth_getBlockReceipts call fail: with a healthy fixture the
 // batch call always succeeds, so the per-tx eth_getTransactionReceipt
-// fallback the fetcher degrades to would never run without the flag.
+// fallback the fetcher degrades to would never run without the flag. chainID
+// is the eth_chainId answer a connecting fetcher checks.
 type fixtureRPCServer struct {
 	*httptest.Server
 	byHeight          map[int64]*evmFixture
 	byHash            map[string]*evmFixture
 	failBatchReceipts bool
+	chainID           uint64
 }
 
-func newFixtureRPCServer(fixtures []*evmFixture, failBatchReceipts bool) *fixtureRPCServer {
+func newFixtureRPCServer(fixtures []*evmFixture, failBatchReceipts bool, chainID uint64) *fixtureRPCServer {
 	byHeight := make(map[int64]*evmFixture, len(fixtures))
 	byHash := make(map[string]*evmFixture, len(fixtures))
 	for _, fixture := range fixtures {
 		byHeight[fixture.height] = fixture
 		byHash[fixture.hash] = fixture
 	}
-	s := &fixtureRPCServer{byHeight: byHeight, byHash: byHash, failBatchReceipts: failBatchReceipts}
+	s := &fixtureRPCServer{byHeight: byHeight, byHash: byHash, failBatchReceipts: failBatchReceipts, chainID: chainID}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.handle))
 	return s
 }
@@ -191,6 +203,9 @@ func (s *fixtureRPCServer) handle(w http.ResponseWriter, r *http.Request) {
 
 // serve resolves one RPC method against the captured fixtures.
 func (s *fixtureRPCServer) serve(method string, params json.RawMessage) (json.RawMessage, error) {
+	if method == methodChainID {
+		return json.Marshal(fmt.Sprintf("0x%x", s.chainID))
+	}
 	var args []json.RawMessage
 	if err := json.Unmarshal(params, &args); err != nil || len(args) == 0 {
 		return nil, fmt.Errorf("malformed params for %s", method)
@@ -244,6 +259,36 @@ func (s *fixtureRPCServer) serve(method string, params json.RawMessage) (json.Ra
 			}
 		}
 		return nil, fmt.Errorf("no fixture receipt captured for transaction %s", txHash)
+
+	case methodGetProof:
+		// The block selector is the object form a by-hash request takes:
+		// {"blockHash": ..., "requireCanonical": true}.
+		var account string
+		var slots []string
+		var block struct {
+			BlockHash string `json:"blockHash"`
+		}
+		if len(args) != 3 || json.Unmarshal(args[0], &account) != nil || json.Unmarshal(args[1], &slots) != nil ||
+			json.Unmarshal(args[2], &block) != nil {
+			return nil, fmt.Errorf("%s: expected an account, a slot list and a block hash selector", method)
+		}
+		fixture, ok := s.byHash[strings.ToLower(block.BlockHash)]
+		if !ok || fixture.proofRaw == nil {
+			return nil, fmt.Errorf("no proof captured for block hash %s", block.BlockHash)
+		}
+		var captured struct {
+			Address      string `json:"address"`
+			StorageProof []struct {
+				Key string `json:"key"`
+			} `json:"storageProof"`
+		}
+		if err := json.Unmarshal(fixture.proofRaw, &captured); err != nil {
+			return nil, fmt.Errorf("proof fixture for block %d: %w", fixture.height, err)
+		}
+		if !strings.EqualFold(account, captured.Address) || len(slots) != len(captured.StorageProof) {
+			return nil, fmt.Errorf("proof fixture for block %d covers %s, not %s with %v", fixture.height, captured.Address, account, slots)
+		}
+		return fixture.proofRaw, nil
 
 	default:
 		return nil, fmt.Errorf("unexpected RPC method %q: the golden flow only exercises block and receipt fetches", method)
