@@ -510,6 +510,11 @@ func (c *Converter) GetLowestStoredBlockNumber(ctx context.Context, n *node.Node
 	return chains.QueryBlockNumber(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName, "ASC", "GetLowestStoredBlockNumber", c.lowestBlockQueryLimit())
 }
 
+// GetStoredBlockNumbers implements chains.Converter.
+func (c *Converter) GetStoredBlockNumbers(ctx context.Context, n *node.Node, from int64) ([]int64, error) {
+	return chains.QueryStoredBlockNumbers(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName, from)
+}
+
 // GetDocIDsByBlockRange implements chains.Converter. It returns document IDs
 // for every relevant collection whose block-number field falls in [from, to]
 // inclusive. SnapshotSignature is excluded; BlockSignature is included.

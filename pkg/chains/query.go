@@ -133,6 +133,40 @@ func hasAnyBlockDocs(ctx context.Context, n *node.Node, blockCol, opName string)
 	return false, nil
 }
 
+// QueryStoredBlockNumbers returns the number of every row of blockCol whose field is at or above
+// from, in ascending order. As in QueryBlockNumber, the number filter leaves out rows a purge left
+// without a number; a listed row whose number does not parse is reported as ErrBlockNumberCorrupt.
+func QueryStoredBlockNumbers(ctx context.Context, n *node.Node, blockCol, field string, from int64) ([]int64, error) {
+	query := `query {` + blockCol + ` (filter: {` + field + `: {_geq: ` + strconv.FormatInt(from, 10) + `}}, order: {` + field + `: ASC}) { ` + field + ` }}`
+
+	result := n.DB.ExecRequest(ctx, query)
+	if len(result.GQL.Errors) > 0 {
+		return nil, errors.NewQueryFailed("defra", "GetStoredBlockNumbers", query, result.GQL.Errors[0])
+	}
+
+	data, _ := result.GQL.Data.(map[string]any)
+	var rows []map[string]any
+	switch typed := data[blockCol].(type) {
+	case []map[string]any:
+		rows = typed
+	case []any:
+		for _, r := range typed {
+			row, _ := r.(map[string]any)
+			rows = append(rows, row)
+		}
+	}
+
+	numbers := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		num, ok := parseBlockNumberRow(row, field)
+		if !ok {
+			return nil, fmt.Errorf("GetStoredBlockNumbers: %w (row %v)", ErrBlockNumberCorrupt, row)
+		}
+		numbers = append(numbers, num)
+	}
+	return numbers, nil
+}
+
 // parseBlockNumberRow extracts the block number from a block query row. It
 // reports false when the number field is missing or has an unparseable type.
 func parseBlockNumberRow(block map[string]any, field string) (int64, bool) {
