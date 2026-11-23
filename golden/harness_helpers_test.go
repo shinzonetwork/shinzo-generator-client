@@ -54,6 +54,9 @@ func TestMain(m *testing.M) {
 	// Initialize logging before any production code path runs: the fetcher
 	// logs through logger.Sugar without a nil guard on the fallback path.
 	logger.InitConsoleOnly(true)
+	// A tokens-mode statement names the build's version as its extractor, so
+	// a version set with -ldflags would change every signed golden.
+	config.Version = config.DevVersion
 	flag.Parse()
 	os.Exit(m.Run())
 }
@@ -181,6 +184,9 @@ func TestGoldenTypedPath(t *testing.T) {
 				}
 				require.Equal(t, first, frozen,
 					"the receipt paths must freeze identical documents")
+			}
+			if tc.cfg.Chain.Mode == config.ChainModeTokens {
+				requireAcceptedByRule(t, tc, first)
 			}
 		})
 	}
