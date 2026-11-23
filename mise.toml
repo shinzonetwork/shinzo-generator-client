@@ -140,6 +140,21 @@ description = "Running BSC replay test."
 extends = "test:replay"
 vars = { test = "TestBSCReplayAcceptance" }
 
+[tasks.polygon-replay]
+description = "Running Polygon replay test."
+extends = "test:replay"
+vars = { test = "TestPolygonReplayAcceptance" }
+
+[tasks.avalanche-replay]
+description = "Running Avalanche replay test."
+extends = "test:replay"
+vars = { test = "TestAvalancheReplayAcceptance" }
+
+[tasks.celo-replay]
+description = "Running Celo replay test."
+extends = "test:replay"
+vars = { test = "TestCeloReplayAcceptance" }
+
 [tasks.tron-replay]
 description = "Running Tron replay test."
 extends = "test:replay"
