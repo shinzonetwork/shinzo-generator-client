@@ -233,12 +233,18 @@ description = "Building the Bitcoin generator binary."
 extends = "generator:build"
 vars = { adapter = "bitcoin" }
 
+[tasks.cosmos-build]
+description = "Building the cosmos-evm (ShinzoHub, Kava) generator binary."
+extends = "generator:build"
+vars = { adapter = "cosmos" }
+
 [tasks.build]
 description = "Building all generator binaries."
 run = [
     { task = "evm-build" },
     { task = "tron-build" },
-    { task = "bitcoin-build" }
+    { task = "bitcoin-build" },
+    { task = "cosmos-build" }
 ]
 
 [tasks.build-all]
