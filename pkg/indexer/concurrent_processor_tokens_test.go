@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -230,6 +231,91 @@ func TestProcessBlocks_RetriesUnavailableNode(t *testing.T) {
 // A processor set to stop on reorgs stops the run with ErrReorgStopped and rolls nothing back,
 // whether the reorg shows as a parent hash that breaks from the stored block or as a different
 // block found stored after a failed store.
+// Time the node is unavailable does not count toward the stuck limit.
+func TestProcessBlocks_OutageDoesNotCountTowardStuckLimit(t *testing.T) {
+	t.Parallel()
+	logger.InitConsoleOnly(true)
+	const outage = 15 * time.Minute
+
+	// outageFetcher fails height 101 as unavailable for the outage, then with an ordinary error for
+	// the next ordinary fetches, or for every fetch if ordinary is negative.
+	outageFetcher := func(ordinary int) (*testutils.MockFetcher, func() time.Time) {
+		var mu sync.Mutex
+		start := time.Now()
+		var lastUnavailable time.Time
+		fetcher := &testutils.MockFetcher{
+			FetchBlockFn: func(_ context.Context, height int64) (any, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				if height == 101 {
+					if time.Since(start) < outage {
+						lastUnavailable = time.Now()
+						return nil, fmt.Errorf("%w: connection refused", chains.ErrNodeUnavailable)
+					}
+					if ordinary != 0 {
+						ordinary--
+						return nil, errors.New("block 101 receipts: null answer")
+					}
+				}
+				return &servedBlock{height: height, hash: canonicalHash(height), parentHash: canonicalHash(height - 1)}, nil
+			},
+		}
+		return fetcher, func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return lastUnavailable
+		}
+	}
+
+	t.Run("recovers after the outage", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			fetcher, _ := outageFetcher(MaxRPCRetries)
+			p := NewConcurrentBlockProcessor(fetcher, chainConverter(), &mockBlockStorer{}, &mockReorgHandler{}, 2, 0)
+			p.RetryFailedHeights()
+			rec := &commitRecorder{}
+			cancel, errCh := runProcessor(p, 100, rec.record)
+			defer cancel()
+
+			deadline := time.After(time.Hour)
+			for len(rec.snapshot()) < 3 {
+				select {
+				case err := <-errCh:
+					t.Fatalf("the run stopped: %v", err)
+				case <-deadline:
+					t.Fatal("height 101 was not stored within an hour")
+				case <-time.After(time.Minute):
+				}
+			}
+			assert.Equal(t, []int64{100, 101, 102}, rec.snapshot()[:3])
+			cancel()
+			assert.ErrorIs(t, <-errCh, context.Canceled)
+		})
+	})
+
+	t.Run("stops a full limit after the outage", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			fetcher, lastUnavailable := outageFetcher(-1)
+			p := NewConcurrentBlockProcessor(fetcher, chainConverter(), &mockBlockStorer{}, &mockReorgHandler{}, 2, 0)
+			p.RetryFailedHeights()
+			cancel, errCh := runProcessor(p, 100, func(int64) {})
+			defer cancel()
+
+			var err error
+			select {
+			case err = <-errCh:
+			case <-time.After(time.Hour):
+				t.Fatal("the run did not stop within an hour")
+			}
+			require.ErrorIs(t, err, ErrHeightStuck)
+			failingAfterOutage := time.Since(lastUnavailable())
+			assert.GreaterOrEqual(t, failingAfterOutage, StuckHeightLimit)
+			assert.Less(t, failingAfterOutage, StuckHeightLimit+2*MaxFailedHeightRetryDelay)
+		})
+	})
+}
+
 func TestReorgProcessor_StopOnReorgRollsNothingBack(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

@@ -39,8 +39,8 @@ const (
 	// MaxFailedHeightRetryDelay caps the wait between in-place retries of a failed height.
 	MaxFailedHeightRetryDelay = time.Minute
 
-	// StuckHeightLimit is how long a height retried in place may keep failing before the run stops,
-	// unless it fails because the node is unavailable.
+	// StuckHeightLimit is how long a height retried in place may keep failing, not counting time the
+	// node is unavailable, before the run stops.
 	StuckHeightLimit = 10 * time.Minute
 
 	// transactionConflictRetryBaseDelay is the base delay for retrying

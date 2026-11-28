@@ -25,8 +25,8 @@ func (p *ConcurrentBlockProcessor) DispatchFinalizedOnly(poll time.Duration) {
 
 // RetryFailedHeights makes a height whose fetch, convert or store failed retry in place, and stores
 // nothing DefaultWorkersAhead*workers or more above it before it. A height that keeps failing for
-// StuckHeightLimit stops the run with ErrHeightStuck, unless the node is unavailable. A store
-// refusal that retrying cannot clear stops the run at once. Call it before ProcessBlocks.
+// StuckHeightLimit, not counting time the node is unavailable, stops the run with ErrHeightStuck.
+// A store refusal that retrying cannot clear stops the run at once. Call it before ProcessBlocks.
 func (p *ConcurrentBlockProcessor) RetryFailedHeights() {
 	p.retryFailedHeights = true
 	p.stuckHeightLimit = StuckHeightLimit
@@ -52,18 +52,19 @@ func (p *ConcurrentBlockProcessor) stoppedForReorg(signal reorgSignal) bool {
 // retryInPlace calls attempt and, when failed heights are retried in place, again until it
 // succeeds, ctx is done, or a store is refused in a way retrying cannot clear. The wait between
 // attempts starts at FailedHeightRetryDelay and doubles up to MaxFailedHeightRetryDelay. Once the
-// height has failed for stuckHeightLimit, a failure other than chains.ErrNodeUnavailable stops the
-// run with ErrHeightStuck. It returns the last result.
+// height has failed for stuckHeightLimit, not counting time the node is unavailable, the run stops
+// with ErrHeightStuck. It returns the last result.
 func (p *ConcurrentBlockProcessor) retryInPlace(ctx context.Context, attempt func() *BlockResult) *BlockResult {
 	result := attempt()
-	failingSince := time.Now()
+	stuckSince := time.Now()
 	delay := FailedHeightRetryDelay
 	for p.retryFailedHeights && result.Error != nil && !errors.IsErrDocumentDeleted(result.Error) &&
 		ctx.Err() == nil {
-		failing := time.Since(failingSince)
-		if failing >= p.stuckHeightLimit && !stderrors.Is(result.Error, chains.ErrNodeUnavailable) {
+		if stderrors.Is(result.Error, chains.ErrNodeUnavailable) {
+			stuckSince = time.Now()
+		} else if stuck := time.Since(stuckSince); stuck >= p.stuckHeightLimit {
 			p.failRun(fmt.Errorf("%w: block %d has failed for %v: %w", ErrHeightStuck, result.BlockNum,
-				failing.Round(time.Second), result.Error))
+				stuck.Round(time.Second), result.Error))
 			return result
 		}
 		logger.Sugar.Warnf("Block %d failed, retrying in %v: %v", result.BlockNum, delay, result.Error)

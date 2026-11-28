@@ -2,10 +2,14 @@ package evm
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -267,8 +271,8 @@ func TestFetcher_Connect_TokensModeChecksFinalizedTag(t *testing.T) {
 	}
 }
 
-// FetchBlock marks a failed block fetch or tokens-mode header check with chains.ErrNodeUnavailable
-// only when the node gave no usable answer.
+// FetchBlock marks a failed block fetch, tokens-mode header check or receipt fetch with
+// chains.ErrNodeUnavailable only when waiting on the node clears the error.
 func TestFetcher_FetchBlock_MarksNodeUnavailable(t *testing.T) {
 	t.Parallel()
 
@@ -278,9 +282,18 @@ func TestFetcher_FetchBlock_MarksNodeUnavailable(t *testing.T) {
 		wantUnavailable bool
 	}{
 		{"connection refused", &url.Error{Op: "Post", URL: "http://node", Err: syscall.ECONNREFUSED}, true},
+		{"connection reset", &url.Error{Op: "Post", URL: "http://node", Err: syscall.ECONNRESET}, true},
+		{"connection closed", &url.Error{Op: "Post", URL: "http://node", Err: io.EOF}, true},
 		{"timed out", context.DeadlineExceeded, true},
+		{"temporary DNS failure", &url.Error{Op: "Post", URL: "http://node", Err: &net.OpError{Op: "dial", Err: &net.DNSError{Name: "node", IsTemporary: true}}}, true},
+		{"host not found", &url.Error{Op: "Post", URL: "http://node", Err: &net.OpError{Op: "dial", Err: &net.DNSError{Name: "node", IsNotFound: true}}}, false},
+		{"untrusted certificate", &url.Error{Op: "Post", URL: "https://node", Err: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}}, false},
 		{"http 429", ethrpc.HTTPError{StatusCode: http.StatusTooManyRequests}, true},
 		{"http 502", ethrpc.HTTPError{StatusCode: http.StatusBadGateway}, true},
+		{"http 503", ethrpc.HTTPError{StatusCode: http.StatusServiceUnavailable}, true},
+		{"http 504", ethrpc.HTTPError{StatusCode: http.StatusGatewayTimeout}, true},
+		{"http 500", ethrpc.HTTPError{StatusCode: http.StatusInternalServerError}, false},
+		{"http 501", ethrpc.HTTPError{StatusCode: http.StatusNotImplemented}, false},
 		{"http 400", ethrpc.HTTPError{StatusCode: http.StatusBadRequest}, false},
 		{"rpc error", codedRPCError(-32005), false},
 		{"undecodable answer", errors.New("cannot decode block"), false},
@@ -304,8 +317,35 @@ func TestFetcher_FetchBlock_MarksNodeUnavailable(t *testing.T) {
 			_, err = byHash.FetchBlock(context.Background(), 100)
 			require.Error(t, err)
 			assert.Equal(t, tt.wantUnavailable, errors.Is(err, chains.ErrNodeUnavailable), "header check")
+
+			withTxs := fakeBlock(100)
+			withTxs.Transactions = []Transaction{fakeTx(fakeHash("tx-1")), fakeTx(fakeHash("tx-2"))}
+			receipts := NewFetcher(&fakeRPCClient{block: withTxs, batchErr: tt.err, txErr: tt.err}, 8)
+			_, err = receipts.FetchBlock(context.Background(), 100)
+			require.Error(t, err)
+			assert.Equal(t, tt.wantUnavailable, errors.Is(err, chains.ErrNodeUnavailable), "receipts")
 		})
 	}
+
+	t.Run("receipts with one from another block", func(t *testing.T) {
+		t.Parallel()
+		block := fakeBlock(100)
+		refusedTx, movedTx := fakeHash("tx-1"), fakeHash("tx-2")
+		block.Transactions = []Transaction{fakeTx(refusedTx), fakeTx(movedTx)}
+		fetcher := NewFetcher(&fakeRPCClient{
+			block:    block,
+			batchErr: &url.Error{Op: "Post", URL: "http://node", Err: syscall.ECONNREFUSED},
+			txReceiptFn: func(_ context.Context, hash string) (*TransactionReceipt, error) {
+				if hash == refusedTx {
+					return nil, &url.Error{Op: "Post", URL: "http://node", Err: syscall.ECONNREFUSED}
+				}
+				return &TransactionReceipt{TransactionHash: movedTx, BlockHash: fakeHash("block-101")}, nil
+			},
+		}, 8)
+		_, err := fetcher.FetchBlock(context.Background(), 100)
+		require.Error(t, err)
+		assert.False(t, errors.Is(err, chains.ErrNodeUnavailable))
+	})
 }
 
 // TestFetcher_Connect_PropagatesCtx proves the context survives the
