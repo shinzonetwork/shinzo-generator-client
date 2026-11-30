@@ -89,13 +89,13 @@ func NewFetcherFromConfig(cfg *config.Config) (*Fetcher, error) {
 }
 
 // Connect implements chains.Fetcher. A config-built fetcher constructs its
-// client here (network-free) and runs one getblockcount health check plus
-// the network identity check, so the indexer learns about an unreachable or
-// wrong-chain node at startup and not on the first fetch. The probe is
-// bounded by the resolved dial timeout; btcd has no per-call context yet, so
-// the bound is enforced by selecting on the probe's completion against the
-// deadline, and the under-probe call may linger until the library's own HTTP
-// timeout releases it.
+// client here (network-free) and runs the startup check, the reachability
+// probe plus the network identity check, so the indexer learns about an
+// unreachable or wrong-chain node at startup and not on the first fetch.
+// The whole check is bounded by the resolved dial timeout; btcd has no
+// per-call context yet, so the bound is enforced by selecting on the
+// check's completion against the deadline, and the under-deadline goroutine
+// may linger until the library's own HTTP timeout releases it.
 func (f *Fetcher) Connect(ctx context.Context) error {
 	if f.client != nil {
 		return nil
@@ -114,7 +114,7 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 		return err
 	}
 	if err := f.verifyChainAndFloor(ctx, client, identity); err != nil {
-		// Close failure cannot make the already-reported probe failure any
+		// Close failure cannot make the already-reported check failure any
 		// worse, and the lazy HTTP client holds nothing worth reporting.
 		_ = client.Close()
 		return err
@@ -123,37 +123,49 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 	return nil
 }
 
-// verifyChainAndFloor runs the getblockcount reachability check under the
-// dial timeout and then pins the endpoint to the configured network before
-// the caller opens its store: a config pointed at another chain's node would
-// otherwise index that chain's blocks under its own collection names. Two
-// permanent properties of the network must agree, the chain name Core
-// reports from getblockchaininfo and the genesis hash getblockhash returns
-// for height 0, and a node cannot misreport either while running a different
-// network. The same getblockchaininfo call keeps documenting the prune state
-// in one startup line; it makes up to three round trips when the library's
-// backend-version cache is cold, which is acceptable at startup and never
-// repeated. Both checks fail Connect rather than warning: an
-// endpoint that cannot answer them cannot be pinned.
+// verifyChainAndFloor runs the whole startup check under one dial-timeout
+// deadline and pins the endpoint to the configured network before the caller
+// opens its store: a config pointed at another chain's node would otherwise
+// index that chain's blocks under its own collection names. Two permanent
+// properties of the network must agree, the chain name Core reports from
+// getblockchaininfo and the genesis hash getblockhash returns for height 0,
+// and a node cannot misreport either while running a different network. The
+// same getblockchaininfo call keeps documenting the prune state in one
+// startup line; it makes up to three round trips when the library's
+// backend-version cache is cold, which is why the deadline covers the whole
+// check, and it is never repeated afterwards. Both checks fail Connect
+// rather than warning: an endpoint that cannot answer them cannot be pinned.
 func (f *Fetcher) verifyChainAndFloor(ctx context.Context, client *Client, identity networkIdentity) error {
-	probeCtx, cancel := context.WithTimeout(ctx, f.dialTimeout)
+	// The deadline covers the whole startup check, not just the first call:
+	// getblockchaininfo alone can take three round trips on a cold client,
+	// and btcd cannot forward contexts into its HTTP calls, so the budget is
+	// enforced by selecting on the check's completion against the deadline.
+	// The channel is buffered so the goroutine's send still succeeds when the
+	// deadline wins the race; the under-deadline goroutine lingers until the
+	// library's own HTTP timeout releases it.
+	checkCtx, cancel := context.WithTimeout(ctx, f.dialTimeout)
 	defer cancel()
-	// Buffered so the goroutine cannot leak: the fetcher may select
-	// timeout before the probe finishes, after which the probe's send still
-	// succeeds and the goroutine exits.
-	probeResult := make(chan error, 1)
+	checkResult := make(chan error, 1)
 	go func() {
-		_, err := client.GetBlockCount(probeCtx)
-		probeResult <- err
+		checkResult <- f.checkChainAndFloor(checkCtx, client, identity)
 	}()
 
 	select {
-	case err := <-probeResult:
-		if err != nil {
-			return fmt.Errorf("bitcoin connect probe failed: %w", err)
-		}
-	case <-probeCtx.Done():
-		return fmt.Errorf("bitcoin connect probe timed out after %s: %w", f.dialTimeout, probeCtx.Err())
+	case err := <-checkResult:
+		return err
+	case <-checkCtx.Done():
+		return fmt.Errorf("bitcoin connect check timed out after %s: %w", f.dialTimeout, checkCtx.Err())
+	}
+}
+
+// checkChainAndFloor performs the three startup calls in order: the
+// getblockcount reachability probe, the getblockchaininfo chain-name and
+// prune-state read, and the height-0 genesis read. The client pre-checks the
+// context before each call, so a deadline that expires mid-sequence fails
+// the next call fast, while a hung call is cut off by the select above.
+func (f *Fetcher) checkChainAndFloor(ctx context.Context, client *Client, identity networkIdentity) error {
+	if _, err := client.GetBlockCount(ctx); err != nil {
+		return fmt.Errorf("bitcoin connect probe failed: %w", err)
 	}
 
 	info, err := client.GetChainInfo(ctx)
@@ -165,9 +177,9 @@ func (f *Fetcher) verifyChainAndFloor(ctx context.Context, client *Client, ident
 			info.Chain, f.network, identity.coreChain, errNetworkMismatch)
 	}
 	if info.Pruned {
-		logger.Sugar.Infof("bitcoin node %s: pruned, undo data starts at height %d", info.Chain, info.PruneHeight)
+		logger.Sugar.Infof("bitcoin node %s: pruned, block data starts at height %d", info.Chain, info.PruneHeight)
 	} else {
-		logger.Sugar.Infof("bitcoin node %s: not pruned, all heights carry undo data", info.Chain)
+		logger.Sugar.Infof("bitcoin node %s: not pruned, all heights carry block data", info.Chain)
 	}
 
 	genesis, err := client.GetBlockHash(ctx, 0)

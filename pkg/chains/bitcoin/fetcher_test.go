@@ -460,7 +460,7 @@ func TestConnect_FromConfig(t *testing.T) {
 	require.NoError(t, f.Close())
 }
 
-// TestConnect_ProbeHonorsDialTimeout pins the bounded probe: a dead
+// TestConnect_ProbeHonorsDialTimeout pins the bounded startup check: a dead
 // endpoint must fail the fetcher start within the configured dial budget,
 // well under the library's internal HTTP timeout.
 func TestConnect_ProbeHonorsDialTimeout(t *testing.T) {
@@ -484,6 +484,52 @@ func TestConnect_ProbeHonorsDialTimeout(t *testing.T) {
 	assert.Less(t, elapsed, 5*time.Second, "the probe must not ride the library budget")
 	_, highErr := f.FetchHighestBlockNumber(context.Background())
 	assert.ErrorContains(t, highErr, "Connect", "a timed-out probe leaves the fetcher unconnected")
+}
+
+// TestConnect_WholeCheckUnderDialTimeout pins the deadline's coverage: the
+// reachability probe answers fast, but the chain-info read that follows
+// hangs, and the dial budget must still cut Connect off instead of riding
+// the library's one-minute HTTP timeout.
+func TestConnect_WholeCheckUnderDialTimeout(t *testing.T) {
+	t.Parallel()
+
+	chainInfo := map[string]any{
+		"chain":         "main",
+		"blocks":        800000,
+		"headers":       800000,
+		"bestblockhash": fakeBitcoinHash("chain-tip"),
+		"pruned":        false,
+		"pruneheight":   int64(0),
+		"softforks": map[string]any{
+			"segwit": map[string]any{"type": "buried", "height": 481824, "active": true},
+		},
+	}
+	server := newCoreRPCServer(t, func(call recordedCall) mockResponse {
+		switch call.Method {
+		case "getblockcount":
+			return mockBlockAt(t, json.RawMessage("184500"))
+		case "getblockchaininfo":
+			time.Sleep(3 * time.Second)
+			return mockBlockAt(t, chainInfo)
+		default:
+			time.Sleep(3 * time.Second)
+			return serveErr(int(btcjson.ErrRPCMethodNotFound.Code), "unscripted method")
+		}
+	})
+	cfg := testFetcherConfig(server.URL)
+	cfg.Bitcoin.DialTimeoutSeconds = 1
+
+	f, err := NewFetcherFromConfig(cfg)
+	require.NoError(t, err)
+
+	start := time.Now()
+	err = f.Connect(context.Background())
+	elapsed := time.Since(start)
+	require.Error(t, err, "the hanging chain-info read must fail the startup check")
+	assert.Contains(t, err.Error(), "timed out")
+	assert.Less(t, elapsed, 5*time.Second, "the whole startup check must stay inside the dial budget")
+	_, highErr := f.FetchHighestBlockNumber(context.Background())
+	assert.ErrorContains(t, highErr, "Connect", "a timed-out check leaves the fetcher unconnected")
 }
 
 func TestConnect_HealthProbeFailure(t *testing.T) {

@@ -126,8 +126,9 @@ type VerboseBlockHeader struct {
 
 // ChainInfo mirrors the fields of Bitcoin Core's getblockchaininfo result
 // that document the archive floor: Pruned reports whether the node runs
-// pruned mode, and PruneHeight the lowest block it still stores, above
-// which block data (and therefore verbosity 3) remains available.
+// pruned mode, and PruneHeight the lowest height whose block and undo data
+// are both available (Core's last pruned block plus one), which is where
+// full verbosity 3 payloads start.
 type ChainInfo struct {
 	Chain         string
 	Blocks        int64

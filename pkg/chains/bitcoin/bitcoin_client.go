@@ -227,7 +227,8 @@ func (c *Client) GetBlockHeaderByHash(ctx context.Context, hash string) (*Verbos
 
 // GetChainInfo returns the node state that documents the archive floor:
 // Pruned and PruneHeight carry whether the node runs pruned mode and the
-// lowest block it still stores. The library's typed call supplies the
+// lowest height whose block and undo data are both available. The library's
+// typed call supplies the
 // fields, and its first invocation additionally probes the backend version
 // (getinfo fails over to getnetworkinfo on Bitcoin Core) before caching it,
 // so a cold client can issue three round trips for one logical call.
