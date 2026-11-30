@@ -290,12 +290,17 @@ func TestBitcoinCaptureDoesNotRetryEnvelopeError(t *testing.T) {
 
 func TestBitcoinCallRetries429ThenSucceeds(t *testing.T) {
 	t.Parallel()
+	// The first answer carries a decodable JSON body the way a rate-limiting
+	// gateway answers: it must not stop the status from being classified as
+	// retryable, because Core itself never answers 429.
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests++
 		if requests == 1 {
 			w.Header().Set("Retry-After", "1")
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"message":"Too Many Requests"}`))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -311,6 +316,58 @@ func TestBitcoinCallRetries429ThenSucceeds(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uint64(845213), tip)
 	assert.Equal(t, 2, requests)
+}
+
+func TestBitcoinCallRetries5xxGatewayJSONBody(t *testing.T) {
+	t.Parallel()
+	// A 5xx whose body decodes but carries neither a result nor an error key
+	// is a gateway answer, not an application answer, and must soak up the
+	// transport retries like any other proxy failure.
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		if requests == 1 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"message":"upstream connect error"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"result":%s,"error":null,"id":1}`, testCount)
+	}))
+	defer server.Close()
+
+	old := retryBackoffFn
+	retryBackoffFn = fastBackoff()
+	t.Cleanup(func() { retryBackoffFn = old })
+
+	tip, err := newBitcoinTestBackend(server).fetchTip(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, uint64(845213), tip)
+	assert.Equal(t, 2, requests)
+}
+
+func TestBitcoinCallFailsOnNonEnvelope200(t *testing.T) {
+	t.Parallel()
+	// A 200 without the envelope shape is a protocol violation, not node
+	// lag: it must fail loudly with the body snippet instead of surfacing
+	// downstream as a nil result, and it must not be retried.
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"message":"teapot"}`))
+	}))
+	defer server.Close()
+
+	old := retryBackoffFn
+	retryBackoffFn = fastBackoff()
+	t.Cleanup(func() { retryBackoffFn = old })
+
+	_, err := newBitcoinTestBackend(server).fetchTip(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "teapot")
+	assert.Equal(t, 1, requests, "a 200 that is not a JSON-RPC envelope is the endpoint's answer and must not be retried")
 }
 
 func TestBitcoinBackendAuthOnTheWire(t *testing.T) {

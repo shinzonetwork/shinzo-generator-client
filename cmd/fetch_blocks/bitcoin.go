@@ -36,6 +36,13 @@ const (
 	// why it is the one RPC error the capture retries one level up.
 	rpcCodeHeightOutOfRange = -8
 
+	// bitcoinRetryStatusFloor is the lowest HTTP status the transport treats
+	// as a retryable gateway failure. Core's own RPC failures ride HTTP 500
+	// with a JSON-RPC error object and are answered as application answers
+	// before this threshold is consulted, so only proxy failures (an
+	// undecodable or non-envelope body on a 5xx) ever reach it.
+	bitcoinRetryStatusFloor = 500
+
 	// bitcoinCaptureVerbosity is the getblock verbosity the production
 	// adapter indexes: parsed transactions with per-input prevout undo data
 	// and per-transaction fees.
@@ -218,10 +225,16 @@ func (b *bitcoinBackend) bitcoinCall(ctx context.Context, method string, params 
 }
 
 // bitcoinOnce issues a single JSON-RPC request and returns the raw result
-// bytes. Core reports RPC failures as HTTP 500 carrying a JSON-RPC error
-// object, so the envelope is decoded before the status checks: an
-// application answer reaches the caller unretried, while proxy failures
-// (HTML or empty bodies on 429/5xx) soak up the transport retries.
+// bytes. Classification runs in three tiers. A 429 is decided by status
+// alone, before the body is read: Core never answers 429 itself, so the
+// status can only come from a rate-limiting gateway in front of the node
+// and is retryable no matter what its body carries. A body that really has
+// the JSON-RPC envelope shape (a result or an error key present) is an
+// application answer, reached unretried even when it rides HTTP 500 the
+// way Core reports RPC failures. Everything else (undecodable bodies, or
+// decodable JSON without a result or error key, such as a gateway's
+// {"message":"..."} answer on a 5xx) falls through to status-based
+// classification, where 5xx soaks up the transport retries.
 func bitcoinOnce(ctx context.Context, env *bitcoinEnv, method string, params any) (json.RawMessage, error) {
 	payload, err := json.Marshal(map[string]any{
 		"jsonrpc": "1.0",
@@ -254,6 +267,17 @@ func bitcoinOnce(ctx context.Context, env *bitcoinEnv, method string, params any
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	// Core never answers 429 itself, so this status is a gateway's rate
+	// limit regardless of the body it carries ({"message":"Too Many
+	// Requests"} would decode cleanly below), and the retry must not wait
+	// for that decode to misclassify it as an application answer.
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, &retryableError{
+			retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
+			err:        fmt.Errorf("bitcoin %s: http status %d from %s", method, resp.StatusCode, utils.RedactEndpoint(env.url)),
+		}
+	}
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, &retryableError{err: fmt.Errorf("bitcoin %s: read response: %w", method, err)}
@@ -266,28 +290,33 @@ func bitcoinOnce(ctx context.Context, env *bitcoinEnv, method string, params any
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
-		// Not a JSON-RPC envelope: classify by status the way the proxy
-		// answers deserve.
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-			return nil, &retryableError{
-				retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
-				err:        fmt.Errorf("bitcoin %s: http status %d from %s", method, resp.StatusCode, utils.RedactEndpoint(env.url)),
+	// The envelope shape must actually be there for the body to count as an
+	// application answer: unknown fields are ignored during decode, so a
+	// gateway's {"message":"..."} body unmarshals into an empty envelope and
+	// would otherwise pass as a nil result. A present "result":null still
+	// counts, because RawMessage keeps the literal null bytes.
+	if uerr := json.Unmarshal(body, &envelope); uerr == nil && (envelope.Result != nil || envelope.Error != nil) {
+		if envelope.Error != nil {
+			if method == bitcoinMethodGetBlockHash && envelope.Error.Code == rpcCodeHeightOutOfRange {
+				return nil, &heightLagError{err: fmt.Errorf("rpc error %d: %s", envelope.Error.Code, envelope.Error.Message)}
 			}
+			return nil, fmt.Errorf("rpc error %d: %s", envelope.Error.Code, envelope.Error.Message)
 		}
-		if len(body) > maxErrorBodyBytes {
-			body = body[:maxErrorBodyBytes]
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("bitcoin %s: http status %d from %s", method, resp.StatusCode, utils.RedactEndpoint(env.url))
 		}
-		return nil, fmt.Errorf("bitcoin %s: http status %d from %s: %s", method, resp.StatusCode, utils.RedactEndpoint(env.url), string(body))
+		return envelope.Result, nil
 	}
-	if envelope.Error != nil {
-		if method == bitcoinMethodGetBlockHash && envelope.Error.Code == rpcCodeHeightOutOfRange {
-			return nil, &heightLagError{err: fmt.Errorf("rpc error %d: %s", envelope.Error.Code, envelope.Error.Message)}
+	// Not a JSON-RPC envelope: classify by status the way the proxy answers
+	// deserve.
+	if resp.StatusCode >= bitcoinRetryStatusFloor {
+		return nil, &retryableError{
+			retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
+			err:        fmt.Errorf("bitcoin %s: http status %d from %s", method, resp.StatusCode, utils.RedactEndpoint(env.url)),
 		}
-		return nil, fmt.Errorf("rpc error %d: %s", envelope.Error.Code, envelope.Error.Message)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("bitcoin %s: http status %d from %s", method, resp.StatusCode, utils.RedactEndpoint(env.url))
+	if len(body) > maxErrorBodyBytes {
+		body = body[:maxErrorBodyBytes]
 	}
-	return envelope.Result, nil
+	return nil, fmt.Errorf("bitcoin %s: http status %d from %s: %s", method, resp.StatusCode, utils.RedactEndpoint(env.url), string(body))
 }
