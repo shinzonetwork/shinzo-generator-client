@@ -26,7 +26,7 @@ var solanaSpec = solanaReplaySpec{
 	fixtureGlob:        "solana_blocks_*.json",
 	defaultTarget:      200 * time.Millisecond,
 	targetDurationHint: "200ms",
-	skipHint:           "make solana-replay-fetch",
+	skipHint:           "mise run replay-fetch --chain solana --adapter solana --from START_BLOCK --to END_BLOCK",
 }
 
 // TestSolanaReplayAcceptance replays the newest captured Solana fixture
