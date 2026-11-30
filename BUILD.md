@@ -20,8 +20,8 @@ mise run build-all
 
 The compiled binary goes into `./bin`. The generator ships one binary per chain adapter: 
 - `mise run evm-build` produces `bin/block_poster_evm` (the evm adapter, used for Ethereum, BSC, and any EVM-compatible chain).
-- `mise run tron-build` produces `bin/block_poster_tron` (the tron adapter, configured via `config/config_tron.yml), .
-- `mise run bitcoin-build` produces `bin/block_poster_bitcoin` (the bitcoin adapter, configured via `config/config_bitcoin.yaml), .
+- `mise run tron-build` produces `bin/block_poster_tron` (the tron adapter, configured via `config/config_tron.yml`).
+- `mise run bitcoin-build` produces `bin/block_poster_bitcoin` (the bitcoin adapter, configured via `config/config_bitcoin.yaml`).
 - `mise run build-all` builds all adapter binaries + `bin/fetch_blocks` and `bin/build_schema`.
 
 ## Useful commands
