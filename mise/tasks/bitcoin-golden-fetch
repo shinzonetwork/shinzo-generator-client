@@ -36,6 +36,12 @@ FORCE="${FORCE:-}"
 SCAN_LIMIT="${SCAN_LIMIT:-300}"
 START_OFFSET="${START_OFFSET:-20}"
 MAX_TX="${MAX_TX:-1000}"
+# MAX_SIZE is the primary weight gate on the verbosity-1 pre-check: the raw
+# serialized size includes the witness payloads that transaction counts miss,
+# so a low tx count says little about the fixture weight (a handful of
+# inscription inputs can carry hundreds of KB of witness each). MAX_TX stays
+# as a secondary cap on the stored row count.
+MAX_SIZE="${MAX_SIZE:-300000}"
 SLEEP_SECS="${SLEEP_SECS:-0.3}"
 
 BLOCKS_DIR="golden/bitcoin/testdata/blocks"
@@ -280,6 +286,7 @@ check_suitable() {
 	fi
 
 	echo "Block $num qualifies:"
+	echo "  raw size: $(jq -r '.size' "$body") bytes"
 	echo "  transactions: $tx_count (fee-bearing: $fees)"
 	echo "  inputs with prevout data: $prevouts, with witness data: $witnesses"
 	echo "  wtxid divergence and taproot present; addressed and address-less outputs present"
@@ -296,7 +303,7 @@ else
 	rpc getblockcount '[]' "$tip_file"
 	tip=$(cat "$tip_file")
 	start=$((tip - START_OFFSET))
-	echo "Tip at block $tip; scanning back from $start (limit $SCAN_LIMIT blocks, MAX_TX $MAX_TX)"
+	echo "Tip at block $tip; scanning back from $start (limit $SCAN_LIMIT blocks, MAX_TX $MAX_TX, MAX_SIZE $MAX_SIZE)"
 fi
 
 block_raw="$TMP/block.json"
@@ -313,9 +320,19 @@ while [ "$i" -lt "$SCAN_LIMIT" ]; do
 	hash=$(jq -r '.' "$hash_file")
 
 	# The cheap pre-check runs on verbosity 1, whose body lists transaction
-	# hashes only, so heavy verbosity-3 fetches happen for real candidates.
+	# hashes plus the raw serialized size, so heavy verbosity-3 fetches happen
+	# for real candidates.
 	rpc getblock "[\"$hash\", 1]" "$precheck"
 	tx_count=$(jq '.tx | length' "$precheck")
+	block_size=$(jq -r '.size' "$precheck")
+
+	if [ "$block_size" -gt "$MAX_SIZE" ]; then
+		echo "  block $num: $block_size bytes exceeds MAX_SIZE $MAX_SIZE; skipping"
+		if [ "$pinned" -eq 1 ]; then
+			exit 1
+		fi
+		continue
+	fi
 
 	if [ "$tx_count" -gt "$MAX_TX" ]; then
 		echo "  block $num: $tx_count transactions exceeds MAX_TX $MAX_TX; skipping"
@@ -367,5 +384,5 @@ while [ "$i" -lt "$SCAN_LIMIT" ]; do
 	sleep "$SLEEP_SECS"
 done
 
-echo "ERROR: no suitable block found within $SCAN_LIMIT blocks below $start; raise SCAN_LIMIT, raise MAX_TX, or pin a known block with HEIGHT="
+echo "ERROR: no suitable block found within $SCAN_LIMIT blocks below $start; raise SCAN_LIMIT, raise MAX_SIZE or MAX_TX, or pin a known block with HEIGHT="
 exit 1

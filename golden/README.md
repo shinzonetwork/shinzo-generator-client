@@ -203,10 +203,15 @@ endpoint nor any credential is ever written into the fixture.
 
 `HEIGHT=<number> mise run bitcoin-golden-fetch` pins an explicit block and
 skips the scan; a pinned block still runs the suitability checks and fails
-loudly if it does not qualify. The scan pre-checks transaction counts with a
-cheap verbosity-1 call and only fetches verbosity 3 for blocks within
-`MAX_TX` (default 1000), which keeps the frozen goldens reviewable; raise it
-when the scan cannot find a qualifying block. A bare
+loudly if it does not qualify. The scan pre-checks each candidate with a
+cheap verbosity-1 call and only fetches verbosity 3 for blocks within both
+caps: `MAX_SIZE` (default 300000 bytes) and `MAX_TX` (default 1000). Size is
+the primary gate because the raw serialized size includes the witness
+payloads that transaction counts miss: a handful of inscription inputs can
+carry hundreds of KB of witness each, so a low tx count says little about
+the fixture weight. Both knobs keep the frozen goldens reviewable; raise
+them, or widen `SCAN_LIMIT`, when the scan cannot find a qualifying block.
+A bare
 `bitcoin-cli getblock "$(bitcoin-cli getblockhash HEIGHT)" 3` body works as
 a fixture too: name it by decimal height, the loader unwraps a JSON-RPC
 envelope when one is present and passes bare bodies through unchanged.
