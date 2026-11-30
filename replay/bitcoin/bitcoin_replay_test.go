@@ -20,7 +20,7 @@ var bitcoinSpec = bitcoinReplaySpec{
 	fixtureGlob:        "bitcoin_blocks_*.json",
 	defaultTarget:      10 * time.Minute,
 	targetDurationHint: "10m",
-	skipHint:           "mise run replay-fetch --chain bitcoin --adapter bitcoin",
+	skipHint:           "mise run replay-fetch --chain bitcoin --adapter bitcoin --from START_BLOCK --to END_BLOCK",
 }
 
 // TestBitcoinReplayAcceptance replays the newest captured Bitcoin fixture
