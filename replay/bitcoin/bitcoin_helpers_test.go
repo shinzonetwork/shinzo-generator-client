@@ -133,10 +133,12 @@ func loadBitcoinFixture(t *testing.T, path string) *bitcoinReplayFixture {
 // not-found, so the processor's wait-for-tip retry sees the same
 // classification a live node produces. RPC failures ride HTTP 500 plus an
 // error object the way Core reports them, so rpcclient decodes a typed error
-// exactly as it does against a real node. getblockheader serves the reorg
-// walk-back's FetchBlockHeaderByHash (unreachable while the replay passes a
-// nil reorg handler, served so the mock stays complete like the EVM and Tron
-// ones), synthesized from the header fields the verbosity-3 body carries.
+// exactly as it does against a real node. getblockcount and getblockheader
+// serve the fetcher's tip-and-floor surface and the reorg walk-back's
+// FetchBlockHeaderByHash (both unreachable while the replay drives the
+// processor with a nil reorg handler, served so the mock stays complete like
+// the EVM and Tron ones), the header synthesized from the fields the
+// verbosity-3 body carries.
 type bitcoinCoreServer struct {
 	server    *httptest.Server
 	byHeight  map[int64]string               // height -> block hash
@@ -215,19 +217,27 @@ func (s *bitcoinCoreServer) handle(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"result": result, "error": nil, "id": id})
 }
 
-// serve resolves one RPC method against the fixture index.
+// serve resolves one RPC method against the fixture index. Parameter counts
+// are validated per method the way Core validates them: getblockcount takes
+// no arguments, so a blanket zero-params rejection would answer the tip
+// probe with a malformed-params error a real node never produces and the
+// branch below could never run.
 func (s *bitcoinCoreServer) serve(method string, params json.RawMessage) (json.RawMessage, *bitcoinRPCError) {
 	var args []json.RawMessage
-	if err := json.Unmarshal(params, &args); err != nil || len(args) == 0 {
+	if err := json.Unmarshal(params, &args); err != nil {
 		return nil, bitcoinRPCErrf(bitcoinRPCCodeMisc, "malformed params for %s", method)
 	}
 
 	switch method {
 	case bitcoinMethodGetBlockCount:
-		// The fixture's capture-time tip is the mock node's tip.
+		// getblockcount carries no arguments. The fixture's capture-time tip
+		// is the mock node's tip.
 		return json.RawMessage(strconv.FormatInt(s.tipHeight, 10)), nil
 
 	case bitcoinMethodGetBlockHash:
+		if len(args) != 1 {
+			return nil, bitcoinRPCErrf(bitcoinRPCCodeMisc, "getblockhash: expected 1 param, got %d", len(args))
+		}
 		var height int64
 		if err := json.Unmarshal(args[0], &height); err != nil {
 			return nil, bitcoinRPCErrf(bitcoinRPCCodeHeightRange, "getblockhash: expected a numeric height parameter")
@@ -239,14 +249,15 @@ func (s *bitcoinCoreServer) serve(method string, params json.RawMessage) (json.R
 		return bitcoinQuotedHash(hash), nil
 
 	case bitcoinMethodGetBlock:
+		if len(args) != 2 {
+			return nil, bitcoinRPCErrf(bitcoinRPCCodeMisc, "getblock: expected 2 params (hash, verbosity), got %d", len(args))
+		}
 		var hash string
 		if err := json.Unmarshal(args[0], &hash); err != nil {
 			return nil, bitcoinRPCErrf(bitcoinRPCCodeHeightRange, "getblock: expected a block hash parameter")
 		}
 		var verbosity int
-		if len(args) > 1 {
-			_ = json.Unmarshal(args[1], &verbosity)
-		}
+		_ = json.Unmarshal(args[1], &verbosity)
 		if verbosity != bitcoinVerbosityUndoData {
 			return nil, bitcoinRPCErrf(bitcoinRPCCodeHeightRange, "unexpected getblock verbosity %d: the production flow only issues verbosity 3", verbosity)
 		}
@@ -257,6 +268,9 @@ func (s *bitcoinCoreServer) serve(method string, params json.RawMessage) (json.R
 		return fixture.Block, nil
 
 	case bitcoinMethodGetBlockHeader:
+		if len(args) != 1 {
+			return nil, bitcoinRPCErrf(bitcoinRPCCodeMisc, "getblockheader: expected 1 param, got %d", len(args))
+		}
 		var hash string
 		if err := json.Unmarshal(args[0], &hash); err != nil {
 			return nil, bitcoinRPCErrf(bitcoinRPCCodeHeightRange, "getblockheader: expected a block hash parameter")
