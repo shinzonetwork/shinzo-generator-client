@@ -7,13 +7,21 @@
 # the prevout undo data ride inline in the block body, so one file per block
 # is the whole capture.
 #
-# Requires BITCOIN_RPC_URL plus BITCOIN_RPC_USER and BITCOIN_RPC_PASSWORD
-# (basic auth). Verbosity 3 needs the block's undo data, so the documented
-# bar is an archive node (prune=0) on Bitcoin Core 23.0 or newer; pruned
-# nodes qualify only while the block sits above the prune height. An
-# optional BITCOIN_API_KEY rides the lowercased BITCOIN_API_KEY_TYPE header
-# (default x-api-key), mirroring the production client. Neither the endpoint
-# nor any credential is ever written into the fixture.
+# Requires BITCOIN_RPC_URL plus one authentication source: the basic pair
+# BITCOIN_RPC_USER and BITCOIN_RPC_PASSWORD together, BITCOIN_COOKIE_PATH
+# pointing at a Bitcoin Core .cookie file, or BITCOIN_API_KEY alone. The
+# production client is stricter and always demands the pair or a cookie,
+# with the api key only riding as an extra header; the capture keeps the
+# key-only door open because as a fixture producer it may face hosted
+# endpoints where the key is the only credential. With basic auth set, an
+# optional api key rides additively, named after the lowercased
+# BITCOIN_API_KEY_TYPE (default x-api-key). Credentials and the endpoint
+# travel in a curl config piped over stdin, never on the command line, so
+# they stay out of the process list. Verbosity 3 needs the block's undo
+# data, so the documented bar is an archive node (prune=0) on Bitcoin
+# Core 23.0 or newer; pruned nodes qualify only while the block sits above
+# the prune height. Neither the endpoint nor any credential is ever
+# written into the fixture.
 #
 # HEIGHT= pins an explicit block and skips the scan; a pinned block still
 # runs the same suitability checks and fails loudly if it does not qualify.
@@ -43,14 +51,91 @@ done
 	echo "ERROR: BITCOIN_RPC_URL not set (Bitcoin Core JSON-RPC endpoint, e.g. http://127.0.0.1:8332)"
 	exit 1
 }
-[ -n "${BITCOIN_RPC_USER:-}" ] || {
-	echo "ERROR: BITCOIN_RPC_USER not set (basic auth user of the RPC endpoint)"
-	exit 1
+
+# reject_control stops the capture when a value carries a character the
+# line-based curl config format cannot hold: a newline, carriage return,
+# or tab has no safe spelling inside a quoted config value, so a broken
+# credential fails at the door instead of producing a mangled request.
+reject_control() {
+	local name="$1" value="$2"
+	case "$value" in
+	*$'\n'* | *$'\r'* | *$'\t'*)
+		echo "ERROR: $name contains a line break or tab, which the curl config cannot carry" >&2
+		exit 1
+		;;
+	esac
 }
-[ -n "${BITCOIN_RPC_PASSWORD:-}" ] || {
-	echo "ERROR: BITCOIN_RPC_PASSWORD not set (basic auth password of the RPC endpoint)"
-	exit 1
+
+# curl_config_quote renders one value as a double-quoted curl config
+# entry: inside a quoted config value the parser treats backslash and
+# double quote specially, so each is escaped with a backslash, and
+# everything else passes through untouched.
+curl_config_quote() {
+	local value="${1//\\/\\\\}"
+	printf '"%s"' "${value//\"/\\\"}"
 }
+
+# Auth resolution, in production-client parity order: the basic pair wins
+# over the cookie file, mirroring the client's rule of wiring the cookie
+# only when the pair is incomplete. Key-only is the deliberate divergence:
+# the production client demands the pair or a cookie and rides the api key
+# as an extra header, while the capture also accepts a key alone because
+# as a fixture producer it may face hosted endpoints where the key is the
+# only credential.
+api_header_name="$(printf '%s' "${BITCOIN_API_KEY_TYPE:-x-api-key}" | tr '[:upper:]' '[:lower:]')"
+reject_control "BITCOIN_RPC_URL" "$BITCOIN_RPC_URL"
+if [ -n "${BITCOIN_API_KEY:-}" ]; then
+	reject_control "BITCOIN_API_KEY" "$BITCOIN_API_KEY"
+fi
+rpc_basic=""
+if [ -n "${BITCOIN_RPC_USER:-}" ] && [ -n "${BITCOIN_RPC_PASSWORD:-}" ]; then
+	reject_control "BITCOIN_RPC_USER" "$BITCOIN_RPC_USER"
+	reject_control "BITCOIN_RPC_PASSWORD" "$BITCOIN_RPC_PASSWORD"
+	rpc_basic="${BITCOIN_RPC_USER}:${BITCOIN_RPC_PASSWORD}"
+elif [ -n "${BITCOIN_COOKIE_PATH:-}" ]; then
+	cookie_content="$(cat "$BITCOIN_COOKIE_PATH")" || {
+		echo "ERROR: cannot read BITCOIN_COOKIE_PATH $BITCOIN_COOKIE_PATH" >&2
+		exit 1
+	}
+	case "$cookie_content" in
+	*:*) ;;
+	*)
+		echo "ERROR: BITCOIN_COOKIE_PATH $BITCOIN_COOKIE_PATH holds no colon-separated user and password halves" >&2
+		exit 1
+		;;
+	esac
+	cookie_user="${cookie_content%%:*}"
+	cookie_pass="${cookie_content#*:}"
+	if [ -z "$cookie_user" ] || [ -z "$cookie_pass" ]; then
+		echo "ERROR: BITCOIN_COOKIE_PATH $BITCOIN_COOKIE_PATH holds an empty user or password half" >&2
+		exit 1
+	fi
+	reject_control "BITCOIN_COOKIE_PATH contents" "$cookie_user"
+	reject_control "BITCOIN_COOKIE_PATH contents" "$cookie_pass"
+	rpc_basic="${cookie_user}:${cookie_pass}"
+elif [ -n "${BITCOIN_API_KEY:-}" ]; then
+	: # key-only auth: the curl config carries the api-key header and no user line
+else
+	echo "ERROR: authentication is missing: set BITCOIN_RPC_USER and BITCOIN_RPC_PASSWORD together, or BITCOIN_COOKIE_PATH, or BITCOIN_API_KEY alone" >&2
+	exit 1
+fi
+
+# The curl config entries are built once here and expanded inside rpc_raw's
+# heredoc, so credentials never sit on the command line. Each optional
+# entry carries its own trailing newline, so a skipped basic-auth or
+# api-key line leaves no stray fragment on the line below it.
+cfg_url="$(curl_config_quote "$BITCOIN_RPC_URL")"
+cfg_auth_line=""
+if [ -n "$rpc_basic" ]; then
+	cfg_auth_line="user = $(curl_config_quote "$rpc_basic")
+"
+fi
+cfg_api_line=""
+if [ -n "${BITCOIN_API_KEY:-}" ]; then
+	cfg_api_line="header = $(curl_config_quote "${api_header_name}: ${BITCOIN_API_KEY}")
+"
+fi
+
 [ -d golden ] || {
 	echo "ERROR: run this script from the repository root (no golden/ directory here)"
 	exit 1
@@ -80,28 +165,31 @@ if [ "$FORCE" != "1" ] && has_fixture "$BLOCKS_DIR"; then
 	exit 1
 fi
 
-api_header_name="$(printf '%s' "${BITCOIN_API_KEY_TYPE:-x-api-key}" | tr '[:upper:]' '[:lower:]')"
-
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 # rpc_raw posts one JSON-RPC call and writes the verbatim response body to
 # the given file, printing the HTTP status code. Bitcoin Core reports RPC
 # failures as HTTP 500 with an error envelope, so the status alone is not
-# the verdict; callers run the error checks next. The command is assembled
-# as an array that always starts with curl, so the expansion stays safe
-# under set -u on old bash even when the api-key header is skipped.
+# the verdict; callers run the error checks next. The endpoint and the
+# credentials travel in a curl config read from stdin (-K -) instead of
+# the command line: argv is world-readable in ps for the whole scan,
+# stdin is not. The request body is not a credential and rides as a file
+# reference inside the same config, so stdin stays dedicated to the
+# config. The heredoc terminator sits at column zero because the heredoc
+# lives inside the command substitution.
 rpc_raw() {
 	local method="$1" params="$2" outfile="$3" status
-	local -a cmd=(curl -sS --retry 3 --retry-delay 2)
-	if [ -n "${BITCOIN_API_KEY:-}" ]; then
-		cmd+=(-H "${api_header_name}: ${BITCOIN_API_KEY}")
-	fi
-	cmd+=(-u "${BITCOIN_RPC_USER}:${BITCOIN_RPC_PASSWORD}"
-		-H "Content-Type: application/json"
-		-d "{\"jsonrpc\":\"1.0\",\"id\":\"shinzo-golden\",\"method\":\"${method}\",\"params\":${params}}"
-		"${BITCOIN_RPC_URL}" -o "$outfile" -w '%{http_code}')
-	status="$("${cmd[@]}")"
+	local body="$TMP/body.json"
+	printf '{"jsonrpc":"1.0","id":"shinzo-golden","method":"%s","params":%s}' \
+		"$method" "$params" >"$body"
+	status="$(curl -sS --retry 3 --retry-delay 2 -K - -o "$outfile" -w '%{http_code}' <<CONFIG
+request = "POST"
+url = ${cfg_url}
+${cfg_auth_line}header = "Content-Type: application/json"
+${cfg_api_line}data = "@${body}"
+CONFIG
+)"
 	echo "$status"
 }
 

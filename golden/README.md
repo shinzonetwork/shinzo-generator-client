@@ -185,12 +185,21 @@ export BITCOIN_RPC_PASSWORD=<your-rpc-password>
 mise run bitcoin-golden-fetch
 ```
 
+Authentication is one of three sources: the basic pair together, a Bitcoin
+Core cookie file (`BITCOIN_COOKIE_PATH`, split into its user and password
+halves the way the production client's cookie handler does), or
+`BITCOIN_API_KEY` alone; with basic auth set, the key additionally rides the
+lowercased `BITCOIN_API_KEY_TYPE` header (default `x-api-key`), mirroring
+the production client. The production client itself always requires the
+pair or a cookie and never accepts a key alone, the capture keeps the
+key-only door open for hosted endpoints. Credentials and the endpoint
+travel in a curl config piped over stdin, never on the command line, so
+they stay out of the process list.
+
 `getblock` verbosity 3 needs the block's undo data, so the documented bar is
 an archive node (`prune=0`) on Bitcoin Core 23.0 or newer; a pruned node
-qualifies only while the block sits above its prune height. An optional
-`BITCOIN_API_KEY` rides the lowercased `BITCOIN_API_KEY_TYPE` header
-(default `x-api-key`), mirroring the production client. Neither the endpoint
-nor any credential is ever written into the fixture.
+qualifies only while the block sits above its prune height. Neither the
+endpoint nor any credential is ever written into the fixture.
 
 `HEIGHT=<number> mise run bitcoin-golden-fetch` pins an explicit block and
 skips the scan; a pinned block still runs the suitability checks and fails

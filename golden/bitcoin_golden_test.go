@@ -60,7 +60,7 @@ const prunedDataMessage = "Block not available (pruned data)"
 
 // bitcoinCaptureHint is the failure hint for a missing or unreadable fixture
 // set.
-const bitcoinCaptureHint = "mise run bitcoin-golden-fetch captures a suitable mainnet block into this folder (requires BITCOIN_RPC_URL plus BITCOIN_RPC_USER and BITCOIN_RPC_PASSWORD; an archive node, prune=0, Bitcoin Core 23.0+ or newer)."
+const bitcoinCaptureHint = "mise run bitcoin-golden-fetch captures a suitable mainnet block into this folder (requires BITCOIN_RPC_URL plus BITCOIN_RPC_USER and BITCOIN_RPC_PASSWORD together, BITCOIN_COOKIE_PATH, or BITCOIN_API_KEY; an archive node, prune=0, Bitcoin Core 23.0+ or newer)."
 
 func (bitcoinSpec) fixtures(t *testing.T, folder string) []chainFixture {
 	return loadBitcoinFixtures(t, folder)
