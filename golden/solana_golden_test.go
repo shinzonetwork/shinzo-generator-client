@@ -44,7 +44,7 @@ const methodGetBlock = "getBlock"
 
 func (solanaSpec) fixtures(t *testing.T, folder string) []chainFixture {
 	return loadSolanaFixtures(t, folder,
-		"make solana-golden-fetch captures a suitable mainnet slot into this folder (requires SOLANA_RPC_URL; SOLANA_API_KEY is optional)")
+		"mise run solana-golden-fetch captures a suitable mainnet slot into this folder (requires SOLANA_RPC_URL; SOLANA_API_KEY is optional)")
 }
 
 func (solanaSpec) modes() []receiptMode {
