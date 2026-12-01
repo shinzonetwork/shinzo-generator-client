@@ -15,8 +15,8 @@ jobs:
       - name: Set up mise
         uses: jdx/mise-action@v5
 
-      - name: Build EVM generator binary
-        run: mise run evm-build
+      - name: Build all generator binaries
+        run: mise run build
 
   release:
     needs: build
@@ -36,7 +36,7 @@ jobs:
 
       - name: Verify version injection
         run: |
-          grep -aFq "${{ github.ref_name }}" bin/block_poster || {
+          grep -aFq "${{ github.ref_name }}" bin/block_poster_evm || {
             echo "❌ version injection failed: binary lacks ${{ github.ref_name }} — refusing to publish"
             exit 1
           }
