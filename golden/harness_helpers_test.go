@@ -159,6 +159,18 @@ func goldenCases() []chainCase {
 			},
 			spec: tronSpec{},
 		},
+		{
+			folder: "bitcoin",
+			cfg: &config.Config{
+				Chain: config.ChainConfig{Name: "Bitcoin", Network: "Mainnet"},
+				Indexer: config.IndexerConfig{
+					MaxDocsPerTxn:      1000,
+					MaxTxDocsPerBatch:  100,
+					MaxLogDocsPerBatch: 100,
+				},
+			},
+			spec: bitcoinSpec{},
+		},
 		// Ethereum 26378186 is not a multiple of 4, so it carries no capture.
 		{folder: "ethereum-tokens", cfg: ethereumTokens, spec: evmTokensSpec{cfg: ethereumTokens}},
 		// BSC 132610290 is a multiple of 10, so it carries USD1's supply.
