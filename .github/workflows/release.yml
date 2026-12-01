@@ -3,7 +3,12 @@ name: Release
 on:
   push:
     tags:
-      - 'v*-*-*'  # matches v0.6.4-ethereum-mainnet, v1.0.0-polygon-testnet, etc.
+      # One version line per chain adapter family: <adapter>-v<semver>[-prerelease],
+      # e.g. evm-v1.2.3 or tron-v0.4.1-rc.1. The filter stays broad on purpose:
+      # the validate step is the real gate and rejects malformed versions and
+      # adapters without a tracked source dir, so a new adapter needs no
+      # workflow edit to come online.
+      - '*-v*'
 
 jobs:
   build:
@@ -31,41 +36,43 @@ jobs:
       - name: Set up mise
         uses: jdx/mise-action@v5
 
+      # Runs before any compile so a malformed tag or a tag naming an
+      # untracked adapter fails in seconds instead of after a full build.
+      # Emits adapter= and version= to the step outputs for the steps below.
+      - name: Validate tag and extract adapter and version
+        id: meta
+        run: mise run release:validate-tag "${{ github.ref_name }}"
+
       - name: Build generator binary
-        run: mise run evm-build
+        run: mise run ${{ steps.meta.outputs.adapter }}-build
+        env:
+          # git describe does not resolve the pushed tag in the shallow CI
+          # checkout, so the version is pinned to the pushed ref. The export
+          # wins over the mise vars default, and the grep gate below asserts
+          # the injection end to end.
+          VERSION: ${{ github.ref_name }}
 
       - name: Verify version injection
         run: |
-          grep -aFq "${{ github.ref_name }}" bin/block_poster_evm || {
-            echo "❌ version injection failed: binary lacks ${{ github.ref_name }} — refusing to publish"
+          grep -aFq "${{ github.ref_name }}" "bin/block_poster_${{ steps.meta.outputs.adapter }}" || {
+            echo "version injection failed: binary lacks ${{ github.ref_name }}; refusing to publish"
             exit 1
           }
-
-      - name: Extract chain and network from tag
-        id: meta
-        run: |
-          TAG="${{ github.ref_name }}"
-          SUFFIX="${TAG#v*.*.*-}"
-          NETWORK="${SUFFIX##*-}"
-          CHAIN="${SUFFIX%-*}"
-          echo "chain=$CHAIN" >> $GITHUB_OUTPUT
-          echo "network=$NETWORK" >> $GITHUB_OUTPUT
 
       - name: Build and push Docker image
         run: |
           docker build -t ghcr.io/${{ github.repository }}:${{ github.ref_name }} \
-                       -t ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.chain }}-${{ steps.meta.outputs.network }}-latest \
+                       -t ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.adapter }}-latest \
                        --build-arg VERSION=${{ github.ref_name }} \
-                       --build-arg CHAIN=${{ steps.meta.outputs.chain }} \
-                       --build-arg NETWORK=${{ steps.meta.outputs.network }} .
+                       --build-arg ADAPTER=${{ steps.meta.outputs.adapter }} .
           echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
           docker push ghcr.io/${{ github.repository }}:${{ github.ref_name }}
-          docker push ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.chain }}-${{ steps.meta.outputs.network }}-latest
+          docker push ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.adapter }}-latest
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          files: bin/block_poster_evm
+          files: bin/block_poster_${{ steps.meta.outputs.adapter }}
           generate_release_notes: true
           tag_name: ${{ github.ref_name }}
           draft: false
