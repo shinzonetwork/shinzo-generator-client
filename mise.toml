@@ -12,8 +12,9 @@ deadcode = "0.52.0"
 _.file = ".env"
 
 [vars]
-# Executes the git command dynamically when mise loads the config
-VERSION = "{{ exec(command='git describe --tags --always --dirty 2>/dev/null || echo dev') }}"
+# Local-build fallback, resolved when mise loads config
+# Exported VERSION env var wins over it.
+VERSION = { default = "{{ exec(command='git describe --tags --always --dirty 2>/dev/null || echo dev') }}" }
 
 # Code quality tasks & templates
 [tasks.format]

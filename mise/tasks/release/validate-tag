@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+#MISE description="Validate a release tag against the <adapter>-v<semver> format"
+# Release tags carry one independent version line per chain adapter family:
+# <adapter>-v<MAJOR.MINOR.PATCH>[-prerelease], e.g. evm-v1.2.3 or
+# tron-v0.4.1-rc.1. This task is the single enforcement point for that format.
+#
+# Usage: mise run release:validate-tag [tag]
+# Without an argument the tag pointing at HEAD is validated, so the check can
+# run right after tagging locally; CI passes the pushed ref explicitly.
+#
+# Validation rules:
+#   - The adapter must map to a tracked cmd/block_poster/<adapter> source dir,
+#     derived from git rather than hardcoded, so a future adapter (cosmos)
+#     starts passing the moment its source dir lands.
+#   - The version must be a v-prefixed semver per semver.org (no leading
+#     zeros). Prerelease identifiers are allowed so release candidates keep
+#     one version line; build metadata is rejected because it would leak into
+#     image tags and git describe output.
+#   - Every violation is reported at once so a bad tag needs only one run to
+#     fix. Success additionally emits adapter=/version= to $GITHUB_OUTPUT when
+#     present, ready for CI steps that consume parsed values.
+set -euo pipefail
+
+TAG="${1:-}"
+
+if [ -z "$TAG" ]; then
+	head_tags="$(git tag --points-at HEAD)"
+	if [ -z "$head_tags" ]; then
+		echo "ERROR: no tag at HEAD; pass one explicitly, e.g. mise run release:validate-tag evm-v1.2.3"
+		exit 1
+	fi
+	if [ "$(printf '%s\n' "$head_tags" | wc -l)" -gt 1 ]; then
+		echo "ERROR: multiple tags point at HEAD, so the target is ambiguous; pass one explicitly:"
+		while IFS= read -r t; do printf '  - %s\n' "$t"; done <<< "$head_tags"
+		exit 1
+	fi
+	TAG="$head_tags"
+fi
+
+reasons=()
+
+ADAPTER="${TAG%%-*}"
+REST="${TAG#*-}"
+
+# Adapter allowlist from the tracked source tree. The pathspec excludes the
+# shared internal packages; logs/ is gitignored so it never appears. The
+# pipeline is guarded because BSD xargs runs dirname even with no input, and
+# a broken git state must surface as an explicit reason, not tool noise.
+adapter_dirs="$(git ls-files -- ./cmd/block_poster ':(exclude)cmd/block_poster/internal/' | xargs -n1 dirname | sort -u || true)"
+if [ -z "$adapter_dirs" ]; then
+	reasons+=("no adapters found under cmd/block_poster (git ls-files returned nothing)")
+else
+	if ! printf '%s\n' "$adapter_dirs" | grep -Fxq "cmd/block_poster/$ADAPTER"; then
+		valid_line="$(printf '%s' "${adapter_dirs//cmd\/block_poster\//}" | tr '\n' ' ')"
+		reasons+=("unknown adapter '$ADAPTER' (valid: ${valid_line% })")
+	fi
+fi
+
+# v-prefixed semver.org regex with an optional prerelease; the build-metadata
+# group is dropped so +build.1 fails. Written as POSIX ERE for [[ =~ ]].
+SEMVER_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$'
+if [ -z "$REST" ]; then
+	reasons+=("missing version after '$ADAPTER-' (expected vMAJOR.MINOR.PATCH)")
+elif ! [[ "$REST" =~ $SEMVER_RE ]]; then
+	reasons+=("version part '$REST' is not vMAJOR.MINOR.PATCH with an optional -prerelease (no leading zeros, no +build metadata)")
+fi
+
+if [ "${#reasons[@]}" -gt 0 ]; then
+	echo "ERROR: '$TAG' is not a valid release tag:"
+	printf '  - %s\n' "${reasons[@]}"
+	echo ""
+	echo "Expected format: <adapter>-v<MAJOR.MINOR.PATCH>[-prerelease]"
+	echo "Examples: evm-v1.2.3, tron-v0.4.1-rc.1"
+	exit 1
+fi
+
+echo "ok: $TAG (adapter=$ADAPTER, version=$REST)"
+
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+	printf 'adapter=%s\nversion=%s\n' "$ADAPTER" "$REST" >> "$GITHUB_OUTPUT"
+fi
