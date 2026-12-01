@@ -1,5 +1,6 @@
-# Database and state data
-.defra/
+# Database and state data (per-chain stores like .defra-bsc/ would otherwise
+# bloat the build context)
+.defra*/
 keys/
 
 # Build artifacts
