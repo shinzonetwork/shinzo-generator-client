@@ -3,13 +3,18 @@ package indexer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
 )
@@ -61,4 +66,308 @@ func TestProcessBlocks_DispatchesFinalizedOnly(t *testing.T) {
 	assert.Equal(t, []int64{100, 101, 102, 103, 104}, rec.snapshot())
 	cancel()
 	assert.ErrorIs(t, <-errCh, context.Canceled)
+}
+
+// A height whose convert or store fails is retried until it succeeds and committed in order; each
+// fails twice here, so a single retry is not enough.
+func TestProcessBlocks_RetriesFailedHeights(t *testing.T) {
+	t.Parallel()
+	logger.InitConsoleOnly(true)
+
+	fetcher := &testutils.MockFetcher{
+		FetchBlockFn: func(_ context.Context, height int64) (any, error) {
+			return &servedBlock{height: height, hash: canonicalHash(height), parentHash: canonicalHash(height - 1)}, nil
+		},
+	}
+	var converts101, stores102 atomic.Int64
+	converter := chainConverter()
+	convert := converter.ConvertFn
+	converter.ConvertFn = func(ctx context.Context, raw any) (chains.ConversionResult, error) {
+		if raw.(*servedBlock).height == 101 && converts101.Add(1) <= 2 {
+			return chains.ConversionResult{}, errors.New("convert failed")
+		}
+		return convert(ctx, raw)
+	}
+	storer := &mockBlockStorer{
+		storeFn: func(_ context.Context, result chains.ConversionResult) (*defra.BlockCreationResult, error) {
+			if extractBlockHash(result.Groups) == canonicalHash(102) && stores102.Add(1) <= 2 {
+				return nil, errors.New("store failed")
+			}
+			return &defra.BlockCreationResult{BlockID: "mock-block-id"}, nil
+		},
+	}
+	p := NewConcurrentBlockProcessor(fetcher, converter, storer, &mockReorgHandler{}, 2, 0)
+	p.RetryFailedHeights()
+
+	rec := &commitRecorder{}
+	cancel, errCh := runProcessor(p, 100, rec.record)
+	defer cancel()
+
+	waitForCommits(t, rec, 4, errCh)
+	assert.Equal(t, []int64{100, 101, 102, 103}, rec.snapshot()[:4])
+	assert.Equal(t, int64(3), converts101.Load())
+	assert.Equal(t, int64(3), stores102.Load())
+	cancel()
+	assert.ErrorIs(t, <-errCh, context.Canceled)
+}
+
+// While a height's store is retried in place, no height DefaultWorkersAhead*workers or more above it
+// is stored; once it succeeds, the later heights follow in order.
+func TestProcessBlocks_RetriedStoreHoldsBackDispatch(t *testing.T) {
+	t.Parallel()
+	logger.InitConsoleOnly(true)
+
+	const workers = 2
+	fetcher := &testutils.MockFetcher{
+		FetchBlockFn: func(_ context.Context, height int64) (any, error) {
+			return &servedBlock{height: height, hash: canonicalHash(height), parentHash: canonicalHash(height - 1)}, nil
+		},
+	}
+	var (
+		mu            sync.Mutex
+		highestStored int64
+		stores101     atomic.Int64
+		released      atomic.Bool
+	)
+	storer := &mockBlockStorer{
+		storeFn: func(_ context.Context, result chains.ConversionResult) (*defra.BlockCreationResult, error) {
+			height := blockNumOfResult(result)
+			if height == 101 {
+				stores101.Add(1)
+				if !released.Load() {
+					return nil, errors.New("store failed")
+				}
+			}
+			mu.Lock()
+			highestStored = max(highestStored, height)
+			mu.Unlock()
+			return &defra.BlockCreationResult{BlockID: "mock-block-id"}, nil
+		},
+	}
+	p := NewConcurrentBlockProcessor(fetcher, chainConverter(), storer, &mockReorgHandler{}, workers, 0)
+	p.RetryFailedHeights()
+
+	rec := &commitRecorder{}
+	cancel, errCh := runProcessor(p, 100, rec.record)
+	defer cancel()
+
+	// The second attempt at 101 comes FailedHeightRetryDelay after the first, long enough for a
+	// dispatch that is not held back to store far past it.
+	require.Eventually(t, func() bool { return stores101.Load() >= 2 }, 5*time.Second, 10*time.Millisecond)
+	mu.Lock()
+	assert.Less(t, highestStored, int64(101+workers*DefaultWorkersAhead))
+	mu.Unlock()
+
+	released.Store(true)
+	waitForCommits(t, rec, 10, errCh)
+	assert.Equal(t, []int64{100, 101, 102, 103, 104, 105, 106, 107, 108, 109}, rec.snapshot()[:10])
+	cancel()
+	assert.ErrorIs(t, <-errCh, context.Canceled)
+}
+
+// A height that has failed for stuckHeightLimit stops the run with ErrHeightStuck. The limit is set
+// so the first failure already exceeds it.
+func TestProcessBlocks_StopsOnStuckHeight(t *testing.T) {
+	t.Parallel()
+	logger.InitConsoleOnly(true)
+
+	fetcher := &testutils.MockFetcher{
+		FetchBlockFn: func(_ context.Context, height int64) (any, error) {
+			return &servedBlock{height: height, hash: canonicalHash(height), parentHash: canonicalHash(height - 1)}, nil
+		},
+	}
+	converter := chainConverter()
+	convert := converter.ConvertFn
+	converter.ConvertFn = func(ctx context.Context, raw any) (chains.ConversionResult, error) {
+		if raw.(*servedBlock).height == 101 {
+			return chains.ConversionResult{}, errors.New("convert failed")
+		}
+		return convert(ctx, raw)
+	}
+	p := NewConcurrentBlockProcessor(fetcher, converter, &mockBlockStorer{}, &mockReorgHandler{}, 2, 0)
+	p.RetryFailedHeights()
+	p.stuckHeightLimit = time.Nanosecond
+
+	cancel, errCh := runProcessor(p, 100, func(int64) {})
+	defer cancel()
+
+	select {
+	case err := <-errCh:
+		require.ErrorIs(t, err, ErrHeightStuck)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run did not stop")
+	}
+}
+
+// A height whose fetch fails because the node is unavailable keeps retrying past stuckHeightLimit,
+// and is committed once the node answers.
+func TestProcessBlocks_RetriesUnavailableNode(t *testing.T) {
+	t.Parallel()
+	logger.InitConsoleOnly(true)
+
+	var fetches101 atomic.Int64
+	fetcher := &testutils.MockFetcher{
+		FetchBlockFn: func(_ context.Context, height int64) (any, error) {
+			if height == 101 && fetches101.Add(1) <= MaxRPCRetries {
+				return nil, fmt.Errorf("%w: connection refused", chains.ErrNodeUnavailable)
+			}
+			return &servedBlock{height: height, hash: canonicalHash(height), parentHash: canonicalHash(height - 1)}, nil
+		},
+	}
+	p := NewConcurrentBlockProcessor(fetcher, chainConverter(), &mockBlockStorer{}, &mockReorgHandler{}, 2, 0)
+	p.RetryFailedHeights()
+	p.stuckHeightLimit = time.Nanosecond
+
+	rec := &commitRecorder{}
+	cancel, errCh := runProcessor(p, 100, rec.record)
+	defer cancel()
+
+	waitForCommits(t, rec, 3, errCh)
+	assert.Equal(t, []int64{100, 101, 102}, rec.snapshot()[:3])
+	cancel()
+	assert.ErrorIs(t, <-errCh, context.Canceled)
+}
+
+// A processor set to stop on reorgs stops the run with ErrReorgStopped and rolls nothing back,
+// whether the reorg shows as a parent hash that breaks from the stored block or as a different
+// block found stored after a failed store.
+// Time the node is unavailable does not count toward the stuck limit.
+func TestProcessBlocks_OutageDoesNotCountTowardStuckLimit(t *testing.T) {
+	t.Parallel()
+	logger.InitConsoleOnly(true)
+	const outage = 15 * time.Minute
+
+	// outageFetcher fails height 101 as unavailable for the outage, then with an ordinary error for
+	// the next ordinary fetches, or for every fetch if ordinary is negative.
+	outageFetcher := func(ordinary int) (*testutils.MockFetcher, func() time.Time) {
+		var mu sync.Mutex
+		start := time.Now()
+		var lastUnavailable time.Time
+		fetcher := &testutils.MockFetcher{
+			FetchBlockFn: func(_ context.Context, height int64) (any, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				if height == 101 {
+					if time.Since(start) < outage {
+						lastUnavailable = time.Now()
+						return nil, fmt.Errorf("%w: connection refused", chains.ErrNodeUnavailable)
+					}
+					if ordinary != 0 {
+						ordinary--
+						return nil, errors.New("block 101 receipts: null answer")
+					}
+				}
+				return &servedBlock{height: height, hash: canonicalHash(height), parentHash: canonicalHash(height - 1)}, nil
+			},
+		}
+		return fetcher, func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return lastUnavailable
+		}
+	}
+
+	t.Run("recovers after the outage", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			fetcher, _ := outageFetcher(MaxRPCRetries)
+			p := NewConcurrentBlockProcessor(fetcher, chainConverter(), &mockBlockStorer{}, &mockReorgHandler{}, 2, 0)
+			p.RetryFailedHeights()
+			rec := &commitRecorder{}
+			cancel, errCh := runProcessor(p, 100, rec.record)
+			defer cancel()
+
+			deadline := time.After(time.Hour)
+			for len(rec.snapshot()) < 3 {
+				select {
+				case err := <-errCh:
+					t.Fatalf("the run stopped: %v", err)
+				case <-deadline:
+					t.Fatal("height 101 was not stored within an hour")
+				case <-time.After(time.Minute):
+				}
+			}
+			assert.Equal(t, []int64{100, 101, 102}, rec.snapshot()[:3])
+			cancel()
+			assert.ErrorIs(t, <-errCh, context.Canceled)
+		})
+	})
+
+	t.Run("stops a full limit after the outage", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			fetcher, lastUnavailable := outageFetcher(-1)
+			p := NewConcurrentBlockProcessor(fetcher, chainConverter(), &mockBlockStorer{}, &mockReorgHandler{}, 2, 0)
+			p.RetryFailedHeights()
+			cancel, errCh := runProcessor(p, 100, func(int64) {})
+			defer cancel()
+
+			var err error
+			select {
+			case err = <-errCh:
+			case <-time.After(time.Hour):
+				t.Fatal("the run did not stop within an hour")
+			}
+			require.ErrorIs(t, err, ErrHeightStuck)
+			failingAfterOutage := time.Since(lastUnavailable())
+			assert.GreaterOrEqual(t, failingAfterOutage, StuckHeightLimit)
+			assert.Less(t, failingAfterOutage, StuckHeightLimit+2*MaxFailedHeightRetryDelay)
+		})
+	})
+}
+
+func TestReorgProcessor_StopOnReorgRollsNothingBack(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		fetcher func() *testutils.MockFetcher
+		storer  *mockBlockStorer
+		stored  map[int64]string
+	}{
+		{
+			name: "parent hash breaks",
+			fetcher: func() *testutils.MockFetcher {
+				var orphanFetched atomic.Bool
+				return &testutils.MockFetcher{
+					FetchBlockFn: func(_ context.Context, height int64) (any, error) {
+						if height == 100 && orphanFetched.CompareAndSwap(false, true) {
+							return &servedBlock{height: 100, hash: orphanHash(100), parentHash: canonicalHash(99)}, nil
+						}
+						return &servedBlock{height: height, hash: canonicalHash(height), parentHash: canonicalHash(height - 1)}, nil
+					},
+					FetchBlockHeaderFn: headerLookup(canonicalHashIndex(95, 115)),
+				}
+			},
+			storer: &mockBlockStorer{},
+			stored: map[int64]string{99: canonicalHash(99)},
+		},
+		{
+			name:    "stale block after a failed store",
+			fetcher: func() *testutils.MockFetcher { return canonicalOnlyFetcher(95, 115) },
+			storer: &mockBlockStorer{
+				storeFn: func(context.Context, chains.ConversionResult) (*defra.BlockCreationResult, error) {
+					return nil, fmt.Errorf("store failed")
+				},
+			},
+			stored: map[int64]string{99: canonicalHash(99), 100: orphanHash(100)},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			logger.InitConsoleOnly(true)
+			reorg := &mockReorgHandler{storedHashes: tc.stored}
+			p := NewConcurrentBlockProcessor(tc.fetcher(), chainConverter(), tc.storer, reorg, 1, 0)
+			p.StopOnReorg()
+
+			_, errCh := runProcessor(p, 100, nil)
+			select {
+			case err := <-errCh:
+				require.ErrorIs(t, err, ErrReorgStopped)
+			case <-time.After(10 * time.Second):
+				t.Fatal("timed out waiting for the reorg to stop the run")
+			}
+			assert.Empty(t, reorg.calls())
+		})
+	}
 }

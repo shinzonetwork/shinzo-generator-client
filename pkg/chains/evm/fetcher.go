@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
+	"net"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ethereum/go-ethereum"
@@ -233,7 +237,7 @@ func (f *Fetcher) FetchBlock(ctx context.Context, height int64) (any, error) {
 	}
 	block, err := f.fetchBlock(ctx, height)
 	if err != nil {
-		return nil, err
+		return nil, markUnavailable(err)
 	}
 	transactions, receipts, err := f.fetchTransactionsAndReceipts(ctx, block, height)
 	if err != nil {
@@ -250,7 +254,7 @@ func (f *Fetcher) FetchBlock(ctx context.Context, height int64) (any, error) {
 			return nil, fmt.Errorf("block %d: %w %s", height, errUnknownBlockHash, block.Hash)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("block %d: read header %s: %w", height, block.Hash, err)
+			return nil, markUnavailable(fmt.Errorf("block %d: read header %s: %w", height, block.Hash, err))
 		}
 	}
 	bundle := &BlockBundle{
@@ -269,6 +273,34 @@ func (f *Fetcher) FetchBlock(ctx context.Context, height int64) (any, error) {
 		}
 	}
 	return bundle, nil
+}
+
+// markUnavailable wraps err with chains.ErrNodeUnavailable when nodeUnavailable reports it.
+func markUnavailable(err error) error {
+	if !nodeUnavailable(err) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", chains.ErrNodeUnavailable, err)
+}
+
+// nodeUnavailable reports whether waiting on the node clears err: a timeout, a refused, reset or
+// closed connection, a temporary DNS failure, or HTTP 429, 502, 503 or 504.
+func nodeUnavailable(err error) bool {
+	if httpErr, ok := errors.AsType[ethrpc.HTTPError](err); ok {
+		switch httpErr.StatusCode {
+		case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		}
+		return false
+	}
+	if dnsErr, ok := errors.AsType[*net.DNSError](err); ok {
+		return !dnsErr.IsNotFound && (dnsErr.IsTemporary || dnsErr.IsTimeout)
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return true
+	}
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // captureSupply returns the verified total-supply captures of the listed tokens at block, leaving
@@ -419,16 +451,23 @@ func (f *Fetcher) fetchTransactionsAndReceipts(ctx context.Context, block *Block
 		logger.Sugar.Debugf("Block %d: pinned eth_getBlockReceipts not usable, falling back to individual fetches: %v", blockNum, batchErr)
 	}
 
-	receipts := f.fetchReceiptsIndividually(ctx, block)
+	receipts, errs := f.fetchReceiptsIndividually(ctx, block)
 
+	// A missing receipt without a call error, such as one from another block, is not the node failing.
 	var failed int
-	for _, r := range receipts {
+	unavailable := true
+	for i, r := range receipts {
 		if r == nil {
 			failed++
+			unavailable = unavailable && nodeUnavailable(errs[i])
 		}
 	}
 	if failed > 0 {
-		return transactions, receipts, fmt.Errorf("block %d: %d/%d transaction receipts could not be fetched", blockNum, failed, len(receipts))
+		err := fmt.Errorf("block %d: %d/%d transaction receipts could not be fetched", blockNum, failed, len(receipts))
+		if unavailable {
+			err = fmt.Errorf("%w: %w", chains.ErrNodeUnavailable, err)
+		}
+		return transactions, receipts, err
 	}
 
 	mergeReceiptsOntoTransactions(transactions, receipts)
@@ -437,15 +476,17 @@ func (f *Fetcher) fetchTransactionsAndReceipts(ctx context.Context, block *Block
 
 // fetchReceiptsIndividually fetches one receipt per transaction, so the
 // result slice is positional with len(block.Transactions) slots and nil
-// slots mark transactions whose receipt could not be fetched. Receipts
+// slots mark transactions whose receipt could not be fetched. errs holds
+// the error of each slot whose call failed. Receipts
 // fetch concurrently, bounded by the configured worker count, and failures
 // are only warned, never aborted, so every tx always gets its own attempt.
 // eth_getTransactionReceipt resolves to the tx's canonical inclusion, so
 // each receipt is verified against the pinned hash too, and a mismatch
 // leaves the slot nil for the caller to fail on instead of bundling
 // cross-branch data.
-func (f *Fetcher) fetchReceiptsIndividually(ctx context.Context, block *Block) []*TransactionReceipt {
-	receipts := make([]*TransactionReceipt, len(block.Transactions))
+func (f *Fetcher) fetchReceiptsIndividually(ctx context.Context, block *Block) (receipts []*TransactionReceipt, errs []error) {
+	receipts = make([]*TransactionReceipt, len(block.Transactions))
+	errs = make([]error, len(block.Transactions))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, f.receiptWorkers)
 
@@ -461,6 +502,7 @@ func (f *Fetcher) fetchReceiptsIndividually(ctx context.Context, block *Block) [
 			}
 			receipt, err := f.client.GetTransactionReceipt(ctx, txHash)
 			if err != nil {
+				errs[idx] = err
 				if ctx.Err() == nil && logger.Sugar != nil {
 					logger.Sugar.Warnf("Failed to fetch receipt for tx %s: %v", txHash, err)
 				}
@@ -480,7 +522,7 @@ func (f *Fetcher) fetchReceiptsIndividually(ctx context.Context, block *Block) [
 	}
 	wg.Wait()
 
-	return receipts
+	return receipts, errs
 }
 
 // mergeReceiptsOntoTransactions copies execution results from the receipts
