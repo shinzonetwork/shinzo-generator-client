@@ -20,68 +20,47 @@ import (
 // CollectionName is the legacy collection name for the shinzo network.
 const CollectionName = "shinzo"
 
-// DefaultChainAdapter is the default chain adapter type, used when chain.adapter is unset.
-const DefaultChainAdapter = "evm"
+var (
+	// ErrInvalidChainMode is returned for a chain.mode the generator does not run.
+	ErrInvalidChainMode = errors.New("unsupported chain.mode")
 
-// ErrChainUnset is returned when the config does not name the chain to index.
-var ErrChainUnset = errors.New("chain.name and chain.network are required")
+	// ErrNoTokens is returned in tokens mode when chain.tokens lists no token.
+	ErrNoTokens = errors.New("chain.tokens must list at least one token in tokens mode")
 
-// ErrInvalidChainName is returned when the chain name or network cannot be part of a collection name.
-var ErrInvalidChainName = errors.New("chain name and network must each be an upper-case letter followed by letters or digits")
+	// ErrTokenKeyInFullMode is returned, wrapped with the key's name, when full mode sets a key that only
+	// tokens mode reads.
+	ErrTokenKeyInFullMode = errors.New("only tokens mode takes this key")
 
-// ErrChainIDUnset is returned when the config of an EVM chain has no chain ID.
-var ErrChainIDUnset = errors.New("chain.chain_id is required for EVM chains")
+	// ErrInvalidContractAddress is returned for a token address that is not 20 bytes of hex.
+	ErrInvalidContractAddress = errors.New("chain.tokens addresses must be 20 bytes of hex")
 
-// TronChainAdapter is the non-EVM adapter name, used in the SupportedChainAdapters
-// allowlist and the tron-specific defaults.
-const TronChainAdapter = "tron"
+	// ErrDuplicateToken is returned in tokens mode when chain.tokens lists one address twice, in either
+	// letter case, with or without 0x.
+	ErrDuplicateToken = errors.New("chain.tokens lists a token twice")
 
-// DefaultTronDialTimeoutSeconds is the default HTTP client timeout for the Tron
-// wallet API when tron.dial_timeout_seconds is unset, zero or negative.
-const DefaultTronDialTimeoutSeconds = 10
+	// ErrInvalidSupplySlot is returned for a token whose supply_slot is not a 0x-prefixed hex storage slot
+	// of at most 32 bytes.
+	ErrInvalidSupplySlot = errors.New("chain.tokens supply_slot must be a 0x-prefixed hex storage slot of at most 32 bytes")
 
-// SupportedChainAdapters lists every chain adapter validateConfig accepts.
-var SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
+	// ErrInvalidStateCaptureInterval is returned in tokens mode when chain.state_capture_interval is below 1.
+	ErrInvalidStateCaptureInterval = errors.New("chain.state_capture_interval must be at least 1 in tokens mode")
 
-// ErrInvalidChainMode is returned for a chain.mode the generator does not run.
-var ErrInvalidChainMode = errors.New("unsupported chain.mode")
+	// ErrInvalidFinalizedPollInterval is returned in tokens mode when chain.finalized_poll_interval_ms is
+	// negative.
+	ErrInvalidFinalizedPollInterval = errors.New("chain.finalized_poll_interval_ms must not be negative in tokens mode")
 
-// ErrNoTokens is returned in tokens mode when chain.tokens lists no token.
-var ErrNoTokens = errors.New("chain.tokens must list at least one token in tokens mode")
+	// ErrInvalidChainTokensEnv is returned for a CHAIN_TOKENS entry that is not address:supply_slot.
+	ErrInvalidChainTokensEnv = errors.New("CHAIN_TOKENS entries must be address:supply_slot")
 
-// ErrTokenKeyInFullMode is returned, wrapped with the key's name, when full mode sets a key that only
-// tokens mode reads.
-var ErrTokenKeyInFullMode = errors.New("only tokens mode takes this key")
+	// ErrSnapshotsInTokensMode is returned when snapshots are enabled in tokens mode, whose schema has
+	// no SnapshotSignature table to sign them in.
+	ErrSnapshotsInTokensMode = errors.New("snapshot.enabled must be false in tokens mode")
 
-// ErrInvalidContractAddress is returned for a token address that is not 20 bytes of hex.
-var ErrInvalidContractAddress = errors.New("chain.tokens addresses must be 20 bytes of hex")
-
-// ErrDuplicateToken is returned in tokens mode when chain.tokens lists one address twice, in either
-// letter case, with or without 0x.
-var ErrDuplicateToken = errors.New("chain.tokens lists a token twice")
-
-// ErrInvalidSupplySlot is returned for a token whose supply_slot is not a 0x-prefixed hex storage slot
-// of at most 32 bytes.
-var ErrInvalidSupplySlot = errors.New("chain.tokens supply_slot must be a 0x-prefixed hex storage slot of at most 32 bytes")
-
-// ErrInvalidStateCaptureInterval is returned in tokens mode when chain.state_capture_interval is below 1.
-var ErrInvalidStateCaptureInterval = errors.New("chain.state_capture_interval must be at least 1 in tokens mode")
-
-// ErrInvalidFinalizedPollInterval is returned in tokens mode when chain.finalized_poll_interval_ms is
-// negative.
-var ErrInvalidFinalizedPollInterval = errors.New("chain.finalized_poll_interval_ms must not be negative in tokens mode")
-
-// ErrInvalidChainTokensEnv is returned for a CHAIN_TOKENS entry that is not address:supply_slot.
-var ErrInvalidChainTokensEnv = errors.New("CHAIN_TOKENS entries must be address:supply_slot")
-
-// ErrSnapshotsInTokensMode is returned when snapshots are enabled in tokens mode, whose schema has
-// no SnapshotSignature table to sign them in.
-var ErrSnapshotsInTokensMode = errors.New("snapshot.enabled must be false in tokens mode")
-
-// ErrAcceptIncomingInTokensMode is returned when defradb.p2p.accept_incoming is true in tokens mode.
-// Another generator's Header for a block has the same document ID as this generator's, so a
-// replicated one would be taken as stored and leave the height without this generator's attestation.
-var ErrAcceptIncomingInTokensMode = errors.New("defradb.p2p.accept_incoming must be false in tokens mode")
+	// ErrAcceptIncomingInTokensMode is returned when defradb.p2p.accept_incoming is true in tokens mode.
+	// Another generator's Header for a block has the same document ID as this generator's, so a
+	// replicated one would be taken as stored and leave the height without this generator's attestation.
+	ErrAcceptIncomingInTokensMode = errors.New("defradb.p2p.accept_incoming must be false in tokens mode")
+)
 
 // Chain modes. Full mode indexes every block, transaction, log and access-list entry. Tokens mode
 // stores, per block, the raw header, each listed token's transactions and receipts with their proof
@@ -97,13 +76,40 @@ const (
 // lets the query skip purge residue with a missing or unparsable number.
 const DefaultLowestBlockQueryLimit = 1
 
-// DevVersion is Version in a build made without version injection.
+// DevVersion is the version the generator carries when the build injects
+// no version via -ldflags.
 const DevVersion = "dev"
 
-// Version is the generator version, for example "v0.7.0-ethereum-mainnet",
-// set at build time via -ldflags (see the Makefile build target/ mise *build tasks  and the
-// Dockerfile builder stage); DevVersion when built without injection.
-var Version = DevVersion //nolint:gochecknoglobals // set at build time via -ldflags
+var (
+	// Version is the generator version, for example "v0.7.0-ethereum-mainnet",
+	// set at build time via -ldflags (see the Makefile build target and the
+	// Dockerfile builder stage); "dev" when built without injection.
+	Version = DevVersion //nolint:gochecknoglobals // set at build time via -ldflags
+	// SupportedChainAdapters is the adapter allowlist consumed by validateConfig.
+	// Later chain integrations append their adapter and union this list.
+	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
+)
+
+var (
+	// ErrChainUnset is returned when the config does not name the chain to index.
+	ErrChainUnset = errors.New("chain.name and chain.network are required")
+	// ErrChainIDUnset is returned when the config of an EVM chain has no chain ID.
+	ErrChainIDUnset = errors.New("chain.chain_id is required for EVM chains")
+	// ErrInvalidChainName is returned when the chain name or network cannot be part of a collection name.
+	ErrInvalidChainName = errors.New("chain name and network must each be an upper-case letter followed by letters or digits")
+)
+
+const (
+	// DefaultChainAdapter is the default chain adapter type, used when chain.adapter is unset.
+	DefaultChainAdapter = "evm"
+	// TronChainAdapter is the chain adapter for Tron indexing, used in the SupportedChainAdapters
+	// allowlist and the tron-specific defaults.
+	TronChainAdapter = "tron"
+)
+
+// DefaultTronDialTimeoutSeconds is the default HTTP client timeout for the Tron
+// wallet API when tron.dial_timeout_seconds is unset, zero or negative.
+const DefaultTronDialTimeoutSeconds = 10
 
 // DefraDBP2PConfig represents P2P configuration for DefraDB.
 type DefraDBP2PConfig struct {
@@ -167,12 +173,11 @@ func (d *DefraDBConfig) Host() string {
 
 // ChainConfig represents the chain being indexed.
 type ChainConfig struct {
-	Name    string `yaml:"name"`     // e.g. "Ethereum", "Arbitrum", "Optimism", "Avalanche"
-	Network string `yaml:"network"`  // e.g. "Mainnet", "Testnet"
-	ChainID uint64 `yaml:"chain_id"` // EVM chain ID the RPC must report from eth_chainId, e.g. 1 for Ethereum mainnet (env: CHAIN_ID)
-	Hub     string `yaml:"hub"`      // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
-	Adapter string `yaml:"adapter"`  // chain adapter: DefaultChainAdapter (default) or "tron". Future: "cosmos", etc. (env: CHAIN_ADAPTER)
-
+	Name                    string  `yaml:"name"`                       // e.g. "Ethereum", "Arbitrum", "Optimism", "Avalanche"
+	Network                 string  `yaml:"network"`                    // e.g. "Mainnet", "Testnet"
+	ChainID                 uint64  `yaml:"chain_id"`                   // EVM chain ID the RPC must report from eth_chainId, e.g. 1 for Ethereum mainnet (env: CHAIN_ID)
+	Hub                     string  `yaml:"hub"`                        // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
+	Adapter                 string  `yaml:"adapter"`                    // chain adapter: "evm" (default), "tron" , or "bitcoin". Future: "cosmos", etc. (env: CHAIN_ADAPTER)
 	Mode                    string  `yaml:"mode"`                       // the chain mode; empty means ChainModeFull (env: CHAIN_MODE)
 	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: each token's address and supply slot (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated)
 	StateCaptureInterval    int64   `yaml:"state_capture_interval"`     // tokens mode: blocks between total-supply captures, at least 1 (env: CHAIN_STATE_CAPTURE_INTERVAL)
@@ -322,7 +327,8 @@ type Config struct {
 	Chain     ChainConfig     `yaml:"chain"`
 	DefraDB   DefraDBConfig   `yaml:"defradb"`
 	Geth      GethConfig      `yaml:"geth"`
-	Tron      TronConfig      `yaml:"tron"` // inert when chain.adapter is evm
+	Tron      TronConfig      `yaml:"tron"`    // inert when chain.adapter is set to "evm" or "bitcoin"
+	Bitcoin   BitcoinConfig   `yaml:"bitcoin"` // inert when chain.adapter is "evm" or "tron"
 	Indexer   IndexerConfig   `yaml:"indexer"`
 	Pruner    PrunerConfig    `yaml:"pruner"`
 	Snapshot  SnapshotConfig  `yaml:"snapshot"`
@@ -368,19 +374,20 @@ func LoadConfig(path string) (*Config, error) {
 // applyDefaults sets default values for optional configuration.
 func applyDefaults(cfg *Config) {
 	// The adapter default comes first so the chain-name default below can
-	// follow the adapter: a Tron deployment that omits chain.name must not
-	// end up with Ethereum-prefixed collections built from tron SDL.
+	// follow the adapter: a Tron or Bitcoin deployment that omits chain.name
+	// must not end up with collection prefixes built from another adapter's
+	// SDL. Only these two adapters name their chain; an EVM deployment must
+	// set chain.name itself, and validateChainConfig rejects an unnamed one.
 	// The literals stay local to config: the depguard boundary forbids
 	// importing pkg/chains here, and "Ethereum" was hardcoded the same way.
 	if cfg.Chain.Adapter == "" {
 		cfg.Chain.Adapter = DefaultChainAdapter
 	}
 	if cfg.Chain.Name == "" && cfg.Chain.Adapter == TronChainAdapter {
-		// Only the tron adapter names its chain: a Tron deployment that omits
-		// chain.name must not end up with Ethereum-prefixed collections built
-		// from tron SDL. EVM chains must name themselves; validateChainConfig
-		// rejects an unnamed one.
 		cfg.Chain.Name = "Tron"
+	}
+	if cfg.Chain.Name == "" && cfg.Chain.Adapter == BitcoinAdapter {
+		cfg.Chain.Name = "Bitcoin"
 	}
 	if cfg.Indexer.ConcurrentBlocks <= 0 {
 		cfg.Indexer.ConcurrentBlocks = 8
@@ -415,6 +422,14 @@ func applyDefaults(cfg *Config) {
 
 	// Converter defaults.
 	cfg.Converter.SetDefaults()
+
+	// Bitcoin defaults.
+	if cfg.Bitcoin.ConfirmationDepth <= 0 {
+		cfg.Bitcoin.ConfirmationDepth = DefaultBitcoinConfirmationDepth
+	}
+	if cfg.Bitcoin.DialTimeoutSeconds <= 0 {
+		cfg.Bitcoin.DialTimeoutSeconds = DefaultBitcoinDialTimeoutSeconds
+	}
 }
 
 // validateConfig validates the configuration.
@@ -425,6 +440,11 @@ func validateConfig(cfg *Config) error {
 	}
 	if cfg.Chain.Adapter == TronChainAdapter && strings.TrimSpace(cfg.Tron.NodeURL) == "" {
 		return fmt.Errorf("tron adapter requires a non-empty tron.node_url (env: TRON_RPC_URL)")
+	}
+	if cfg.Chain.Adapter == BitcoinAdapter {
+		if err := validateBitcoinConfig(&cfg.Bitcoin); err != nil {
+			return err
+		}
 	}
 
 	// Validate the chain-name format as soon as both parts are known, before
@@ -686,7 +706,7 @@ func envPositiveInt(name string) (int, bool, error) {
 	return n, true, nil
 }
 
-// applyChainEnvOverrides applies chain and Geth environment variable overrides.
+// applyChainEnvOverrides applies chain, Geth, and Bitcoin environment variable overrides.
 func applyChainEnvOverrides(cfg *Config) error {
 	if chainName := os.Getenv("CHAIN_NAME"); chainName != "" {
 		cfg.Chain.Name = chainName
@@ -707,6 +727,19 @@ func applyChainEnvOverrides(cfg *Config) error {
 	if chainAdapter := os.Getenv("CHAIN_ADAPTER"); chainAdapter != "" {
 		cfg.Chain.Adapter = chainAdapter
 	}
+	if err := applyGethEnvOverrides(cfg); err != nil {
+		return err
+	}
+	applyTronEnvOverrides(cfg)
+	err := applyBitcoinEnvOverrides(cfg)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+// applyGethEnvOverrides applies Geth environment variable overrides.
+func applyGethEnvOverrides(cfg *Config) error {
 	if err := applyTokensEnvOverrides(cfg); err != nil {
 		return err
 	}
@@ -727,6 +760,11 @@ func applyChainEnvOverrides(cfg *Config) error {
 			cfg.Geth.DialTimeoutSeconds = n
 		}
 	}
+	return nil
+}
+
+// applyTronEnvOverrides applies Tron environment variable overrides.
+func applyTronEnvOverrides(cfg *Config) {
 	if tronRPCURL := os.Getenv("TRON_RPC_URL"); tronRPCURL != "" {
 		cfg.Tron.NodeURL = tronRPCURL
 	}
@@ -744,7 +782,6 @@ func applyChainEnvOverrides(cfg *Config) error {
 			cfg.Tron.DialTimeoutSeconds = n
 		}
 	}
-	return nil
 }
 
 // applyTokensEnvOverrides applies the environment variable overrides of chain.mode and the chain keys

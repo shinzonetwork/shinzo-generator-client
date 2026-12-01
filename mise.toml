@@ -72,6 +72,11 @@ description = "Running the Tron integration tests."
 extends = "test:integration"
 vars = { chain = "tron" } 
 
+[tasks.bitcoin-integration]
+description = "Running the Bitcoin integration tests."
+extends = "test:integration"
+vars = { chain = "bitcoin" } 
+
 [task_templates."test:golden"]
 vars = { test = "TestGoldenTypedPath/ethereum" } 
 run = "go test -tags=integration ./golden/... -run {{ vars.test }} -count=1 -v"
@@ -150,6 +155,11 @@ description = "Running Tron live tests"
 extends = "test:live"
 vars = { chain = "tron", timeout = "400s" }
 
+[tasks.bitcoin-live-test]
+description = "Running Bitcoin live tests"
+extends = "test:live"
+vars = { chain = "bitcoin", timeout = "35m" } 
+
 [tasks.ethereum-test]
 description = "Running all Ethereum-related test suites."
 depends = ["test-unit", "evm-integration", "ethereum-golden"]
@@ -158,8 +168,8 @@ depends = ["test-unit", "evm-integration", "ethereum-golden"]
 description = "Running all test suites (besides replay) for all chains"
 run = [
     { task = "test-unit"}, 
-    { tasks = ["evm-integration", "tron-integration"] }, 
-    { tasks = ["ethereum-live-test", "bsc-live-test", "tron-live-test"] }, 
+    { tasks = ["evm-integration", "tron-integration", "bitcoin-integration"] }, 
+    { tasks = ["ethereum-live-test", "bsc-live-test", "tron-live-test", "bitcoin-live-test"] }, 
     { tasks = ["ethereum-golden", "tron-golden"]}
 ]
 
@@ -177,11 +187,17 @@ description = "Building the Tron generator binary."
 extends = "generator:build"
 vars = { adapter = "tron" }
 
+[tasks.bitcoin-build]
+description = "Building the Bitcoin generator binary."
+extends = "generator:build"
+vars = { adapter = "bitcoin" }
+
 [tasks.build]
 description = "Building all generator binaries."
 run = [
     { task = "evm-build" },
-    { task = "tron-build" }
+    { task = "tron-build" },
+    { task = "bitcoin-build" }
 ]
 
 [tasks.build-all]
@@ -210,6 +226,11 @@ vars = { config = "./config/config_bsc.yaml" }
 description = "Starting Tron generator binary."
 extends = "generator:start"
 vars = { adapter = "tron", config = "./config/config_tron.yml" }
+
+[tasks.bitcoin-start]
+description = "Starting Bitcoin generator binary."
+extends = "generator:start"
+vars = { adapter = "bitcoin", config = "./config/config_bitcoin.yaml" }
 
 # Cleanup 
 [tasks.clean]

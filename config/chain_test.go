@@ -20,6 +20,9 @@ func TestLoadConfig_ChainRequired(t *testing.T) {
 		chain   string
 		wantErr error
 	}{
+		// Every chain must name itself: validateChainConfig rejects a
+		// missing section, name, or network with ErrChainUnset, and an
+		// EVM chain additionally needs its chain ID.
 		{name: "no chain section", chain: "", wantErr: ErrChainUnset},
 		{name: "no network", chain: "chain:\n  name: \"Ethereum\"\n  chain_id: 1\n", wantErr: ErrChainUnset},
 		{name: "no name", chain: "chain:\n  network: \"Mainnet\"\n  chain_id: 1\n", wantErr: ErrChainUnset},
