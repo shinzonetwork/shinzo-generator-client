@@ -524,6 +524,37 @@ func TestConverterStoredHeights_SpanningQueries(t *testing.T) {
 	assert.Equal(t, int64(102), highest)
 }
 
+// TestConverterStoredHeights_StoredNumbers pins the stored-numbers list the
+// tokens-mode resume reads: an empty store answers an empty slice without an
+// error, unlike the lowest and highest queries, the list is ascending, and
+// the from argument filters the head of the list.
+func TestConverterStoredHeights_StoredNumbers(t *testing.T) {
+	t.Parallel()
+	c := NewConverter(testConverterConfig())
+	td := newBitcoinTestDB(t, c)
+	ctx := context.Background()
+
+	stored, err := c.GetStoredBlockNumbers(ctx, td.Node, 0)
+	require.NoError(t, err)
+	assert.Empty(t, stored, "an empty store has no stored numbers")
+
+	for _, num := range []int64{100, 101, 102} {
+		storeBitcoinBlockDoc(ctx, t, td, c, fakeBlock(num))
+	}
+
+	stored, err = c.GetStoredBlockNumbers(ctx, td.Node, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{100, 101, 102}, stored)
+
+	stored, err = c.GetStoredBlockNumbers(ctx, td.Node, 101)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{101, 102}, stored)
+
+	stored, err = c.GetStoredBlockNumbers(ctx, td.Node, 103)
+	require.NoError(t, err)
+	assert.Empty(t, stored, "a from above the tip answers nothing")
+}
+
 // TestConverterStoredHeights_AfterPurge mirrors the store's owned purge path:
 // after the lowest heights are reclaimed, the lowest query must move on to the
 // next stored block instead of reporting corruption.
@@ -568,11 +599,12 @@ func TestConverterStoredHeights_ResidueRows(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		setup    func(ctx context.Context, t *testing.T, td *testutils.TestDefraDB, c *Converter)
-		wantLow  int64
-		wantHigh int64
-		wantErr  bool
+		name       string
+		setup      func(ctx context.Context, t *testing.T, td *testutils.TestDefraDB, c *Converter)
+		wantLow    int64
+		wantHigh   int64
+		wantStored []int64
+		wantErr    bool
 	}{
 		{
 			name: "residue rows around valid blocks are skipped",
@@ -583,8 +615,9 @@ func TestConverterStoredHeights_ResidueRows(t *testing.T) {
 				}
 				storeBitcoinResidueBlockDoc(ctx, t, td, c, 2)
 			},
-			wantLow:  100,
-			wantHigh: 102,
+			wantLow:    100,
+			wantHigh:   102,
+			wantStored: []int64{100, 101, 102},
 		},
 		{
 			name: "only numberless rows yield the corruption sentinel",
@@ -619,6 +652,9 @@ func TestConverterStoredHeights_ResidueRows(t *testing.T) {
 			assert.Equal(t, tc.wantLow, lowest)
 			require.NoError(t, errHigh)
 			assert.Equal(t, tc.wantHigh, highest)
+			stored, err := c.GetStoredBlockNumbers(ctx, td.Node, 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantStored, stored)
 		})
 	}
 }

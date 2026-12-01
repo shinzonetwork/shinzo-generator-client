@@ -2,16 +2,25 @@ package evm
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
+	ethrpc "github.com/ethereum/go-ethereum/rpc"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,6 +59,7 @@ func TestNewFetcherFromConfig(t *testing.T) {
 		wantAPIKey      string
 		wantAPIKeyType  string
 		wantDialTimeout time.Duration
+		wantTokensMode  bool
 	}{
 		{
 			name:    "NilConfig",
@@ -89,6 +99,16 @@ func TestNewFetcherFromConfig(t *testing.T) {
 			wantNodeURL:     "http://localhost:8545",
 			wantDialTimeout: 15 * time.Second,
 		},
+		{
+			name: "TokensMode",
+			cfg: &config.Config{
+				Chain: config.ChainConfig{Name: "Ethereum", Network: "Mainnet", Mode: config.ChainModeTokens},
+				Geth:  config.GethConfig{NodeURL: "http://localhost:8545"},
+			},
+			wantReceipt:    16,
+			wantNodeURL:    "http://localhost:8545",
+			wantTokensMode: true,
+		},
 	}
 
 	for _, tc := range cases {
@@ -107,6 +127,7 @@ func TestNewFetcherFromConfig(t *testing.T) {
 			assert.Equal(t, tc.wantAPIKey, f.apiKey)
 			assert.Equal(t, tc.wantAPIKeyType, f.apiKeyType)
 			assert.Equal(t, tc.wantDialTimeout, f.dialTimeout)
+			assert.Equal(t, tc.wantTokensMode, f.tokensMode)
 			assert.Nil(t, f.client, "should not have a connected client")
 		})
 	}
@@ -185,6 +206,146 @@ func TestFetcher_Connect_ChecksChainID(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Tokens mode dispatches only finalized blocks, so a node that refuses the finalized tag fails
+// Connect. An HTTP 429 on that request does not: dispatch retries it.
+func TestFetcher_Connect_TokensModeChecksFinalizedTag(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		mode    string
+		refuse  bool // answer the finalized request with a JSON-RPC error
+		status  int  // answer the finalized request with this HTTP status instead
+		wantErr error
+	}{
+		{name: "node serves the tag", mode: config.ChainModeTokens},
+		{name: "node refuses the tag", mode: config.ChainModeTokens, refuse: true, wantErr: errFinalizedRequestRefused},
+		{name: "rate limited", mode: config.ChainModeTokens, status: http.StatusTooManyRequests},
+		{name: "full mode, node refuses the tag", mode: config.ChainModeFull, refuse: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req jsonRPCRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if req.Method == ethGetBlockByNumber && tc.status != 0 {
+					w.WriteHeader(tc.status)
+					return
+				}
+				resp := map[string]any{"jsonrpc": "2.0", "id": req.ID}
+				switch {
+				case req.Method == ethChainID:
+					resp["result"] = "0xaa36a7"
+				case tc.refuse:
+					resp["error"] = map[string]any{"code": -32000, "message": "finalized block not found"}
+				default:
+					resp["result"] = fullBlockResponse("0x64", nil)
+				}
+				_ = json.NewEncoder(w).Encode(resp)
+			}))
+			defer srv.Close()
+
+			cfg := testConfig()
+			cfg.Chain.ChainID = 11155111
+			cfg.Chain.Mode = tc.mode
+			cfg.Geth.NodeURL = srv.URL
+			f, err := NewFetcherFromConfig(cfg)
+			require.NoError(t, err)
+
+			err = f.Connect(context.Background())
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				require.Nil(t, f.client)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, f.client)
+		})
+	}
+}
+
+// FetchBlock marks a failed block fetch, tokens-mode header check or receipt fetch with
+// chains.ErrNodeUnavailable only when waiting on the node clears the error.
+func TestFetcher_FetchBlock_MarksNodeUnavailable(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		err             error
+		wantUnavailable bool
+	}{
+		{"connection refused", &url.Error{Op: "Post", URL: "http://node", Err: syscall.ECONNREFUSED}, true},
+		{"connection reset", &url.Error{Op: "Post", URL: "http://node", Err: syscall.ECONNRESET}, true},
+		{"connection closed", &url.Error{Op: "Post", URL: "http://node", Err: io.EOF}, true},
+		{"timed out", context.DeadlineExceeded, true},
+		{"temporary DNS failure", &url.Error{Op: "Post", URL: "http://node", Err: &net.OpError{Op: "dial", Err: &net.DNSError{Name: "node", IsTemporary: true}}}, true},
+		{"host not found", &url.Error{Op: "Post", URL: "http://node", Err: &net.OpError{Op: "dial", Err: &net.DNSError{Name: "node", IsNotFound: true}}}, false},
+		{"untrusted certificate", &url.Error{Op: "Post", URL: "https://node", Err: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}}, false},
+		{"http 429", ethrpc.HTTPError{StatusCode: http.StatusTooManyRequests}, true},
+		{"http 502", ethrpc.HTTPError{StatusCode: http.StatusBadGateway}, true},
+		{"http 503", ethrpc.HTTPError{StatusCode: http.StatusServiceUnavailable}, true},
+		{"http 504", ethrpc.HTTPError{StatusCode: http.StatusGatewayTimeout}, true},
+		{"http 500", ethrpc.HTTPError{StatusCode: http.StatusInternalServerError}, false},
+		{"http 501", ethrpc.HTTPError{StatusCode: http.StatusNotImplemented}, false},
+		{"http 400", ethrpc.HTTPError{StatusCode: http.StatusBadRequest}, false},
+		{"rpc error", codedRPCError(-32005), false},
+		{"undecodable answer", errors.New("cannot decode block"), false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			byNumber := NewFetcher(&fakeRPCClient{blockErr: tt.err}, 8)
+			_, err := byNumber.FetchBlock(context.Background(), 100)
+			require.Error(t, err)
+			assert.Equal(t, tt.wantUnavailable, errors.Is(err, chains.ErrNodeUnavailable), "block fetch")
+
+			block := fakeBlock(100)
+			byHash := NewFetcher(&fakeRPCClient{
+				block:           block,
+				receiptsByHash:  map[string][]*TransactionReceipt{block.Hash: {}},
+				headerByHashErr: tt.err,
+			}, 8)
+			byHash.tokensMode = true
+			_, err = byHash.FetchBlock(context.Background(), 100)
+			require.Error(t, err)
+			assert.Equal(t, tt.wantUnavailable, errors.Is(err, chains.ErrNodeUnavailable), "header check")
+
+			withTxs := fakeBlock(100)
+			withTxs.Transactions = []Transaction{fakeTx(fakeHash("tx-1")), fakeTx(fakeHash("tx-2"))}
+			receipts := NewFetcher(&fakeRPCClient{block: withTxs, batchErr: tt.err, txErr: tt.err}, 8)
+			_, err = receipts.FetchBlock(context.Background(), 100)
+			require.Error(t, err)
+			assert.Equal(t, tt.wantUnavailable, errors.Is(err, chains.ErrNodeUnavailable), "receipts")
+		})
+	}
+
+	t.Run("receipts with one from another block", func(t *testing.T) {
+		t.Parallel()
+		block := fakeBlock(100)
+		refusedTx, movedTx := fakeHash("tx-1"), fakeHash("tx-2")
+		block.Transactions = []Transaction{fakeTx(refusedTx), fakeTx(movedTx)}
+		fetcher := NewFetcher(&fakeRPCClient{
+			block:    block,
+			batchErr: &url.Error{Op: "Post", URL: "http://node", Err: syscall.ECONNREFUSED},
+			txReceiptFn: func(_ context.Context, hash string) (*TransactionReceipt, error) {
+				if hash == refusedTx {
+					return nil, &url.Error{Op: "Post", URL: "http://node", Err: syscall.ECONNREFUSED}
+				}
+				return &TransactionReceipt{TransactionHash: movedTx, BlockHash: fakeHash("block-101")}, nil
+			},
+		}, 8)
+		_, err := fetcher.FetchBlock(context.Background(), 100)
+		require.Error(t, err)
+		assert.False(t, errors.Is(err, chains.ErrNodeUnavailable))
+	})
 }
 
 // TestFetcher_Connect_PropagatesCtx proves the context survives the

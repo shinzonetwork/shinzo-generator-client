@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/joho/godotenv"
+	codecevm "github.com/shinzonetwork/shinzo-evidence-codec/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"gopkg.in/yaml.v3"
 )
@@ -19,16 +20,71 @@ import (
 // CollectionName is the legacy collection name for the shinzo network.
 const CollectionName = "shinzo"
 
+var (
+	// ErrInvalidChainMode is returned for a chain.mode the generator does not run.
+	ErrInvalidChainMode = errors.New("unsupported chain.mode")
+
+	// ErrNoTokens is returned in tokens mode when chain.tokens lists no token.
+	ErrNoTokens = errors.New("chain.tokens must list at least one token in tokens mode")
+
+	// ErrTokenKeyInFullMode is returned, wrapped with the key's name, when full mode sets a key that only
+	// tokens mode reads.
+	ErrTokenKeyInFullMode = errors.New("only tokens mode takes this key")
+
+	// ErrInvalidContractAddress is returned for a token address that is not 20 bytes of hex.
+	ErrInvalidContractAddress = errors.New("chain.tokens addresses must be 20 bytes of hex")
+
+	// ErrDuplicateToken is returned in tokens mode when chain.tokens lists one address twice, in either
+	// letter case, with or without 0x.
+	ErrDuplicateToken = errors.New("chain.tokens lists a token twice")
+
+	// ErrInvalidSupplySlot is returned for a token whose supply_slot is not a 0x-prefixed hex storage slot
+	// of at most 32 bytes.
+	ErrInvalidSupplySlot = errors.New("chain.tokens supply_slot must be a 0x-prefixed hex storage slot of at most 32 bytes")
+
+	// ErrInvalidStateCaptureInterval is returned in tokens mode when chain.state_capture_interval is below 1.
+	ErrInvalidStateCaptureInterval = errors.New("chain.state_capture_interval must be at least 1 in tokens mode")
+
+	// ErrInvalidFinalizedPollInterval is returned in tokens mode when chain.finalized_poll_interval_ms is
+	// negative.
+	ErrInvalidFinalizedPollInterval = errors.New("chain.finalized_poll_interval_ms must not be negative in tokens mode")
+
+	// ErrInvalidChainTokensEnv is returned for a CHAIN_TOKENS entry that is not address:supply_slot.
+	ErrInvalidChainTokensEnv = errors.New("CHAIN_TOKENS entries must be address:supply_slot")
+
+	// ErrSnapshotsInTokensMode is returned when snapshots are enabled in tokens mode, whose schema has
+	// no SnapshotSignature table to sign them in.
+	ErrSnapshotsInTokensMode = errors.New("snapshot.enabled must be false in tokens mode")
+
+	// ErrAcceptIncomingInTokensMode is returned when defradb.p2p.accept_incoming is true in tokens mode.
+	// Another generator's Header for a block has the same document ID as this generator's, so a
+	// replicated one would be taken as stored and leave the height without this generator's attestation.
+	ErrAcceptIncomingInTokensMode = errors.New("defradb.p2p.accept_incoming must be false in tokens mode")
+)
+
+// Chain modes. Full mode indexes every block, transaction, log and access-list entry. Tokens mode
+// stores, per block, the raw header, each listed token's transactions and receipts with their proof
+// (Evidence), the tokens' total supplies every chain.state_capture_interval blocks (StateCapture),
+// and the block's signed statement (BlockAttestation).
+const (
+	ChainModeFull   = "full"
+	ChainModeTokens = "tokens"
+)
+
 // DefaultLowestBlockQueryLimit is the default row window for the lowest-block
 // number query when converter.lowest_block_query_limit is unset. A window > 1
 // lets the query skip purge residue with a missing or unparsable number.
 const DefaultLowestBlockQueryLimit = 1
 
+// DevVersion is the version the generator carries when the build injects
+// no version via -ldflags.
+const DevVersion = "dev"
+
 var (
 	// Version is the generator version, for example "v0.7.0-ethereum-mainnet",
 	// set at build time via -ldflags (see the Makefile build target and the
 	// Dockerfile builder stage); "dev" when built without injection.
-	Version = "dev" //nolint:gochecknoglobals // set at build time via -ldflags
+	Version = DevVersion //nolint:gochecknoglobals // set at build time via -ldflags
 	// SupportedChainAdapters is the adapter allowlist consumed by validateConfig.
 	// Later chain integrations append their adapter and union this list.
 	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
@@ -117,11 +173,21 @@ func (d *DefraDBConfig) Host() string {
 
 // ChainConfig represents the chain being indexed.
 type ChainConfig struct {
-	Name    string `yaml:"name"`     // e.g. "Ethereum", "Arbitrum", "Optimism", "Avalanche"
-	Network string `yaml:"network"`  // e.g. "Mainnet", "Testnet"
-	ChainID uint64 `yaml:"chain_id"` // EVM chain ID the RPC must report from eth_chainId, e.g. 1 for Ethereum mainnet (env: CHAIN_ID)
-	Hub     string `yaml:"hub"`      // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
-	Adapter string `yaml:"adapter"`  // chain adapter: "evm" (default), "tron" , or "bitcoin". Future: "cosmos", etc. (env: CHAIN_ADAPTER)
+	Name                    string  `yaml:"name"`                       // e.g. "Ethereum", "Arbitrum", "Optimism", "Avalanche"
+	Network                 string  `yaml:"network"`                    // e.g. "Mainnet", "Testnet"
+	ChainID                 uint64  `yaml:"chain_id"`                   // EVM chain ID the RPC must report from eth_chainId, e.g. 1 for Ethereum mainnet (env: CHAIN_ID)
+	Hub                     string  `yaml:"hub"`                        // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
+	Adapter                 string  `yaml:"adapter"`                    // chain adapter: "evm" (default), "tron" , or "bitcoin". Future: "cosmos", etc. (env: CHAIN_ADAPTER)
+	Mode                    string  `yaml:"mode"`                       // the chain mode; empty means ChainModeFull (env: CHAIN_MODE)
+	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: each token's address and supply slot (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated)
+	StateCaptureInterval    int64   `yaml:"state_capture_interval"`     // tokens mode: blocks between total-supply captures, at least 1 (env: CHAIN_STATE_CAPTURE_INTERVAL)
+	FinalizedPollIntervalMs int64   `yaml:"finalized_poll_interval_ms"` // tokens mode: milliseconds between finalized-height polls once dispatch has reached that height; 0 means 1 s (env: CHAIN_FINALIZED_POLL_INTERVAL_MS)
+}
+
+// Token is one chain.tokens entry: a token contract and the slot holding its total supply.
+type Token struct {
+	Address    string `yaml:"address"`     // the contract's 20-byte hex address, either case, with or without 0x
+	SupplySlot string `yaml:"supply_slot"` // the storage slot of the token's total supply, 0x-prefixed hex
 }
 
 // GethConfig represents Geth node configuration.
@@ -390,6 +456,15 @@ func validateConfig(cfg *Config) error {
 			return err
 		}
 	}
+	if err := validateChainMode(cfg.Chain); err != nil {
+		return err
+	}
+	if cfg.Chain.Mode == ChainModeTokens && cfg.Snapshot.Enabled {
+		return ErrSnapshotsInTokensMode
+	}
+	if cfg.Chain.Mode == ChainModeTokens && cfg.DefraDB.P2P.AcceptIncoming {
+		return ErrAcceptIncomingInTokensMode
+	}
 
 	if cfg.Indexer.StartHeight < 0 {
 		return fmt.Errorf("start_height must be >= 0")
@@ -461,6 +536,64 @@ func ValidateChainNames(name, network string) error {
 		return fmt.Errorf("%w: got %q and %q", ErrInvalidChainName, name, network)
 	}
 	return nil
+}
+
+// validateChainMode checks chain.mode and the keys only tokens mode reads. Full mode sets none of
+// them, since they would have no effect there.
+func validateChainMode(c ChainConfig) error {
+	switch c.Mode {
+	case "", ChainModeFull:
+		if len(c.Tokens) > 0 {
+			return fmt.Errorf("chain.tokens: %w", ErrTokenKeyInFullMode)
+		}
+		if c.StateCaptureInterval != 0 {
+			return fmt.Errorf("chain.state_capture_interval: %w", ErrTokenKeyInFullMode)
+		}
+		if c.FinalizedPollIntervalMs != 0 {
+			return fmt.Errorf("chain.finalized_poll_interval_ms: %w", ErrTokenKeyInFullMode)
+		}
+	case ChainModeTokens:
+		if c.Adapter != DefaultChainAdapter {
+			return fmt.Errorf("%w: tokens mode runs only with the %s adapter, got %q", ErrInvalidChainMode, DefaultChainAdapter, c.Adapter)
+		}
+		if len(c.Tokens) == 0 {
+			return ErrNoTokens
+		}
+		seen := make(map[string]bool, len(c.Tokens))
+		for _, t := range c.Tokens {
+			addr, err := ContractAddress(t.Address)
+			if err != nil {
+				return err
+			}
+			if seen[addr] {
+				return fmt.Errorf("%w: %q", ErrDuplicateToken, t.Address)
+			}
+			seen[addr] = true
+			if _, err := codecevm.ParseStorageKey(t.SupplySlot); err != nil {
+				return fmt.Errorf("%w: token %s: %w", ErrInvalidSupplySlot, t.Address, err)
+			}
+		}
+		if c.StateCaptureInterval < 1 {
+			return fmt.Errorf("%w: got %d", ErrInvalidStateCaptureInterval, c.StateCaptureInterval)
+		}
+		if c.FinalizedPollIntervalMs < 0 {
+			return fmt.Errorf("%w: got %d", ErrInvalidFinalizedPollInterval, c.FinalizedPollIntervalMs)
+		}
+	default:
+		return fmt.Errorf("%w: got %q", ErrInvalidChainMode, c.Mode)
+	}
+	return nil
+}
+
+// ContractAddress returns a contract address as 40 lower-case hex digits without 0x, the form tokens
+// mode names a token by in its documents and statements. It accepts either letter case, with or
+// without 0x, and returns ErrInvalidContractAddress for anything that is not 20 bytes of hex.
+func ContractAddress(raw string) (string, error) {
+	addr := strings.TrimPrefix(strings.ToLower(raw), "0x")
+	if len(addr) != 40 || strings.Trim(addr, "0123456789abcdef") != "" {
+		return "", fmt.Errorf("%w: got %q", ErrInvalidContractAddress, raw)
+	}
+	return addr, nil
 }
 
 // applyEnvOverrides applies environment variable overrides to the config.
@@ -594,7 +727,9 @@ func applyChainEnvOverrides(cfg *Config) error {
 	if chainAdapter := os.Getenv("CHAIN_ADAPTER"); chainAdapter != "" {
 		cfg.Chain.Adapter = chainAdapter
 	}
-	applyGethEnvOverrides(cfg)
+	if err := applyGethEnvOverrides(cfg); err != nil {
+		return err
+	}
 	applyTronEnvOverrides(cfg)
 	err := applyBitcoinEnvOverrides(cfg)
 	if err != nil {
@@ -604,7 +739,10 @@ func applyChainEnvOverrides(cfg *Config) error {
 }
 
 // applyGethEnvOverrides applies Geth environment variable overrides.
-func applyGethEnvOverrides(cfg *Config) {
+func applyGethEnvOverrides(cfg *Config) error {
+	if err := applyTokensEnvOverrides(cfg); err != nil {
+		return err
+	}
 	if gethRPCURL := os.Getenv("GETH_RPC_URL"); gethRPCURL != "" {
 		cfg.Geth.NodeURL = gethRPCURL
 	}
@@ -622,6 +760,7 @@ func applyGethEnvOverrides(cfg *Config) {
 			cfg.Geth.DialTimeoutSeconds = n
 		}
 	}
+	return nil
 }
 
 // applyTronEnvOverrides applies Tron environment variable overrides.
@@ -643,6 +782,40 @@ func applyTronEnvOverrides(cfg *Config) {
 			cfg.Tron.DialTimeoutSeconds = n
 		}
 	}
+}
+
+// applyTokensEnvOverrides applies the environment variable overrides of chain.mode and the chain keys
+// only tokens mode reads.
+func applyTokensEnvOverrides(cfg *Config) error {
+	if mode := os.Getenv("CHAIN_MODE"); mode != "" {
+		cfg.Chain.Mode = mode
+	}
+	if raw := os.Getenv("CHAIN_TOKENS"); raw != "" {
+		var tokens []Token
+		for entry := range strings.SplitSeq(raw, ",") {
+			address, slot, ok := strings.Cut(entry, ":")
+			if !ok {
+				return fmt.Errorf("%w: got %q", ErrInvalidChainTokensEnv, entry)
+			}
+			tokens = append(tokens, Token{Address: strings.TrimSpace(address), SupplySlot: strings.TrimSpace(slot)})
+		}
+		cfg.Chain.Tokens = tokens
+	}
+	if raw := os.Getenv("CHAIN_STATE_CAPTURE_INTERVAL"); raw != "" {
+		interval, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid CHAIN_STATE_CAPTURE_INTERVAL value %q: %w", raw, err)
+		}
+		cfg.Chain.StateCaptureInterval = interval
+	}
+	if raw := os.Getenv("CHAIN_FINALIZED_POLL_INTERVAL_MS"); raw != "" {
+		interval, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid CHAIN_FINALIZED_POLL_INTERVAL_MS value %q: %w", raw, err)
+		}
+		cfg.Chain.FinalizedPollIntervalMs = interval
+	}
+	return nil
 }
 
 // applyIndexerEnvOverrides applies indexer environment variable overrides.
