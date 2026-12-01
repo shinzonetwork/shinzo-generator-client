@@ -41,7 +41,7 @@ RUN test -d "cmd/block_poster/${ADAPTER}" || { \
     case "${ADAPTER}" in \
         evm) adapter_config=config/config.yaml ;; \
         tron) adapter_config=config/config_tron.yml ;; \
-        bitcoin) adapter_config=config/config_bitcoin.yml ;; \
+        bitcoin) adapter_config=config/config_bitcoin.yaml ;; \
         *) echo "no default config for adapter '${ADAPTER}'" >&2; exit 1 ;; \
     esac && \
     cp "$adapter_config" /out/config.yaml
