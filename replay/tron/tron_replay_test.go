@@ -20,7 +20,7 @@ var tronSpec = tronReplaySpec{
 	fixtureGlob:        "tron_blocks_*.json",
 	defaultTarget:      3 * time.Second,
 	targetDurationHint: "3s",
-	skipHint:           "make tron-replay-fetch",
+	skipHint:           "mise run replay-fetch --chain tron --adapter tron --from START_BLOCK --to END_BLOCK",
 }
 
 // TestTronReplayAcceptance replays the newest captured Tron fixture through
