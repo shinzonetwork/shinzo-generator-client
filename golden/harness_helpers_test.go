@@ -41,6 +41,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/defracontext"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defradb"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/sourcenetwork/defradb/client/options"
@@ -53,6 +54,9 @@ func TestMain(m *testing.M) {
 	// Initialize logging before any production code path runs: the fetcher
 	// logs through logger.Sugar without a nil guard on the fallback path.
 	logger.InitConsoleOnly(true)
+	// A tokens-mode statement names the build's version as its extractor, so
+	// a version set with -ldflags would change every signed golden.
+	config.Version = config.DevVersion
 	flag.Parse()
 	os.Exit(m.Run())
 }
@@ -125,6 +129,8 @@ type chainCase struct {
 }
 
 func goldenCases() []chainCase {
+	ethereumTokens := tokensConfig("Ethereum", 1, 4)
+	bscTokens := tokensConfig("Bsc", 56, 10)
 	return []chainCase{
 		{
 			folder: "ethereum",
@@ -153,6 +159,10 @@ func goldenCases() []chainCase {
 			},
 			spec: tronSpec{},
 		},
+		// Ethereum 26378186 is not a multiple of 4, so it carries no capture.
+		{folder: "ethereum-tokens", cfg: ethereumTokens, spec: evmTokensSpec{cfg: ethereumTokens}},
+		// BSC 132610290 is a multiple of 10, so it carries USD1's supply.
+		{folder: "bsc-tokens", cfg: bscTokens, spec: evmTokensSpec{cfg: bscTokens, captures: 1}},
 	}
 }
 
@@ -175,6 +185,9 @@ func TestGoldenTypedPath(t *testing.T) {
 				require.Equal(t, first, frozen,
 					"the receipt paths must freeze identical documents")
 			}
+			if tc.cfg.Chain.Mode == config.ChainModeTokens {
+				requireAcceptedByRule(t, tc, first)
+			}
 		})
 	}
 }
@@ -188,6 +201,9 @@ func TestGoldenTypedPath(t *testing.T) {
 func runChainGolden(t *testing.T, tc chainCase, mode receiptMode, writeGoldens bool) map[string][]byte {
 	t.Helper()
 	ctx := context.Background()
+	if tc.cfg.Chain.Mode == config.ChainModeTokens {
+		ctx = defracontext.WithIdentity(ctx, goldenIdentity(t))
+	}
 
 	fixtures := tc.spec.fixtures(t, tc.folder)
 
@@ -239,12 +255,15 @@ func runChainGolden(t *testing.T, tc chainCase, mode receiptMode, writeGoldens b
 // chain's testdata folder. blockRaw and receiptsRaw keep the captured wire
 // shape verbatim so served responses carry the same payload a real node
 // returns. hash holds the chain's block addressing key: the EVM block hash
-// or the tron blockID, derived by the chain's meta parser.
+// or the tron blockID, derived by the chain's meta parser. proofRaw is the
+// block's eth_getProof answer, present only for a block a tokens-mode case
+// captures supply at.
 type chainFixture struct {
 	height      int64
 	hash        string
 	blockRaw    json.RawMessage
 	receiptsRaw json.RawMessage
+	proofRaw    json.RawMessage
 }
 
 // loadChainFixtures loads every block fixture (with its receipts twin) from
@@ -280,12 +299,19 @@ func loadChainFixture(t *testing.T, chainDir, stem string, parseMeta func(*testi
 	blockRaw := loadFixtureResult(t, filepath.Join(chainDir, "testdata", "blocks", stem+".json"))
 	receiptsRaw := loadFixtureResult(t, filepath.Join(chainDir, "testdata", "receipts", stem+".json"))
 
+	var proofRaw json.RawMessage
+	proofPath := filepath.Join(chainDir, "testdata", "proofs", stem+".json")
+	if _, err := os.Stat(proofPath); err == nil {
+		proofRaw = loadFixtureResult(t, proofPath)
+	}
+
 	height, hash := parseMeta(t, blockRaw)
 	return chainFixture{
 		height:      height,
 		hash:        hash,
 		blockRaw:    blockRaw,
 		receiptsRaw: receiptsRaw,
+		proofRaw:    proofRaw,
 	}
 }
 
