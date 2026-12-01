@@ -12,8 +12,9 @@ deadcode = "0.52.0"
 _.file = ".env"
 
 [vars]
-# Executes the git command dynamically when mise loads the config
-VERSION = "{{ exec(command='git describe --tags --always --dirty 2>/dev/null || echo dev') }}"
+# Local-build fallback, resolved when mise loads config
+# Exported VERSION env var wins over it.
+VERSION = { default = "{{ exec(command='git describe --tags --always --dirty 2>/dev/null || echo dev') }}" }
 
 # Code quality tasks & templates
 [tasks.format]
@@ -209,9 +210,17 @@ description = "Building the Bitcoin generator binary."
 extends = "generator:build"
 vars = { adapter = "bitcoin" }
 
+[tasks.build]
+description = "Building all generator binaries."
+run = [
+    { task = "evm-build" },
+    { task = "tron-build" },
+    { task = "bitcoin-build" }
+]
+
 [tasks.build-all]
 description = "Building all block_poster, fetch_blocks, and build_schema binaries."
-depends = ["evm-build", "tron-build", "bitcoin-build"]
+depends = ["build"]
 run = [
     "go build -o bin/fetch_blocks ./cmd/fetch_blocks/",
     "go build -o bin/build_schema ./cmd/build_schema/",

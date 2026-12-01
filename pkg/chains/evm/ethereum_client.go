@@ -19,6 +19,7 @@ import (
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 	ethrpc "github.com/ethereum/go-ethereum/rpc"
+	codecevm "github.com/shinzonetwork/shinzo-evidence-codec/evm"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -344,6 +345,29 @@ func (c *EthereumClient) GetHeaderByHash(ctx context.Context, hash string) (*eth
 	return header, nil
 }
 
+// GetProof returns the node's eth_getProof answer for account's slots at the block with blockHash,
+// which must be canonical, so a node that no longer holds that block refuses instead of answering
+// for another block at its height.
+func (c *EthereumClient) GetProof(ctx context.Context, account common.Address, slots []string, blockHash string) (codecevm.AccountProof, error) {
+	client := c.getPreferredClient()
+	if client == nil {
+		return codecevm.AccountProof{}, errNoClientAvailable
+	}
+	hash, err := normalizeBlockHash(blockHash)
+	if err != nil {
+		return codecevm.AccountProof{}, err
+	}
+	// go-ethereum refuses null for the storage keys argument, so a read of the account alone sends
+	// an empty list.
+	if slots == nil {
+		slots = []string{}
+	}
+	var proof codecevm.AccountProof
+	err = client.Client().CallContext(ctx, &proof, "eth_getProof", account, slots, ethrpc.BlockNumberOrHashWithHash(hash, true))
+	c.countRPCError(ctx, "eth_getProof", err)
+	return proof, utils.RedactHTTPError(err)
+}
+
 // normalizeBlockHash validates a 0x-prefixed 32-byte block-hash string.
 // common.HexToHash silently mis-pads wrong-length input, so the round trip
 // through common.Hash.Hex() is the shape check: it matches only exact
@@ -373,6 +397,12 @@ func (c *EthereumClient) GetFinalizedBlockNumber(ctx context.Context) (int64, er
 		return safeNum, nil
 	}
 	return 0, fmt.Errorf("finalized block number unavailable: %w; safe fallback also failed: %w", finalizedErr, safeErr)
+}
+
+// GetFinalizedHeight returns the height the node reports for the finalized tag, with no
+// fallback: a node that cannot report it returns an error.
+func (c *EthereumClient) GetFinalizedHeight(ctx context.Context) (int64, error) {
+	return c.headerNumberForTag(ctx, ethrpc.FinalizedBlockNumber)
 }
 
 // headerNumberForTag resolves a special block tag ("finalized", "safe") to
@@ -497,6 +527,7 @@ func (c *EthereumClient) convertGethReceipt(receipt *ethtypes.Receipt) *Transact
 		ContractAddress:   getContractAddress(receipt),
 		Logs:              logs,
 		Status:            getReceiptStatus(receipt),
+		GethReceipt:       receipt,
 	}
 }
 
@@ -598,6 +629,8 @@ func (c *EthereumClient) convertGethBlock(gethBlock *ethtypes.Block) *Block {
 		MixHash:          gethBlock.MixDigest().Hex(),
 		Uncles:           uncles,
 		Transactions:     transactions,
+		Header:           gethBlock.Header(),
+		GethTransactions: gethBlock.Transactions(),
 	}
 }
 

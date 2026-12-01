@@ -29,8 +29,8 @@ The compiled binary goes into `./bin`. The generator ships one binary per chain 
 | Command | What it does |
 | --- | --- |
 | `mise run evm-build` | Build the EVM generator binary (`bin/block_poster_evm`). |
-| `mise run tron-build`|  Build the Tron generator binary (`bin/block_poster_tron`). |
-| `mise run bitcoin-build`| Build the Bitcoin generator binary (`bin/block_poster_bitcoin`). |
+| `mise run tron-build`| Build the Tron generator binary (`bin/block_poster_tron`). |
+| `mise run build` | Build all generator binaries. |
 | `mise run build-all` | Build all `block_poster` binaries, `fetch_blocks`, and `build_schema`. |
 | `mise run ethereum-start` | Run `bin/block_poster_evm` with the Ethereum config. |
 | `mise run bsc-start` | Run `bin/block_poster_evm` with the BSC config. |
