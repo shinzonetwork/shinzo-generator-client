@@ -17,6 +17,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra/mutationgate"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defracontext"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defradb"
 	indexerErrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
@@ -127,7 +128,21 @@ type ChainIndexer struct {
 	startDone                 chan struct{}           // Closed when StartIndexing settles (returns, or hands off to the drainable indexing loop); guarded by mutex.
 	initCancel                context.CancelCauseFunc // Cancels the init context of an in-flight StartIndexing; guarded by mutex, nil when no init is running.
 	stopMu                    sync.Mutex              // Serializes StopIndexing bodies: the error guard's Stop and an external Stop must never teardown concurrently.
+	mutationGateOnce          sync.Once               // Creates the shared mutation gate exactly once across StartIndexing cycles.
+	mutationGate              *mutationgate.Gate      // Serializes the reorg rollback against the pruner's purge cycles.
 	mutex                     sync.RWMutex
+}
+
+// sharedMutationGate lazily creates the gate shared by the pruner's purge
+// cycles and the reorg roller: one gate per indexer, so a rollback excludes
+// every purge path for its duration and prune cycles defer while it runs.
+// The pruner is constructed before the roller and across StartIndexing
+// cycles, so the gate is created on first use instead of at construction.
+func (i *ChainIndexer) sharedMutationGate() *mutationgate.Gate {
+	i.mutationGateOnce.Do(func() {
+		i.mutationGate = mutationgate.NewGate()
+	})
+	return i.mutationGate
 }
 
 // IsStarted returns true if the indexer has been started.
@@ -571,6 +586,7 @@ func (i *ChainIndexer) initServices(ctx context.Context, cfg *config.Config) err
 
 	if cfg.Pruner.Enabled && i.defraNode != nil {
 		i.pruner = pruner.NewPruner(&cfg.Pruner, i.defraNode, i.converter)
+		i.pruner.SetGate(i.sharedMutationGate())
 		pruneQueue := pruner.NewIndexerQueue()
 		// Binds the queue to its file before anything tracks into it. Save is a no-op until this
 		// runs, so without it the queue is never written and never survives a restart.
@@ -704,6 +720,7 @@ func (i *ChainIndexer) runConcurrentIndexing(
 	if err != nil {
 		return fmt.Errorf("create reorg roller: %w", err)
 	}
+	roller.SetMutationGate(i.sharedMutationGate())
 
 	processor := NewConcurrentBlockProcessor(
 		i.fetcher,
