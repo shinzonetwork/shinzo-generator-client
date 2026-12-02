@@ -168,8 +168,8 @@ func goldenCases() []chainCase {
 					MaxTxDocsPerBatch:  100,
 					MaxLogDocsPerBatch: 100,
 				},
-				spec: solanaSpec{},
 			},
+			spec: solanaSpec{},
 		},
 		{
 			folder: "bitcoin",

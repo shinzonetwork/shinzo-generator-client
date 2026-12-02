@@ -37,10 +37,12 @@ import (
 // solanaSpec implements chainSpec for the solana chain family.
 type solanaSpec struct{}
 
-// methodGetBlock is the only RPC method the golden flow exercises. Any
-// other method is rejected so unexpected RPC traffic fails loudly instead
-// of returning junk.
-const methodGetBlock = "getBlock"
+// methodSolanaGetBlock is the only RPC method the golden flow exercises.
+// Any other method is rejected so unexpected RPC traffic fails loudly
+// instead of returning junk. The name keeps its distance from the bitcoin
+// spec's methodGetBlock ("getblock"): the two chains spell the method
+// differently and each spec keeps its own constant.
+const methodSolanaGetBlock = "getBlock"
 
 func (solanaSpec) fixtures(t *testing.T, folder string) []chainFixture {
 	return loadSolanaFixtures(t, folder,
@@ -190,7 +192,7 @@ func (s *solanaRPCServer) handle(w http.ResponseWriter, r *http.Request) {
 
 // serve resolves one RPC method against the captured fixtures.
 func (s *solanaRPCServer) serve(method string, params json.RawMessage) (json.RawMessage, error) {
-	if method != methodGetBlock {
+	if method != methodSolanaGetBlock {
 		return nil, fmt.Errorf("unexpected RPC method %q: the golden flow only exercises the getBlock fetch", method)
 	}
 
