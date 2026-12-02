@@ -26,6 +26,27 @@ const (
 	// DispatchThrottleDelay is the delay when the processor is too far ahead of committed blocks.
 	DispatchThrottleDelay = 100 * time.Millisecond
 
+	// FinalizedPollInterval is how often dispatch asks for the finalized height once it has reached
+	// it, when chain.finalized_poll_interval_ms is unset. On BSC the finalized tag moves with the
+	// head, so the interval bounds how far dispatch trails it.
+	FinalizedPollInterval = time.Second
+
+	// FailedHeightRetryDelay is the first wait before a failed height is fetched or stored again when
+	// failed heights are retried in place. A failed fetch has by then been tried MaxRPCRetries times,
+	// with RPCErrorRetryBaseDelay backoff between tries, so this delay adds to that backoff.
+	FailedHeightRetryDelay = time.Second
+
+	// MaxFailedHeightRetryDelay caps the wait between in-place retries of a failed height.
+	MaxFailedHeightRetryDelay = time.Minute
+
+	// StuckHeightLimit is how long a height retried in place may keep failing, not counting time the
+	// node is unavailable, before the run stops.
+	StuckHeightLimit = 10 * time.Minute
+
+	// stuckHeightReportInterval is how long a height retried in place fails before its failure is
+	// logged as an Error, and the least time between those Errors while it keeps failing.
+	stuckHeightReportInterval = time.Minute
+
 	// transactionConflictRetryBaseDelay is the base delay for retrying
 	// transaction conflicts on store.
 	transactionConflictRetryBaseDelay = 50 * time.Millisecond
@@ -162,10 +183,13 @@ type storeCompletion struct {
 }
 
 type processorMetrics struct {
-	blocks           metric.Int64Counter
-	storeDuration    metric.Float64Histogram
-	reorgs           metric.Int64Counter
-	success, failure metric.MeasurementOption
+	blocks              metric.Int64Counter
+	storeDuration       metric.Float64Histogram
+	reorgs              metric.Int64Counter
+	attestationFailures metric.Int64Counter
+	retryHeight         metric.Int64Gauge
+	retryFailures       metric.Int64Gauge
+	success, failure    metric.MeasurementOption
 }
 
 // BlockResult holds the result of processing a block.
@@ -203,6 +227,24 @@ type ConcurrentBlockProcessor struct {
 	pendingMu       sync.Mutex
 	pending         map[int64]*BlockResult
 	nextToCommit    int64
+
+	// finalizedOnly bounds dispatch at the fetcher's finalized height, asked for every
+	// finalizedPoll. finalized is the last height the fetcher reported; only the dispatch loop
+	// uses it.
+	finalizedOnly bool
+	finalizedPoll time.Duration
+	finalized     int64
+
+	// retryFailedHeights retries a height whose fetch, convert or store failed in place, instead of
+	// leaving it unstored. stuckHeightLimit is the StuckHeightLimit that retryInPlace applies.
+	// retrying holds the failed attempts so far of each height being retried, for the retry gauges.
+	retryFailedHeights bool
+	stuckHeightLimit   time.Duration
+	retryMu            sync.Mutex
+	retrying           map[int64]int64
+
+	// stopOnReorg stops the run with ErrReorgStopped where a detected reorg would open an episode.
+	stopOnReorg bool
 
 	// bounded store pool: the collector never calls Store. Fetch/convert
 	// workers hand checked results to storeChan, pool goroutines run
@@ -321,6 +363,27 @@ func NewConcurrentBlockProcessor(
 	if err != nil {
 		otel.Handle(err)
 	}
+	attestationFailures, err := meter.Int64Counter("shinzo.generator.attestation.failures",
+		metric.WithDescription("Block store attempts that failed to sign the block's statement or whose signature did not verify."),
+		metric.WithUnit("{attempt}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
+	retryHeight, err := meter.Int64Gauge("shinzo.generator.retry.height",
+		metric.WithDescription("Lowest height being retried in place after a failed fetch or store, 0 when none."),
+		metric.WithUnit("{block}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
+	retryFailures, err := meter.Int64Gauge("shinzo.generator.retry.failures",
+		metric.WithDescription("Failed attempts so far at the lowest height being retried in place, 0 when none."),
+		metric.WithUnit("{attempt}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
 
 	return &ConcurrentBlockProcessor{
 		fetcher:         fetcher,
@@ -332,12 +395,16 @@ func NewConcurrentBlockProcessor(
 		resultChan:      make(chan *BlockResult, workers*DefaultWorkersAhead),
 		pending:         make(map[int64]*BlockResult),
 		configuredStart: math.MaxInt64,
+		retrying:        make(map[int64]int64),
 		metrics: processorMetrics{
-			blocks:        blocks,
-			storeDuration: storeDuration,
-			reorgs:        reorgs,
-			success:       metric.WithAttributeSet(attribute.NewSet(attribute.String("result", "success"))),
-			failure:       metric.WithAttributeSet(attribute.NewSet(attribute.String("result", "error"))),
+			blocks:              blocks,
+			storeDuration:       storeDuration,
+			reorgs:              reorgs,
+			attestationFailures: attestationFailures,
+			retryHeight:         retryHeight,
+			retryFailures:       retryFailures,
+			success:             metric.WithAttributeSet(attribute.NewSet(attribute.String("result", "success"))),
+			failure:             metric.WithAttributeSet(attribute.NewSet(attribute.String("result", "error"))),
 		},
 	}
 }
@@ -349,9 +416,11 @@ func NewConcurrentBlockProcessor(
 // is held back, waits for the new chain to confirm during the episode
 // procedure, walks back by hash to the fork point, and hands the orphan
 // range to the rollback below. Rollback failure, walk-back failure,
-// rollback-loop guard trips, and a re-store refused because a soft-deleted
-// content-derived docID cannot be re-added are all fatal: the run stops
-// loudly instead of leaving silently un-indexable heights behind.
+// rollback-loop guard trips, a re-store refused because a soft-deleted
+// content-derived docID cannot be re-added, and a block stored block-last
+// finding another header at its height stop the run, because retrying cannot
+// store the height. With StopOnReorg a detected reorg stops the run too, and
+// nothing is rolled back.
 //
 // The onBlockProcessed callback contract: it fires exactly once per
 // successfully committed height, in strict height order, always on one
@@ -580,7 +649,7 @@ func (p *ConcurrentBlockProcessor) startWorkers(ctx context.Context, onBlockProc
 	for range p.workers {
 		wg.Go(func() {
 			for blockNum := range workChan {
-				result := p.fetchAndConvertBlock(ctx, blockNum)
+				result := p.retryInPlace(ctx, func() *BlockResult { return p.fetchAndConvertBlock(ctx, blockNum) })
 				select {
 				case p.resultChan <- result:
 				case <-ctx.Done():
@@ -613,7 +682,7 @@ func (p *ConcurrentBlockProcessor) startWorkers(ctx context.Context, onBlockProc
 // completion back to the collector's ordered apply. It runs only on pool
 // goroutines - the collector never stores.
 func (p *ConcurrentBlockProcessor) runStoreTask(ctx context.Context, item *BlockResult) {
-	computed := p.storeWithRetry(ctx, item.BlockNum, item.Converted)
+	computed := p.retryInPlace(ctx, func() *BlockResult { return p.storeWithRetry(ctx, item.BlockNum, item.Converted) })
 	completion := storeCompletion{item: item, computed: computed}
 	if computed.Error != nil && !errors.IsErrDocumentDeleted(computed.Error) && p.reorgHandler != nil {
 		completion.stale = p.detectStaleOrphan(ctx, item)
@@ -976,6 +1045,10 @@ func (p *ConcurrentBlockProcessor) applyOneCompletion(ctx context.Context, compl
 				item.BlockNum, computed.Error))
 			return
 		}
+		if stderrors.Is(computed.Error, defra.ErrStoredHeaderDiffers) {
+			p.failRun(fmt.Errorf("block %d store refused: %w (the store holds another block at this height; indexing stopped)", item.BlockNum, computed.Error))
+			return
+		}
 		logger.Sugar.Warnf("Block %d failed: %v", item.BlockNum, computed.Error)
 		if completion.stale != nil {
 			p.pendingMu.Lock()
@@ -1113,6 +1186,9 @@ waiting:
 // inside finalize continues collecting further stale verifications before
 // the descent starts.
 func (p *ConcurrentBlockProcessor) openStaleEpisode(ctx context.Context, completion storeCompletion, onBlockProcessed func(blockNum int64)) {
+	if p.stoppedForReorg(*completion.stale) {
+		return
+	}
 	item := completion.item
 	logger.Sugar.Warnf(
 		"Reorg detected: stored block %d (hash %s) disagrees with chain-side block %d (hash %s); holding from height %d",
@@ -1169,6 +1245,9 @@ func (p *ConcurrentBlockProcessor) applyCommit(ctx context.Context, item *BlockR
 // is held back until the new chain is confirmed and the walk-back resolves
 // the fork point.
 func (p *ConcurrentBlockProcessor) startReorgEpisode(signal reorgSignal, parked *BlockResult) {
+	if p.stoppedForReorg(signal) {
+		return
+	}
 	logger.Sugar.Warnf(
 		"Reorg detected: stored block %d (hash %s) disagrees with chain-side block %d (hash %s); holding block %d back",
 		signal.rollbackFrom, signal.orphanHash, parked.BlockNum, signal.chainHash, parked.BlockNum,
@@ -1453,8 +1532,15 @@ func (p *ConcurrentBlockProcessor) dispatchLoop(ctx context.Context, startBlock 
 		p.pendingMu.Lock()
 		// The dispatch throttle anchors on the check cursor: dispatched
 		// fetches may not run more than DefaultWorkersAhead*workers heights
-		// ahead of the checked frontier.
-		tooFarAhead := nextBlock-p.nextToCommit >= int64(p.workers*DefaultWorkersAhead)
+		// ahead of the checked frontier. When failed heights are retried in
+		// place it anchors on the apply cursor, the lowest unstored height,
+		// except during a reorg confirmation wait, which needs later heights
+		// fetched to resolve.
+		anchor := p.nextToCommit
+		if p.retryFailedHeights && p.episode == nil {
+			anchor = p.applyCursor
+		}
+		tooFarAhead := nextBlock-anchor >= int64(p.workers*DefaultWorkersAhead)
 		p.pendingMu.Unlock()
 
 		if tooFarAhead {
@@ -1464,6 +1550,13 @@ func (p *ConcurrentBlockProcessor) dispatchLoop(ctx context.Context, startBlock 
 				return ctx.Err()
 			case <-time.After(DispatchThrottleDelay):
 				continue
+			}
+		}
+
+		if p.finalizedOnly {
+			if err := p.waitForFinalized(ctx, nextBlock); err != nil {
+				shutdown()
+				return err
 			}
 		}
 
@@ -1514,7 +1607,9 @@ func (p *ConcurrentBlockProcessor) fetchAndConvertBlock(ctx context.Context, blo
 //   - skipped-height (chains.ErrHeightSkipped): no retry - the height is
 //     permanently empty, so neither the not-found loop nor the error
 //     backoff can ever succeed
-//   - not-found: infinite retry with BlockNotFoundRetryDelay (block may not be mined yet)
+//   - not-found: infinite retry with BlockNotFoundRetryDelay (block may not be mined yet).
+//     When dispatch is bounded at the finalized height the block is already mined, so
+//     not-found is handled as any other error.
 //   - other errors: up to MaxRPCRetries with linear backoff (RPCErrorRetryBaseDelay * attempt)
 func (p *ConcurrentBlockProcessor) fetchBlockWithRetry(ctx context.Context, blockNum int64) (any, error) {
 	otherErrors := 0
@@ -1535,7 +1630,7 @@ func (p *ConcurrentBlockProcessor) fetchBlockWithRetry(ctx context.Context, bloc
 			return nil, err
 		}
 
-		if errors.IsErrNotFound(err) {
+		if errors.IsErrNotFound(err) && !p.finalizedOnly {
 			logger.Sugar.Infof("Block %d not available yet, waiting...", blockNum)
 			select {
 			case <-ctx.Done():
@@ -1704,7 +1799,9 @@ func (p *ConcurrentBlockProcessor) resolveForkPoint(ctx context.Context, startHe
 // the routine idempotent path - a fire-and-forget SignExisting goroutine and
 // success - since content-derived dockeys can only collide on byte-identical
 // content (the differing-content stale-stored case the old backstop targeted
-// is covered by the seed and gap-fallback continuity rules instead).
+// is covered by the seed and gap-fallback continuity rules instead). For a
+// block stored block-last only defra.ErrHeaderStored is success, and the block
+// is not signed again, since its attestation was committed with it.
 func (p *ConcurrentBlockProcessor) storeWithRetry(ctx context.Context, blockNum int64, result chains.ConversionResult) *BlockResult {
 	blockHash := extractBlockHash(result.Groups)
 
@@ -1720,11 +1817,17 @@ func (p *ConcurrentBlockProcessor) storeWithRetry(ctx context.Context, blockNum 
 			outcome = p.metrics.failure
 		}
 		p.metrics.storeDuration.Record(ctx, time.Since(start).Seconds(), outcome)
+		if stderrors.Is(err, defra.ErrAttestation) {
+			p.metrics.attestationFailures.Add(ctx, 1)
+		}
 		if err == nil {
 			return &BlockResult{BlockNum: blockNum, BlockID: res.BlockID, Hash: blockHash, Success: true}
 		}
 
-		if errors.IsErrAlreadyExists(err) {
+		if result.BlockLast && stderrors.Is(err, defra.ErrHeaderStored) {
+			return &BlockResult{BlockNum: blockNum, Hash: blockHash, Success: true}
+		}
+		if !result.BlockLast && errors.IsErrAlreadyExists(err) {
 			p.signWg.Go(func() {
 				if _, sErr := p.blockHandler.SignExisting(ctx, result, blockHash, blockNum); sErr != nil {
 					logger.Sugar.Warnf("Block %d: failed to create block signature for existing block: %v", blockNum, sErr)

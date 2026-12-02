@@ -12,8 +12,9 @@ deadcode = "0.52.0"
 _.file = ".env"
 
 [vars]
-# Executes the git command dynamically when mise loads the config
-VERSION = "{{ exec(command='git describe --tags --always --dirty 2>/dev/null || echo dev') }}"
+# Local-build fallback, resolved when mise loads config
+# Exported VERSION env var wins over it.
+VERSION = { default = "{{ exec(command='git describe --tags --always --dirty 2>/dev/null || echo dev') }}" }
 
 # Code quality tasks & templates
 [tasks.format]
@@ -71,10 +72,15 @@ description = "Running the Tron integration tests."
 extends = "test:integration"
 vars = { chain = "tron" } 
 
+[tasks.bitcoin-integration]
+description = "Running the Bitcoin integration tests."
+extends = "test:integration"
+vars = { chain = "bitcoin" }
+
 [tasks.solana-integration]
 description = "Running the Solana integration tests."
 extends = "test:integration"
-vars = { chain = "solana" } 
+vars = { chain = "solana" }  
 
 [task_templates."test:golden"]
 vars = { test = "TestGoldenTypedPath/ethereum" } 
@@ -89,6 +95,19 @@ description = "Running Tron golden tests."
 extends = "test:golden"
 vars = { test = "TestGoldenTypedPath/tron" } 
 
+[tasks.bitcoin-golden]
+description = "Running Bitcoin golden tests."
+extends = "test:golden"
+vars = { test = "TestGoldenTypedPath/bitcoin" }
+
+[tasks.golden]
+description = "Running all golden tests."
+run = [
+    { task = "ethereum-golden" },
+    { task = "tron-golden" },
+    { task = "bitcoin-golden" }
+]
+
 [task_templates."test:golden-update"]
 vars = { test = "TestGoldenTypedPath/ethereum" }
 run = "go test -tags=integration ./golden/... -run {{ vars.test }} -golden-update -count=1 -v"
@@ -101,6 +120,11 @@ extends = "test:golden-update"
 description = "Updating Tron golden fixture."
 extends = "test:golden-update"
 vars = { test = "TestGoldenTypedPath/tron" }
+
+[tasks.bitcoin-golden-update]
+description = "Updating Bitcoin golden fixture."
+extends = "test:golden-update"
+vars = { test = "TestGoldenTypedPath/bitcoin" }
 
 [task_templates."test:replay"]
 vars = { adapter = "evm", test = "TestEthereumReplayAcceptance", timeout = "30m" }
@@ -120,15 +144,25 @@ description = "Running Tron replay test."
 extends = "test:replay"
 vars = { adapter = "tron", test = "TestTronReplayAcceptance" }
 
+[tasks.bitcoin-replay]
+description = "Running Bitcoin replay test."
+extends = "test:replay"
+vars = { adapter = "bitcoin", test = "TestBitcoinReplayAcceptance", timeout = "60m" }
+
 [tasks.solana-replay]
 description = "Running Solana replay test."
 extends = "test:replay"
-vars = { adapter = "solana", test = "TestSolanaReplayAcceptance" }
+vars = { adapter = "solana", test = "TestSolanaReplayAcceptance", timeout = "60m"}
 
 [tasks.tron-replay-scrub-guard]
 description = "Running Tron replay test scrub guard."
 extends = "test:replay"
 vars = { adapter = "tron", test = "TestReplayConfigKeepsSuiteKnobs", timeout = "10s" }
+
+[tasks.bitcoin-replay-scrub-guard]
+description = "Running Bitcoin replay test scrub guard."
+extends = "test:replay"
+vars = { adapter = "bitcoin", test = "TestBitcoinReplayConfigKeepsSuiteKnobs", timeout = "10s" }
 
 [tasks.solana-replay-scrub-guard]
 description = "Running Solana replay test scrub guard."
@@ -136,10 +170,11 @@ extends = "test:replay"
 vars = { adapter = "solana", test = "TestReplayConfigKeepsSuiteKnobs", timeout = "10s" }
 
 [tasks.replay-scrub-guards]
-description = "Running all replay test scrub guard."
+description = "Running all replay test scrub guards."
 run = [ 
     { task = "tron-replay-scrub-guard" },
-    { task = "solana-replay-scrub-guard"}
+    { task = "bitcoin-replay-scrub-guard" },
+    { task = "solana-replay-scrub-guard" },
 ]
 
 [tasks.replay-fetch]
@@ -171,6 +206,11 @@ description = "Running Tron live tests"
 extends = "test:live"
 vars = { chain = "tron", timeout = "400s" }
 
+[tasks.bitcoin-live-test]
+description = "Running Bitcoin live tests"
+extends = "test:live"
+vars = { chain = "bitcoin", timeout = "35m" } 
+
 [tasks.solana-live-test]
 description = "Running Solana live tests"
 extends = "test:live"
@@ -184,9 +224,9 @@ depends = ["test-unit", "evm-integration", "ethereum-golden"]
 description = "Running all test suites (besides replay) for all chains."
 run = [
     { task = "test-unit"}, 
-    { tasks = ["evm-integration", "tron-integration", "solana-integration"] }, 
-    { tasks = ["ethereum-live-test", "bsc-live-test", "tron-live-test", "solana-live-test"] }, 
-    { tasks = ["ethereum-golden", "tron-golden"]}
+    { tasks = ["evm-integration", "tron-integration", "bitcoin-integration", "solana-integration"] }, 
+    { tasks = ["ethereum-live-test", "bsc-live-test", "tron-live-test", "bitcoin-live-test", "solana-live-test"] }, 
+    { tasks = ["ethereum-golden", "tron-golden", "bitcoin-golden"]}
 ]
 
 # Binary building tasks & templates
@@ -203,14 +243,28 @@ description = "Building the Tron generator binary."
 extends = "generator:build"
 vars = { adapter = "tron" }
 
+[tasks.bitcoin-build]
+description = "Building the Bitcoin generator binary."
+extends = "generator:build"
+vars = { adapter = "bitcoin" }
+
 [tasks.solana-build]
 description = "Building the Solana generator binary."
 extends = "generator:build"
 vars = { adapter = "solana" }
 
+[tasks.build]
+description = "Building all generator binaries."
+run = [
+    { task = "evm-build" },
+    { task = "tron-build" },
+    { task = "bitcoin-build" },
+    { task = "solana-build" }
+]
+
 [tasks.build-all]
 description = "Building all block_poster, fetch_blocks, and build_schema binaries."
-depends = ["evm-build", "tron-build", "solana-build"]
+depends = ["build"]
 run = [
     "go build -o bin/fetch_blocks ./cmd/fetch_blocks/",
     "go build -o bin/build_schema ./cmd/build_schema/",
@@ -234,6 +288,11 @@ vars = { config = "./config/config_bsc.yaml" }
 description = "Starting Tron generator binary."
 extends = "generator:start"
 vars = { adapter = "tron", config = "./config/config_tron.yml" }
+
+[tasks.bitcoin-start]
+description = "Starting Bitcoin generator binary."
+extends = "generator:start"
+vars = { adapter = "bitcoin", config = "./config/config_bitcoin.yaml" }
 
 [tasks.solana-start]
 description = "Starting Solana generator binary."

@@ -671,6 +671,37 @@ func TestGetStoredBlockNumbers_WithBlocks(t *testing.T) {
 	assert.Equal(t, int64(102), highest)
 }
 
+// TestGetStoredBlockNumbers_StoredNumbers pins the stored-numbers list the
+// tokens-mode resume reads: an empty store answers an empty slice without an
+// error, unlike the lowest and highest queries, the list is ascending, and
+// the from argument filters the head of the list.
+func TestGetStoredBlockNumbers_StoredNumbers(t *testing.T) {
+	t.Parallel()
+	c := NewConverter(testConfig())
+	td := setupSolanaDefraDB(t)
+	ctx := context.Background()
+
+	stored, err := c.GetStoredBlockNumbers(ctx, td.Node, 0)
+	require.NoError(t, err)
+	assert.Empty(t, stored, "an empty store has no stored numbers")
+
+	for _, slot := range []int64{100, 101, 102} {
+		storeTestBlockDoc(ctx, t, td, c, slot)
+	}
+
+	stored, err = c.GetStoredBlockNumbers(ctx, td.Node, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{100, 101, 102}, stored)
+
+	stored, err = c.GetStoredBlockNumbers(ctx, td.Node, 101)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{101, 102}, stored)
+
+	stored, err = c.GetStoredBlockNumbers(ctx, td.Node, 103)
+	require.NoError(t, err)
+	assert.Empty(t, stored, "a from above the tip answers nothing")
+}
+
 // TestGetLowestStoredBlockNumber_AfterPurge mirrors the EVM regression test:
 // after purging the lowest blocks, the ASC lowest-slot query must return the
 // next stored block without reporting corruption from purge residue.

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/joho/godotenv"
+	codecevm "github.com/shinzonetwork/shinzo-evidence-codec/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"gopkg.in/yaml.v3"
 )
@@ -19,55 +20,96 @@ import (
 // CollectionName is the legacy collection name for the shinzo network.
 const CollectionName = "shinzo"
 
-// DefaultChainAdapter is the default chain adapter type, used when chain.adapter is unset.
-const DefaultChainAdapter = "evm"
+var (
+	// ErrInvalidChainMode is returned for a chain.mode the generator does not run.
+	ErrInvalidChainMode = errors.New("unsupported chain.mode")
 
-// ErrChainUnset is returned when the config does not name the chain to index.
-var ErrChainUnset = errors.New("chain.name and chain.network are required")
+	// ErrNoTokens is returned in tokens mode when chain.tokens lists no token.
+	ErrNoTokens = errors.New("chain.tokens must list at least one token in tokens mode")
 
-// ErrInvalidChainName is returned when the chain name or network cannot be part of a collection name.
-var ErrInvalidChainName = errors.New("chain name and network must each be an upper-case letter followed by letters or digits")
+	// ErrTokenKeyInFullMode is returned, wrapped with the key's name, when full mode sets a key that only
+	// tokens mode reads.
+	ErrTokenKeyInFullMode = errors.New("only tokens mode takes this key")
 
-// ErrChainIDUnset is returned when the config of an EVM chain has no chain ID.
-var ErrChainIDUnset = errors.New("chain.chain_id is required for EVM chains")
+	// ErrInvalidContractAddress is returned for a token address that is not 20 bytes of hex.
+	ErrInvalidContractAddress = errors.New("chain.tokens addresses must be 20 bytes of hex")
 
-// TronChainAdapter is the non-EVM adapter name, used in the SupportedChainAdapters
-// allowlist and the tron-specific defaults.
-const TronChainAdapter = "tron"
+	// ErrDuplicateToken is returned in tokens mode when chain.tokens lists one address twice, in either
+	// letter case, with or without 0x.
+	ErrDuplicateToken = errors.New("chain.tokens lists a token twice")
 
-// DefaultTronDialTimeoutSeconds is the default HTTP client timeout for the Tron
-// wallet API when tron.dial_timeout_seconds is unset, zero or negative.
-const DefaultTronDialTimeoutSeconds = 10
+	// ErrInvalidSupplySlot is returned for a token whose supply_slot is not a 0x-prefixed hex storage slot
+	// of at most 32 bytes.
+	ErrInvalidSupplySlot = errors.New("chain.tokens supply_slot must be a 0x-prefixed hex storage slot of at most 32 bytes")
 
-// SupportedChainAdapters lists every chain adapter validateConfig accepts.
-var SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, SolanaAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
+	// ErrInvalidStateCaptureInterval is returned in tokens mode when chain.state_capture_interval is below 1.
+	ErrInvalidStateCaptureInterval = errors.New("chain.state_capture_interval must be at least 1 in tokens mode")
+
+	// ErrInvalidFinalizedPollInterval is returned in tokens mode when chain.finalized_poll_interval_ms is
+	// negative.
+	ErrInvalidFinalizedPollInterval = errors.New("chain.finalized_poll_interval_ms must not be negative in tokens mode")
+
+	// ErrInvalidChainTokensEnv is returned for a CHAIN_TOKENS entry that is not address:supply_slot.
+	ErrInvalidChainTokensEnv = errors.New("CHAIN_TOKENS entries must be address:supply_slot")
+
+	// ErrSnapshotsInTokensMode is returned when snapshots are enabled in tokens mode, whose schema has
+	// no SnapshotSignature table to sign them in.
+	ErrSnapshotsInTokensMode = errors.New("snapshot.enabled must be false in tokens mode")
+
+	// ErrAcceptIncomingInTokensMode is returned when defradb.p2p.accept_incoming is true in tokens mode.
+	// Another generator's Header for a block has the same document ID as this generator's, so a
+	// replicated one would be taken as stored and leave the height without this generator's attestation.
+	ErrAcceptIncomingInTokensMode = errors.New("defradb.p2p.accept_incoming must be false in tokens mode")
+)
+
+// Chain modes. Full mode indexes every block, transaction, log and access-list entry. Tokens mode
+// stores, per block, the raw header, each listed token's transactions and receipts with their proof
+// (Evidence), the tokens' total supplies every chain.state_capture_interval blocks (StateCapture),
+// and the block's signed statement (BlockAttestation).
+const (
+	ChainModeFull   = "full"
+	ChainModeTokens = "tokens"
+)
 
 // DefaultLowestBlockQueryLimit is the default row window for the lowest-block
 // number query when converter.lowest_block_query_limit is unset. A window > 1
 // lets the query skip purge residue with a missing or unparsable number.
 const DefaultLowestBlockQueryLimit = 1
 
-// SolanaAdapter is the non-EVM chain adapter name for Solana, accepted by
-// validateConfig through the SupportedChainAdapters allowlist.
-const SolanaAdapter = "solana"
+// DevVersion is the version the generator carries when the build injects
+// no version via -ldflags.
+const DevVersion = "dev"
 
-// DefaultSolanaCommitment is the default commitment level used by the Solana
-// adapter for block fetching.
-const DefaultSolanaCommitment = "confirmed"
+var (
+	// Version is the generator version, for example "v0.7.0-ethereum-mainnet",
+	// set at build time via -ldflags (see the Makefile build target and the
+	// Dockerfile builder stage); "dev" when built without injection.
+	Version = DevVersion //nolint:gochecknoglobals // set at build time via -ldflags
+	// SupportedChainAdapters is the adapter allowlist consumed by validateConfig.
+	// Later chain integrations append their adapter and union this list.
+	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter, SolanaAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
+)
 
-// DefaultSolanaMaxSupportedTxVersion is the default maxSupportedTransactionVersion
-// passed to getBlock calls. Blocks containing versioned (v0+) transactions fail
-// with RPC error -32015 unless a supported version is declared.
-const DefaultSolanaMaxSupportedTxVersion = 1
+var (
+	// ErrChainUnset is returned when the config does not name the chain to index.
+	ErrChainUnset = errors.New("chain.name and chain.network are required")
+	// ErrChainIDUnset is returned when the config of an EVM chain has no chain ID.
+	ErrChainIDUnset = errors.New("chain.chain_id is required for EVM chains")
+	// ErrInvalidChainName is returned when the chain name or network cannot be part of a collection name.
+	ErrInvalidChainName = errors.New("chain name and network must each be an upper-case letter followed by letters or digits")
+)
 
-// DefaultSolanaDialTimeoutSeconds is the default startup RPC/WS dial bound for
-// the Solana adapter when solana.dial_timeout_seconds is unset, zero or negative.
-const DefaultSolanaDialTimeoutSeconds = 10
+const (
+	// DefaultChainAdapter is the default chain adapter type, used when chain.adapter is unset.
+	DefaultChainAdapter = "evm"
+	// TronChainAdapter is the chain adapter for Tron indexing, used in the SupportedChainAdapters
+	// allowlist and the tron-specific defaults.
+	TronChainAdapter = "tron"
+)
 
-// Version is the generator version, for example "v0.7.0-ethereum-mainnet",
-// set at build time via -ldflags (see the Makefile build target/ mise *build tasks  and the
-// Dockerfile builder stage); "dev" when built without injection.
-var Version = "dev" //nolint:gochecknoglobals // set at build time via -ldflags
+// DefaultTronDialTimeoutSeconds is the default HTTP client timeout for the Tron
+// wallet API when tron.dial_timeout_seconds is unset, zero or negative.
+const DefaultTronDialTimeoutSeconds = 10
 
 // DefraDBP2PConfig represents P2P configuration for DefraDB.
 type DefraDBP2PConfig struct {
@@ -131,11 +173,21 @@ func (d *DefraDBConfig) Host() string {
 
 // ChainConfig represents the chain being indexed.
 type ChainConfig struct {
-	Name    string `yaml:"name"`     // e.g. "Ethereum", "Arbitrum", "Optimism", "Avalanche"
-	Network string `yaml:"network"`  // e.g. "Mainnet", "Testnet"
-	ChainID uint64 `yaml:"chain_id"` // EVM chain ID the RPC must report from eth_chainId, e.g. 1 for Ethereum mainnet (env: CHAIN_ID)
-	Hub     string `yaml:"hub"`      // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
-	Adapter string `yaml:"adapter"`  // chain adapter: DefaultChainAdapter (default), "tron" or "solana". Future: "cosmos", etc. (env: CHAIN_ADAPTER)
+	Name                    string  `yaml:"name"`                       // e.g. "Ethereum", "Arbitrum", "Optimism", "Avalanche"
+	Network                 string  `yaml:"network"`                    // e.g. "Mainnet", "Testnet"
+	ChainID                 uint64  `yaml:"chain_id"`                   // EVM chain ID the RPC must report from eth_chainId, e.g. 1 for Ethereum mainnet (env: CHAIN_ID)
+	Hub                     string  `yaml:"hub"`                        // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
+	Adapter                 string  `yaml:"adapter"`                    // chain adapter: "evm" (default), "tron" , or "bitcoin". Future: "cosmos", etc. (env: CHAIN_ADAPTER)
+	Mode                    string  `yaml:"mode"`                       // the chain mode; empty means ChainModeFull (env: CHAIN_MODE)
+	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: each token's address and supply slot (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated)
+	StateCaptureInterval    int64   `yaml:"state_capture_interval"`     // tokens mode: blocks between total-supply captures, at least 1 (env: CHAIN_STATE_CAPTURE_INTERVAL)
+	FinalizedPollIntervalMs int64   `yaml:"finalized_poll_interval_ms"` // tokens mode: milliseconds between finalized-height polls once dispatch has reached that height; 0 means 1 s (env: CHAIN_FINALIZED_POLL_INTERVAL_MS)
+}
+
+// Token is one chain.tokens entry: a token contract and the slot holding its total supply.
+type Token struct {
+	Address    string `yaml:"address"`     // the contract's 20-byte hex address, either case, with or without 0x
+	SupplySlot string `yaml:"supply_slot"` // the storage slot of the token's total supply, 0x-prefixed hex
 }
 
 // GethConfig represents Geth node configuration.
@@ -184,36 +236,6 @@ type IndexerConfig struct {
 	// Setting this field in config.yaml will NOT work — the server will start with zero keys,
 	// causing ALL schema requests to return 503 Service Unavailable (fail-closed auth).
 	SchemaAPIKeys []string `yaml:"-"`
-}
-
-// SolanaConfig represents Solana node configuration. It is consumed by the
-// "solana" chain adapter; the "geth" section is the EVM counterpart.
-type SolanaConfig struct {
-	NodeURL    string `yaml:"rpc_url"`
-	WsURL      string `yaml:"ws_url"`
-	APIKey     string `yaml:"api_key"`
-	APIKeyType string `yaml:"api_key_type"`
-	// Commitment is the Solana commitment level used for block fetching.
-	// Only "confirmed" and "finalized" are valid; block RPC methods reject
-	// "processed".
-	Commitment string `yaml:"commitment"`
-	// MaxSupportedTransactionVersion is passed as maxSupportedTransactionVersion
-	// on getBlock calls. 0 or negative = DefaultSolanaMaxSupportedTxVersion.
-	MaxSupportedTransactionVersion int `yaml:"max_supported_transaction_version"`
-	// Rewards controls whether per-block rewards are fetched. Nil = enabled.
-	Rewards *bool `yaml:"rewards"`
-	// ArchiveRPCURL optionally routes historical backfill (slots below the
-	// full-node ledger floor) to an archive endpoint. Empty = disabled.
-	ArchiveRPCURL string `yaml:"archive_rpc_url"`
-	// DialTimeoutSeconds bounds the startup RPC/WS dial phase when positive.
-	// 0 or negative = DefaultSolanaDialTimeoutSeconds (env: SOLANA_DIAL_TIMEOUT_SECONDS).
-	DialTimeoutSeconds int `yaml:"dial_timeout_seconds"`
-}
-
-// RewardsEnabled reports whether block rewards should be fetched. A nil
-// Rewards pointer means enabled.
-func (s *SolanaConfig) RewardsEnabled() bool {
-	return s.Rewards == nil || *s.Rewards
 }
 
 // LoggerConfig represents logger configuration.
@@ -305,8 +327,9 @@ type Config struct {
 	Chain     ChainConfig     `yaml:"chain"`
 	DefraDB   DefraDBConfig   `yaml:"defradb"`
 	Geth      GethConfig      `yaml:"geth"`
-	Solana    SolanaConfig    `yaml:"solana"` // inert when chain.adapter is evm or tron
-	Tron      TronConfig      `yaml:"tron"`   // inert when chain.adapter is evm or solana
+	Tron      TronConfig      `yaml:"tron"`    // inert when chain.adapter is not set to "tron"
+	Bitcoin   BitcoinConfig   `yaml:"bitcoin"` // inert when chain.adapter is not set to "bitcoin"
+	Solana    SolanaConfig    `yaml:"solana"`  // inert when chain.adapter is not set to "solana"
 	Indexer   IndexerConfig   `yaml:"indexer"`
 	Pruner    PrunerConfig    `yaml:"pruner"`
 	Snapshot  SnapshotConfig  `yaml:"snapshot"`
@@ -355,19 +378,21 @@ func LoadConfig(path string) (*Config, error) {
 // instead of inventing a prefix the operator never configured.
 func applyDefaults(cfg *Config) {
 	// The adapter default comes first so the chain-name default below can
-	// follow the adapter: a Tron or Solana deployment that omits chain.name must not
-	// end up with Ethereum-prefixed collections built from tron/solana SDL.
-	// The literals stay local to config: the depguard boundary forbids
-	// importing pkg/chains here, and "Ethereum" was hardcoded the same way.
+	// follow the adapter: a Tron or Bitcoin deployment that omits chain.name
+	// must not end up with collection prefixes built from another adapter's
+	// SDL. Only these two adapters name their chain; EVM and Solana
+	// deployments must set chain.name themselves, and validateChainConfig
+	// rejects an unnamed one. The literals stay local to config: the depguard
+	// boundary forbids importing pkg/chains here, and "Ethereum" was
+	// hardcoded the same way.
 	if cfg.Chain.Adapter == "" {
 		cfg.Chain.Adapter = DefaultChainAdapter
 	}
 	if cfg.Chain.Name == "" && cfg.Chain.Adapter == TronChainAdapter {
-		// Only the tron adapter names its chain: a Tron deployment that omits
-		// chain.name must not end up with Ethereum-prefixed collections built
-		// from tron SDL. EVM and Solana chains must name themselves;
-		// validateChainConfig rejects an unnamed one.
 		cfg.Chain.Name = "Tron"
+	}
+	if cfg.Chain.Name == "" && cfg.Chain.Adapter == BitcoinAdapter {
+		cfg.Chain.Name = "Bitcoin"
 	}
 	if cfg.Indexer.ConcurrentBlocks <= 0 {
 		cfg.Indexer.ConcurrentBlocks = 8
@@ -390,15 +415,7 @@ func applyDefaults(cfg *Config) {
 	}
 
 	// Solana defaults (inert when chain.adapter is evm).
-	if strings.TrimSpace(cfg.Solana.Commitment) == "" {
-		cfg.Solana.Commitment = DefaultSolanaCommitment
-	}
-	if cfg.Solana.MaxSupportedTransactionVersion <= 0 {
-		cfg.Solana.MaxSupportedTransactionVersion = DefaultSolanaMaxSupportedTxVersion
-	}
-	if cfg.Solana.DialTimeoutSeconds <= 0 {
-		cfg.Solana.DialTimeoutSeconds = DefaultSolanaDialTimeoutSeconds
-	}
+	applySolanaDefaults(cfg)
 
 	// Tron defaults. Applied unconditionally; inert when chain.adapter is evm.
 	if cfg.Tron.DialTimeoutSeconds <= 0 {
@@ -413,6 +430,14 @@ func applyDefaults(cfg *Config) {
 
 	// Converter defaults.
 	cfg.Converter.SetDefaults()
+
+	// Bitcoin defaults.
+	if cfg.Bitcoin.ConfirmationDepth <= 0 {
+		cfg.Bitcoin.ConfirmationDepth = DefaultBitcoinConfirmationDepth
+	}
+	if cfg.Bitcoin.DialTimeoutSeconds <= 0 {
+		cfg.Bitcoin.DialTimeoutSeconds = DefaultBitcoinDialTimeoutSeconds
+	}
 }
 
 // validateConfig validates the configuration.
@@ -425,27 +450,15 @@ func validateConfig(cfg *Config) error {
 	if cfg.Chain.Adapter == TronChainAdapter && strings.TrimSpace(cfg.Tron.NodeURL) == "" {
 		return fmt.Errorf("tron adapter requires a non-empty tron.node_url (env: TRON_RPC_URL)")
 	}
+	if cfg.Chain.Adapter == BitcoinAdapter {
+		if err := validateBitcoinConfig(&cfg.Bitcoin); err != nil {
+			return err
+		}
+	}
 
 	if cfg.Chain.Adapter == SolanaAdapter {
-		if strings.TrimSpace(cfg.Solana.NodeURL) == "" {
-			return fmt.Errorf("solana adapter requires a non-empty solana.rpc_url (env: SOLANA_RPC_URL)")
-		}
-		switch cfg.Solana.Commitment {
-		case DefaultSolanaCommitment, "finalized":
-		default:
-			return fmt.Errorf(
-				"invalid solana.commitment %q: must be %q or %q; block RPC methods reject %q",
-				cfg.Solana.Commitment, DefaultSolanaCommitment, "finalized", "processed",
-			)
-		}
-		// The WebSocket is an optional slot hint; a malformed URL silently degrades
-		// to polling, so a typo must fail at load rather than go unnoticed. An
-		// unexpanded ${VAR} placeholder is resolved by deployment envsubst and
-		// cannot be judged for scheme at load time, so it is exempt.
-		if wsURL := strings.TrimSpace(cfg.Solana.WsURL); wsURL != "" &&
-			!strings.HasPrefix(wsURL, "${") &&
-			!strings.HasPrefix(wsURL, "ws://") && !strings.HasPrefix(wsURL, "wss://") {
-			return fmt.Errorf("invalid solana.ws_url %q: must use the ws:// or wss:// scheme", wsURL)
+		if err := validateSolanaConfig(cfg); err != nil {
+			return err
 		}
 	}
 
@@ -457,6 +470,15 @@ func validateConfig(cfg *Config) error {
 		if err := ValidateChainNames(cfg.Chain.Name, cfg.Chain.Network); err != nil {
 			return err
 		}
+	}
+	if err := validateChainMode(cfg.Chain); err != nil {
+		return err
+	}
+	if cfg.Chain.Mode == ChainModeTokens && cfg.Snapshot.Enabled {
+		return ErrSnapshotsInTokensMode
+	}
+	if cfg.Chain.Mode == ChainModeTokens && cfg.DefraDB.P2P.AcceptIncoming {
+		return ErrAcceptIncomingInTokensMode
 	}
 
 	if cfg.Indexer.StartHeight < 0 {
@@ -529,6 +551,64 @@ func ValidateChainNames(name, network string) error {
 		return fmt.Errorf("%w: got %q and %q", ErrInvalidChainName, name, network)
 	}
 	return nil
+}
+
+// validateChainMode checks chain.mode and the keys only tokens mode reads. Full mode sets none of
+// them, since they would have no effect there.
+func validateChainMode(c ChainConfig) error {
+	switch c.Mode {
+	case "", ChainModeFull:
+		if len(c.Tokens) > 0 {
+			return fmt.Errorf("chain.tokens: %w", ErrTokenKeyInFullMode)
+		}
+		if c.StateCaptureInterval != 0 {
+			return fmt.Errorf("chain.state_capture_interval: %w", ErrTokenKeyInFullMode)
+		}
+		if c.FinalizedPollIntervalMs != 0 {
+			return fmt.Errorf("chain.finalized_poll_interval_ms: %w", ErrTokenKeyInFullMode)
+		}
+	case ChainModeTokens:
+		if c.Adapter != DefaultChainAdapter {
+			return fmt.Errorf("%w: tokens mode runs only with the %s adapter, got %q", ErrInvalidChainMode, DefaultChainAdapter, c.Adapter)
+		}
+		if len(c.Tokens) == 0 {
+			return ErrNoTokens
+		}
+		seen := make(map[string]bool, len(c.Tokens))
+		for _, t := range c.Tokens {
+			addr, err := ContractAddress(t.Address)
+			if err != nil {
+				return err
+			}
+			if seen[addr] {
+				return fmt.Errorf("%w: %q", ErrDuplicateToken, t.Address)
+			}
+			seen[addr] = true
+			if _, err := codecevm.ParseStorageKey(t.SupplySlot); err != nil {
+				return fmt.Errorf("%w: token %s: %w", ErrInvalidSupplySlot, t.Address, err)
+			}
+		}
+		if c.StateCaptureInterval < 1 {
+			return fmt.Errorf("%w: got %d", ErrInvalidStateCaptureInterval, c.StateCaptureInterval)
+		}
+		if c.FinalizedPollIntervalMs < 0 {
+			return fmt.Errorf("%w: got %d", ErrInvalidFinalizedPollInterval, c.FinalizedPollIntervalMs)
+		}
+	default:
+		return fmt.Errorf("%w: got %q", ErrInvalidChainMode, c.Mode)
+	}
+	return nil
+}
+
+// ContractAddress returns a contract address as 40 lower-case hex digits without 0x, the form tokens
+// mode names a token by in its documents and statements. It accepts either letter case, with or
+// without 0x, and returns ErrInvalidContractAddress for anything that is not 20 bytes of hex.
+func ContractAddress(raw string) (string, error) {
+	addr := strings.TrimPrefix(strings.ToLower(raw), "0x")
+	if len(addr) != 40 || strings.Trim(addr, "0123456789abcdef") != "" {
+		return "", fmt.Errorf("%w: got %q", ErrInvalidContractAddress, raw)
+	}
+	return addr, nil
 }
 
 // applyEnvOverrides applies environment variable overrides to the config.
@@ -641,10 +721,7 @@ func envPositiveInt(name string) (int, bool, error) {
 	return n, true, nil
 }
 
-// applyChainEnvOverrides applies chain-identity and per-adapter environment
-// variable overrides. The chain-agnostic section runs first so a deployment
-// can set CHAIN_NAME and an adapter URL in the same environment; each adapter
-// section lives in its own helper so the adapter vocabulary stays isolated.
+// applyChainEnvOverrides applies chain and adapter-specific environment variable overrides.
 func applyChainEnvOverrides(cfg *Config) error {
 	if chainName := os.Getenv("CHAIN_NAME"); chainName != "" {
 		cfg.Chain.Name = chainName
@@ -665,15 +742,23 @@ func applyChainEnvOverrides(cfg *Config) error {
 	if chainAdapter := os.Getenv("CHAIN_ADAPTER"); chainAdapter != "" {
 		cfg.Chain.Adapter = chainAdapter
 	}
-
-	applyGethEnvOverrides(cfg)
-	applySolanaEnvOverrides(cfg)
+	if err := applyGethEnvOverrides(cfg); err != nil {
+		return err
+	}
 	applyTronEnvOverrides(cfg)
+	err := applyBitcoinEnvOverrides(cfg)
+	if err != nil {
+		return err
+	}
+	applySolanaEnvOverrides(cfg)
 	return nil
 }
 
-// applyGethEnvOverrides applies the EVM adapter's environment variable overrides.
-func applyGethEnvOverrides(cfg *Config) {
+// applyGethEnvOverrides applies Geth environment variable overrides.
+func applyGethEnvOverrides(cfg *Config) error {
+	if err := applyTokensEnvOverrides(cfg); err != nil {
+		return err
+	}
 	if gethRPCURL := os.Getenv("GETH_RPC_URL"); gethRPCURL != "" {
 		cfg.Geth.NodeURL = gethRPCURL
 	}
@@ -691,36 +776,10 @@ func applyGethEnvOverrides(cfg *Config) {
 			cfg.Geth.DialTimeoutSeconds = n
 		}
 	}
+	return nil
 }
 
-// applySolanaEnvOverrides applies the Solana adapter's environment variable overrides.
-func applySolanaEnvOverrides(cfg *Config) {
-	if solanaRPCURL := os.Getenv("SOLANA_RPC_URL"); solanaRPCURL != "" {
-		cfg.Solana.NodeURL = solanaRPCURL
-	}
-	if solanaWsURL := os.Getenv("SOLANA_WS_URL"); solanaWsURL != "" {
-		cfg.Solana.WsURL = solanaWsURL
-	}
-	if solanaAPIKey := os.Getenv("SOLANA_API_KEY"); solanaAPIKey != "" {
-		cfg.Solana.APIKey = solanaAPIKey
-	}
-	if solanaAPIKeyType := os.Getenv("SOLANA_API_KEY_TYPE"); solanaAPIKeyType != "" {
-		cfg.Solana.APIKeyType = solanaAPIKeyType
-	}
-	if solanaArchiveRPCURL := os.Getenv("SOLANA_ARCHIVE_RPC_URL"); solanaArchiveRPCURL != "" {
-		cfg.Solana.ArchiveRPCURL = solanaArchiveRPCURL
-	}
-	if solanaCommitment := os.Getenv("SOLANA_COMMITMENT"); solanaCommitment != "" {
-		cfg.Solana.Commitment = solanaCommitment
-	}
-	if solanaDialTimeout := os.Getenv("SOLANA_DIAL_TIMEOUT_SECONDS"); solanaDialTimeout != "" {
-		if n, err := strconv.Atoi(solanaDialTimeout); err == nil {
-			cfg.Solana.DialTimeoutSeconds = n
-		}
-	}
-}
-
-// applyTronEnvOverrides applies the Tron adapter's environment variable overrides.
+// applyTronEnvOverrides applies Tron environment variable overrides.
 func applyTronEnvOverrides(cfg *Config) {
 	if tronRPCURL := os.Getenv("TRON_RPC_URL"); tronRPCURL != "" {
 		cfg.Tron.NodeURL = tronRPCURL
@@ -739,6 +798,40 @@ func applyTronEnvOverrides(cfg *Config) {
 			cfg.Tron.DialTimeoutSeconds = n
 		}
 	}
+}
+
+// applyTokensEnvOverrides applies the environment variable overrides of chain.mode and the chain keys
+// only tokens mode reads.
+func applyTokensEnvOverrides(cfg *Config) error {
+	if mode := os.Getenv("CHAIN_MODE"); mode != "" {
+		cfg.Chain.Mode = mode
+	}
+	if raw := os.Getenv("CHAIN_TOKENS"); raw != "" {
+		var tokens []Token
+		for entry := range strings.SplitSeq(raw, ",") {
+			address, slot, ok := strings.Cut(entry, ":")
+			if !ok {
+				return fmt.Errorf("%w: got %q", ErrInvalidChainTokensEnv, entry)
+			}
+			tokens = append(tokens, Token{Address: strings.TrimSpace(address), SupplySlot: strings.TrimSpace(slot)})
+		}
+		cfg.Chain.Tokens = tokens
+	}
+	if raw := os.Getenv("CHAIN_STATE_CAPTURE_INTERVAL"); raw != "" {
+		interval, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid CHAIN_STATE_CAPTURE_INTERVAL value %q: %w", raw, err)
+		}
+		cfg.Chain.StateCaptureInterval = interval
+	}
+	if raw := os.Getenv("CHAIN_FINALIZED_POLL_INTERVAL_MS"); raw != "" {
+		interval, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid CHAIN_FINALIZED_POLL_INTERVAL_MS value %q: %w", raw, err)
+		}
+		cfg.Chain.FinalizedPollIntervalMs = interval
+	}
+	return nil
 }
 
 // applyIndexerEnvOverrides applies indexer environment variable overrides.
