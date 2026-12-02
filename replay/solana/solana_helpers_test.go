@@ -371,6 +371,10 @@ func (c *solTimedConverter) GetDocIDsByBlockRange(ctx context.Context, n *node.N
 	return c.inner.GetDocIDsByBlockRange(ctx, n, from, to)
 }
 
+func (c *solTimedConverter) GetStoredBlockNumbers(ctx context.Context, n *node.Node, from int64) ([]int64, error) {
+	return c.inner.GetStoredBlockNumbers(ctx, n, from)
+}
+
 // solTimedStorer wraps the processor's BlockStorer, closing each slot's
 // timing sample when its store lands. An already-exists outcome closes the
 // sample too (the processor commits a block through that path), so the
