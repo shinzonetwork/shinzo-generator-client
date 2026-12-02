@@ -188,6 +188,11 @@ func (c *Converter) GetLowestStoredBlockNumber(ctx context.Context, n *node.Node
 	return chains.QueryBlockNumber(ctx, n, c.collections.Block, constants.NumberFieldName, "ASC", "GetLowestStoredBlockNumber", c.lowestBlockQueryLimit())
 }
 
+// GetStoredBlockNumbers implements chains.Converter.
+func (c *Converter) GetStoredBlockNumbers(ctx context.Context, n *node.Node, from int64) ([]int64, error) {
+	return chains.QueryStoredBlockNumbers(ctx, n, c.collections.Block, constants.NumberFieldName, from)
+}
+
 // lowestBlockQueryLimit returns the configured row-window size for the
 // lowest-block number query (converter.lowest_block_query_limit).
 func (c *Converter) lowestBlockQueryLimit() int {

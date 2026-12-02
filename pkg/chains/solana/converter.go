@@ -480,6 +480,17 @@ func (c *Converter) GetLowestStoredBlockNumber(ctx context.Context, n *node.Node
 		"ASC", "GetLowestStoredBlockNumber", c.lowestBlockQueryLimit())
 }
 
+// GetStoredBlockNumbers implements chains.Converter. It returns every stored
+// slot at or above from, in ascending order. The shared query inherits the
+// residue and corruption contract: the number filter itself leaves out rows a
+// purge left without a number, and a listed row whose number does not parse
+// hard-fails with the corruption sentinel. An empty store answers an empty
+// slice without an error, unlike the lowest and highest queries, which
+// report not-found.
+func (c *Converter) GetStoredBlockNumbers(ctx context.Context, n *node.Node, from int64) ([]int64, error) {
+	return chains.QueryStoredBlockNumbers(ctx, n, c.collections.Block, constants.NumberFieldName, from)
+}
+
 // GetDocIDsByBlockRange implements chains.Converter. It returns document IDs
 // for every relevant collection whose block-number field falls in [from, to]
 // inclusive. SnapshotSignature is excluded; BlockSignature is included

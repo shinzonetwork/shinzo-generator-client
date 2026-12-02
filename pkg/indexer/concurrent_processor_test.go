@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethereum/go-ethereum"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -33,13 +34,14 @@ func TestConcurrentProcessor_FetchBlockWithRetry(t *testing.T) {
 	wantBlock := "block-data"
 
 	cases := []struct {
-		name         string
-		fetchBlockFn func(_ context.Context, _ int64) (any, error)
-		wantErr      bool
-		wantErrSub   string
-		wantSkip     bool
-		wantResult   any
-		wantCalls    int
+		name          string
+		fetchBlockFn  func(_ context.Context, _ int64) (any, error)
+		finalizedOnly bool
+		wantErr       bool
+		wantErrSub    string
+		wantSkip      bool
+		wantResult    any
+		wantCalls     int
 	}{
 		{
 			name: "SuccessOnFirstCall",
@@ -89,6 +91,16 @@ func TestConcurrentProcessor_FetchBlockWithRetry(t *testing.T) {
 			wantSkip:  true,
 			wantCalls: 1,
 		},
+		{
+			name: "NotFoundAtFinalizedHeight",
+			fetchBlockFn: func(_ context.Context, _ int64) (any, error) {
+				return nil, ethereum.NotFound
+			},
+			finalizedOnly: true,
+			wantErr:       true,
+			wantErrSub:    "not found",
+			wantCalls:     MaxRPCRetries,
+		},
 	}
 
 	for _, tc := range cases {
@@ -100,10 +112,18 @@ func TestConcurrentProcessor_FetchBlockWithRetry(t *testing.T) {
 			}
 
 			p := &ConcurrentBlockProcessor{
-				fetcher: mock,
+				fetcher:       mock,
+				finalizedOnly: tc.finalizedOnly,
 			}
 
-			got, err := p.fetchBlockWithRetry(context.Background(), 42)
+			// Bounded so a fetch that waits on not-found forever fails the case instead of hanging.
+			ctx := context.Background()
+			if tc.wantErr {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+				defer cancel()
+			}
+			got, err := p.fetchBlockWithRetry(ctx, 42)
 			switch {
 			case tc.wantSkip:
 				require.Error(t, err)
