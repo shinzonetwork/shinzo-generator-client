@@ -72,7 +72,7 @@ const (
 	adapterEVM     = "evm"
 	adapterTron    = "tron"
 	adapterBitcoin = "bitcoin"
-	adapterSolana = "solana"
+	adapterSolana  = "solana"
 
 	// maxErrorBodyBytes bounds how much of an error response body is
 	// echoed into error messages.
@@ -337,7 +337,7 @@ func parseFlags(args []string) (*captureOptions, error) {
 	switch opts.adapter {
 	case adapterEVM, adapterTron, adapterBitcoin, adapterSolana:
 	default:
-		return nil, fmt.Errorf("--adapter %q not supported (supported adapters: %s, %s, %s)", opts.adapter, adapterEVM, adapterTron, adapterBitcoin)
+		return nil, fmt.Errorf("--adapter %q not supported (supported adapters: %s, %s, %s, %s)", opts.adapter, adapterEVM, adapterTron, adapterBitcoin, adapterSolana)
 	}
 	return opts, nil
 }
