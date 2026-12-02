@@ -26,7 +26,7 @@ type tronSpec struct{}
 
 func (tronSpec) fixtures(t *testing.T, folder string) []chainFixture {
 	return loadChainFixtures(t, folder, parseTronFixtureMeta,
-		"make tron-golden-fetch captures a suitable mainnet block into this folder (requires TRON_RPC_URL; TRON_API_KEY is optional)")
+		"mise run tron-golden-fetch captures a suitable mainnet block into this folder (requires TRON_RPC_URL; TRON_API_KEY is optional)")
 }
 
 func (tronSpec) modes() []receiptMode {

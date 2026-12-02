@@ -1,49 +1,102 @@
 # Deployment Configuration
 
-This document describes the CI/CD setup for auto-deploying the generator.
+This document describes the release pipeline for the generator and how VMs pick up new releases.
 
 ## Architecture
 
 ```
-Push to main → GitHub Actions (test + build) → Push to GHCR → Watchtower pulls → Container restarts
+Push tag <adapter>-v<semver> → GitHub Actions (validate tag → build binary → build image)
+    → Push to GHCR (:<tag> + :<adapter>-latest) → GitHub Release
+    → Watchtower pulls the floating tag → Container restarts
 ```
 
-**Watchtower** runs on the VM and automatically pulls new `:latest` images every 5 minutes.
+Releases publish only from version tags. Pushes to `main` run the CI test workflow; they never publish images.
 
-## Required GitHub Secrets
+## Releasing a version
 
-| Secret | Required | Description |
-|--------|----------|-------------|
-| `GETH_RPC_URL` | Yes | Ethereum JSON-RPC endpoint URL |
-| `GETH_WS_URL` | Yes | Ethereum WebSocket endpoint URL |
-| `GETH_API_KEY` | Yes | API key for Ethereum node authentication |
-| `GETH_DIAL_TIMEOUT_SECONDS` | No | Bounds the WebSocket dial phase at startup (seconds); a WS timeout with HTTP connected starts HTTP-only (warning logged); 0 or negative = unbounded (caller context governs) |
+### Tag format
 
-## Workflow Behavior
+Release tags carry one independent version line per chain adapter family:
 
-### Triggers
-- **Push to `main`**: Runs tests, builds image, pushes to GHCR
-- **Manual dispatch**: Trigger build via Actions UI
+```
+<adapter>-v<MAJOR.MINOR.PATCH>[-prerelease]
+```
 
-### Deploy Process
-1. Run tests
-2. Build Docker image with SHA tag
-3. Push to GHCR with `:latest` and `:sha-<commit>` tags
-4. Watchtower detects new image within ~5 minutes
-5. Watchtower stops old container, pulls new image, starts new container
+Examples: `evm-v1.2.3`, `tron-v0.4.1-rc.1`.
 
-### Image Tags
-- `ghcr.io/shinzonetwork/generator:latest` - Most recent main build (Watchtower watches this)
-- `ghcr.io/shinzonetwork/generator:sha-<7chars>` - Specific commit for rollback
+- The adapter must have a tracked source dir under `cmd/block_poster/` (`evm` and `tron` today). The validator derives the list from git, so a new adapter becomes valid as soon as its source dir lands; the image build additionally needs a default-config mapping in the Dockerfile.
+- The version must be semver with an optional prerelease suffix. Build metadata (`+build.1`) is rejected because it would leak into image tags.
+- Validate before pushing:
+
+```bash
+mise run release:validate-tag evm-v1.2.3
+# no argument validates the tag pointing at HEAD
+```
+
+### Publish
+
+```bash
+git tag evm-v1.2.3
+git push origin evm-v1.2.3
+```
+
+The workflow then:
+
+1. Compiles all generator binaries as a smoke check.
+2. Validates the tag and fails fast with all reasons listed at once.
+3. Builds `block_poster_<adapter>` with `VERSION=<tag>` injected via ldflags (the shallow CI checkout cannot resolve the pushed tag with `git describe`), then greps the binary for the tag to assert the injection end to end.
+4. Builds the image with `--build-arg VERSION` and `--build-arg ADAPTER`. The Dockerfile compiles `./cmd/block_poster/<adapter>` and stages the adapter's default config as `config/config.yaml`, so the container command stays adapter-agnostic.
+5. Pushes `:<tag>` and `:<adapter>-latest` to GHCR.
+6. Creates the GitHub Release with the `block_poster_<adapter>` binary attached.
+
+### Image tags
+
+| Tag | Purpose |
+|-----|---------|
+| `ghcr.io/shinzonetwork/shinzo-generator-client:<adapter>-v<semver>` | Immutable pin for a specific release (rollback) |
+| `ghcr.io/shinzonetwork/shinzo-generator-client:<adapter>-latest` | Floating, moved on every release of that adapter (Watchtower watches this) |
+
+Each image contains the adapter binary plus that adapter's default config.
+
+> Old per-chain tags (`:v0.6.4-ethereum-mainnet`, `:ethereum-mainnet-latest`) are no longer published. Pin a release with its tag, e.g. `:evm-v1.2.3`.
+
+> Prerelease tags (`-rc.1`) currently publish like any other release and move the floating `<adapter>-latest` tag too.
+
+## Secrets and configuration
+
+**Release workflow:** no repository secrets. It authenticates with the built-in `GITHUB_TOKEN` (`packages: write`, `contents: write`).
+
+**CI test workflow (not needed for deployment):** `GETH_RPC_URL`, `GETH_WS_URL`, `GETH_API_KEY` (unit tests dial an RPC node) and `CODECOV_TOKEN`.
+
+**VM runtime configuration:** lives in the VM's `.env`. `.env.sample` in the repo is the canonical key list, and the compose files interpolate it. The WS dial phase is bounded by `GETH_DIAL_TIMEOUT_SECONDS` (seconds); a WS timeout with HTTP connected starts HTTP-only (warning logged); `0` or negative is unbounded (caller context governs).
 
 ## VM Setup
 
 ### Prerequisites
-- Docker installed
-- GHCR authentication configured (`docker login ghcr.io`)
-- `.env` file with runtime configuration
 
-### Watchtower Setup
+- Docker with the compose plugin
+- GHCR authentication (`docker login ghcr.io`; a PAT with `read:packages` is enough to pull)
+- `.env` file with runtime configuration (copy `.env.sample` and fill in the values)
+
+### Image selection
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `GENERATOR_IMAGE_TAG` | `evm-latest` | Which generator image tag to pull. Set e.g. `GENERATOR_IMAGE_TAG=evm-v1.2.3` to pin a release; a pinned tag never moves, so Watchtower stops updating until you change it. |
+
+Chain configuration (RPC endpoints, API keys) comes from the same `.env`: `GETH_*` for EVM chains, `TRON_*` for Tron.
+
+### Fresh setup
+
+```bash
+bash indexer-prod-setup.sh   # writes ~/docker-compose.yml
+# place .env next to it (in ~) so GENERATOR_IMAGE_TAG interpolates
+docker compose up -d
+```
+
+### Watchtower
+
+Watchtower polls every 5 minutes and restarts the generator when the floating `<adapter>-latest` tag moves. It manages every container on the VM, including the compose sidecar.
 
 ```bash
 # Login to GHCR (one-time, credentials saved to ~/.docker/config.json)
@@ -57,29 +110,25 @@ docker run -d \
   -v ~/.docker/config.json:/config.json:ro \
   -e WATCHTOWER_POLL_INTERVAL=300 \
   -e WATCHTOWER_CLEANUP=true \
-  -e WATCHTOWER_LABEL_ENABLE=true \
   containrrr/watchtower
 ```
 
-### Generator Container
+### Manual update (floating tag)
 
 ```bash
-docker run -d \
-  --label com.centurylinklabs.watchtower.enable=true \
-  --name shinzo-generator \
-  --restart unless-stopped \
-  -p 8080:8080 \
-  -p 9171:9171 \
-  -v /mnt/defradb-data:/app/.defra \
-  -v /mnt/defradb-data/logs:/app/logs \
-  --env-file .env \
-  --health-cmd="curl -f http://localhost:8080/health || exit 1" \
-  --health-interval=30s \
-  --health-timeout=10s \
-  --health-retries=3 \
-  --health-start-period=60s \
-  ghcr.io/shinzonetwork/generator:latest
+docker compose pull && docker compose up -d
 ```
+
+### Rollback (pin a release)
+
+```bash
+# In .env, set the previous release tag
+GENERATOR_IMAGE_TAG=evm-v1.2.3
+
+docker compose up -d
+```
+
+The pinned tag is immutable, so Watchtower has nothing newer to pull until you change it again.
 
 ## Troubleshooting
 
@@ -90,7 +139,7 @@ docker logs watchtower --tail 50
 
 ### Check if Watchtower can pull images
 ```bash
-docker pull ghcr.io/shinzonetwork/generator:latest
+docker pull ghcr.io/shinzonetwork/shinzo-generator-client:evm-latest
 ```
 
 ### Force immediate update
@@ -98,20 +147,12 @@ docker pull ghcr.io/shinzonetwork/generator:latest
 docker exec watchtower /watchtower --run-once
 ```
 
-### Manual rollback
-```bash
-# Stop current container
-docker stop shinzo-generator && docker rm shinzo-generator
-
-# Start with specific SHA tag
-docker run -d \
-  --label com.centurylinklabs.watchtower.enable=true \
-  --name shinzo-generator \
-  ... \
-  ghcr.io/shinzonetwork/generator:sha-abc1234
-```
-
 ### Container not updating
-- Verify the container has the Watchtower label: `docker inspect shinzo-generator | grep watchtower`
-- Check GHCR credentials: `cat ~/.docker/config.json`
-- Verify Watchtower is running: `docker ps | grep watchtower`
+- Is `GENERATOR_IMAGE_TAG` pinned? A pinned tag never moves; that is by design. Unset it or set it back to `<adapter>-latest`.
+- Is Watchtower running? `docker ps | grep watchtower`
+- Are GHCR credentials valid? `cat ~/.docker/config.json`
+
+### Release failed
+- Nothing is published when the workflow run for the tag fails; check the run in the Actions tab.
+- The validate step prints every reason at once (unknown adapter, malformed version).
+- The workflow refuses to publish if the built binary does not contain the tag.

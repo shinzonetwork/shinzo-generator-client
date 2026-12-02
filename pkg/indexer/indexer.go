@@ -17,6 +17,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/defracontext"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defradb"
 	indexerErrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
@@ -27,7 +28,9 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/utils"
 
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/sourcenetwork/defradb/acp/identity"
 	"github.com/sourcenetwork/defradb/client"
+	"github.com/sourcenetwork/defradb/crypto"
 	"github.com/sourcenetwork/defradb/node"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric"
@@ -38,6 +41,27 @@ var (
 	ErrMTLSNotImplemented = errors.New("mTLS auth mode is not yet implemented")
 	// ErrUnknownAuthMode is returned when an unrecognized schema authentication mode is provided.
 	ErrUnknownAuthMode = errors.New("unknown auth mode")
+	// ErrStartHeightUnset is returned in tokens mode when indexer.start_height is not set: without
+	// it a restart cannot tell whether the first height was ever stored.
+	ErrStartHeightUnset = errors.New("indexer.start_height must be set in tokens mode")
+	// ErrRetentionBelowDispatch is returned in tokens mode when the pruner retains fewer heights than
+	// dispatch can store above an unstored one, so a restart could take a never-stored height for a
+	// pruned one.
+	ErrRetentionBelowDispatch = errors.New("pruner.max_blocks must cover the heights dispatched ahead in tokens mode")
+	// ErrDevBuildInTokensMode is returned when tokens mode starts on a build without a version: every
+	// block attestation names the generator version that made it.
+	ErrDevBuildInTokensMode = errors.New("tokens mode needs a build with a version injected")
+	// ErrIdentityKeyType is returned when tokens mode starts with a node identity whose key is not
+	// secp256k1: a block attestation carries an ES256K signature, which only that key type makes.
+	ErrIdentityKeyType = errors.New("tokens mode needs a secp256k1 node identity")
+	// ErrReorgStopped is returned when a processor set to stop on reorgs detects one. Tokens mode
+	// stops instead of rolling back: it dispatches finalized heights only, and DefraDB refuses to
+	// re-add a soft-deleted document ID, so a rolled-back height whose documents come back unchanged
+	// could not be stored again.
+	ErrReorgStopped = errors.New("reorg detected; indexing stopped instead of rolling back")
+	// ErrHeightStuck is returned when a processor that retries failed heights in place gives up on
+	// one. A restart resumes at that height.
+	ErrHeightStuck = errors.New("height kept failing; indexing stopped")
 
 	// errIndexingStopped is the cancel cause used when StopIndexing initiates a
 	// clean shutdown of the indexing loop; runConcurrentIndexing maps it to a
@@ -199,7 +223,10 @@ func (i *ChainIndexer) GetDefraDBURL() string {
 // CreateIndexer creates a new ChainIndexer with the provided configuration and
 // the chain factories the caller injects (the per-chain main builds them from
 // its adapter package). All factory fields must be set: a partial bundle is a
-// configuration error here, not a dispatch failure mid-indexing.
+// configuration error here, not a dispatch failure mid-indexing. In tokens mode
+// it also refuses a config without indexer.start_height, or whose
+// pruner.max_blocks is below the heights dispatch can run ahead, before any
+// startup work.
 func CreateIndexer(cfg *config.Config, factories chains.ChainFactories) (*ChainIndexer, error) {
 	if cfg == nil {
 		return nil, indexerErrors.NewConfigurationError(
@@ -219,6 +246,14 @@ func CreateIndexer(cfg *config.Config, factories chains.ChainFactories) (*ChainI
 			fmt.Sprintf("fetcher=%t, converter=%t, collections=%t",
 				factories.Fetcher != nil, factories.Converter != nil, factories.Collections != nil),
 			nil)
+	}
+	if cfg.Chain.Mode == config.ChainModeTokens {
+		if cfg.Indexer.StartHeight == 0 {
+			return nil, ErrStartHeightUnset
+		}
+		if need := int64(cfg.Indexer.ConcurrentBlocks * DefaultWorkersAhead); cfg.Pruner.MaxBlocks < need {
+			return nil, fmt.Errorf("%w: max_blocks is %d, need at least %d", ErrRetentionBelowDispatch, cfg.Pruner.MaxBlocks, need)
+		}
 	}
 	i := &ChainIndexer{
 		cfg:                       cfg,
@@ -272,6 +307,9 @@ func (i *ChainIndexer) StartIndexing(defraStarted bool) (err error) {
 
 	if cfg == nil {
 		return fmt.Errorf("configuration is required - use config.LoadConfig() to load configuration")
+	}
+	if err := checkTokensBuild(cfg.Chain.Mode, config.Version); err != nil {
+		return err
 	}
 
 	cfg.DefraDB.P2P.BootstrapPeers = append(cfg.DefraDB.P2P.BootstrapPeers, []string{
@@ -381,8 +419,17 @@ func (i *ChainIndexer) initDefra(ctx context.Context, cfg *config.Config, defraS
 			return ctx, err
 		}
 
-		// Get the identity context for block signing
+		// Get the identity context for block signing. Tokens mode cannot store a block without
+		// signing its attestation, so it does not start without one.
 		identityCtx, err := defradb.GetIdentityContext(ctx, cfg)
+		if err != nil && cfg.Chain.Mode == config.ChainModeTokens {
+			return ctx, fmt.Errorf("get identity context for block attestations: %w", err)
+		}
+		if id, ok := defracontext.IdentityFrom(identityCtx); ok {
+			if err := checkTokensIdentity(cfg.Chain.Mode, id); err != nil {
+				return ctx, err
+			}
+		}
 		if err != nil {
 			logger.Sugar.Warnf("Failed to get identity context for block signing: %v (block signatures may not work)", err)
 		} else {
@@ -413,12 +460,20 @@ func (i *ChainIndexer) initDefra(ctx context.Context, cfg *config.Config, defraS
 // never consulted here; it intentionally retains rolled-back orphan heights
 // for the pruner's later local purge, so its highest entry would push resume
 // above the real DB tip.
+//
+// In tokens mode it resumes at the lowest unstored height the pruner still keeps:
+// at or above start_height and the highest stored height - max_blocks + 1. A
+// failed highest-height query stops the start, since reading it as an empty
+// store would index stored heights again.
 func (i *ChainIndexer) resolveStartHeight(ctx context.Context, cfg *config.Config) (int64, error) {
 	configuredHeight := int64(cfg.Indexer.StartHeight)
 	var highestExisting int64
 
 	nBlock, err := i.converter.GetHighestStoredBlockNumber(ctx, i.defraNode)
 	if err != nil {
+		if cfg.Chain.Mode == config.ChainModeTokens && indexerErrors.GetErrorCode(err) != indexerErrors.CodeDocumentNotFound {
+			return 0, fmt.Errorf("highest stored block number: %w", err)
+		}
 		logger.Sugar.Debugf("No existing blocks found in DB: %v", err)
 	} else {
 		highestExisting = nBlock
@@ -432,6 +487,16 @@ func (i *ChainIndexer) resolveStartHeight(ctx context.Context, cfg *config.Confi
 	startBuffer := int64(cfg.Indexer.StartBuffer)
 
 	switch {
+	case highestExisting > 0 && cfg.Chain.Mode == config.ChainModeTokens:
+		// Only the heights from here up are read, so the list holds at most max_blocks heights
+		// whether or not the pruner runs.
+		from := max(configuredHeight, highestExisting-cfg.Pruner.MaxBlocks+1)
+		stored, err := i.converter.GetStoredBlockNumbers(ctx, i.defraNode, from)
+		if err != nil {
+			return 0, fmt.Errorf("list stored block numbers: %w", err)
+		}
+		cfg.Indexer.StartHeight = int(lowestMissing(stored, from))
+		logger.Sugar.Infof("Resuming from block %d, the lowest height not stored (highest existing: %d, chain tip: %d)", cfg.Indexer.StartHeight, highestExisting, chainTip)
 	case highestExisting > 0:
 		resumeFrom := highestExisting + 1
 		gap := chainTip - highestExisting
@@ -449,6 +514,36 @@ func (i *ChainIndexer) resolveStartHeight(ctx context.Context, cfg *config.Confi
 	}
 
 	return int64(cfg.Indexer.StartHeight), nil
+}
+
+// checkTokensBuild refuses tokens mode on a build whose version is config.DevVersion.
+func checkTokensBuild(mode, version string) error {
+	if mode == config.ChainModeTokens && version == config.DevVersion {
+		return ErrDevBuildInTokensMode
+	}
+	return nil
+}
+
+// checkTokensIdentity refuses tokens mode with a node identity whose key is not secp256k1.
+func checkTokensIdentity(mode string, id identity.Identity) error {
+	if keyType := id.PublicKey().Type(); mode == config.ChainModeTokens && keyType != crypto.KeyTypeSecp256k1 {
+		return fmt.Errorf("%w: got %s", ErrIdentityKeyType, keyType)
+	}
+	return nil
+}
+
+// lowestMissing returns the lowest height at or above from that is not in
+// stored, which is sorted ascending.
+func lowestMissing(stored []int64, from int64) int64 {
+	next := from
+	for _, height := range stored {
+		if height == next {
+			next++
+		} else if height > next {
+			break
+		}
+	}
+	return next
 }
 
 // newSchemaAuthenticator builds the authenticator for the schema endpoint and
@@ -538,6 +633,20 @@ func (i *ChainIndexer) initHealthServer(cfg *config.Config) error {
 	if err := i.healthServer.EnableSchemaEndpoint(sdl, i.converter.Collections(), auth); err != nil {
 		return fmt.Errorf("enable schema endpoint: %w", err)
 	}
+	if i.defraNode != nil && cfg.Chain.Mode == config.ChainModeTokens {
+		i.healthServer.EnableDocumentsEndpoint(func(ctx context.Context, from, to int64) (map[string][]string, error) {
+			return i.converter.GetDocIDsByBlockRange(ctx, i.defraNode, from, to)
+		}, func(ctx context.Context) (int64, error) {
+			return i.converter.GetLowestStoredBlockNumber(ctx, i.defraNode)
+		}, auth)
+	}
+	if prover, ok := i.fetcher.(chains.StateProver); ok && cfg.Chain.Mode == config.ChainModeTokens {
+		if cfg.Indexer.SchemaAuthMode == constants.SchemaAuthModeNone {
+			logger.Sugar.Warn("The state endpoint is off: schema auth mode is none, and a state request calls the RPC endpoint")
+		} else {
+			i.healthServer.EnableStateEndpoint(prover.ProveState, auth)
+		}
+	}
 	go func() {
 		if err := i.healthServer.Start(); err != nil {
 			logger.Sugar.Errorf("Health server failed: %v", err)
@@ -604,6 +713,11 @@ func (i *ChainIndexer) runConcurrentIndexing(
 		cfg.Indexer.ConcurrentBlocks,
 		cfg.Indexer.BlocksPerMinute,
 	)
+	if cfg.Chain.Mode == config.ChainModeTokens {
+		processor.DispatchFinalizedOnly(time.Duration(cfg.Chain.FinalizedPollIntervalMs) * time.Millisecond)
+		processor.RetryFailedHeights()
+		processor.StopOnReorg()
+	}
 
 	headCtx, stopHead := context.WithCancel(ctx)
 	var headWg sync.WaitGroup
@@ -1037,8 +1151,10 @@ func (i *ChainIndexer) SignRegistrationMessage(message string) (server.DefraPKRe
 	}, nil
 }
 
-// GetSourceChainInfo returns the source chain this generator registers on ShinzoHub: the
-// configured chain name in lower case and the configured chain ID.
+// GetSourceChainInfo returns the source chain this generator registers on
+// ShinzoHub: the configured chain name lowercased and the configured chain
+// ID. Nothing is inferred from chain.adapter or chain.network; a non-EVM
+// chain registers with ID 0 by leaving chain_id unset.
 func (i *ChainIndexer) GetSourceChainInfo() (string, uint64) {
 	if i == nil || i.cfg == nil {
 		return "", 0

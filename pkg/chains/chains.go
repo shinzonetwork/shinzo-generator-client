@@ -36,10 +36,11 @@ var ErrBlockNumberCorrupt = errors.New("block exists but has invalid or unparsea
 // EVM never does, keeping EVM behavior unchanged. Its message deliberately
 // does not contain "not found", so pkg/errors.IsErrNotFound can never
 // conflate the permanent skip with the transient not-found retry.
-var ErrHeightSkipped = errors.New("permanently skipped: no block will exist at this height")
-
-// DefaultAdapterName is the default name value to be used in ChainFactories.
-const DefaultAdapterName = "evm"
+var (
+	ErrHeightSkipped = errors.New("permanently skipped: no block will exist at this height")
+	// ErrNodeUnavailable marks a fetch error that waiting on the node clears.
+	ErrNodeUnavailable = errors.New("node unavailable")
+)
 
 // CollectionFile pairs a collection's identity with its schema SDL. Every
 // field is provided literally by the chain implementation — no field is
@@ -91,8 +92,9 @@ type Collections interface {
 	// or silently skipped entry.
 	CollectionFiles() ([]CollectionFile, error)
 
-	// BlockCollection returns the collection name that stores block documents
-	// (the chain prefix suffixed with "__Block").
+	// BlockCollection returns the collection name that stores one document per
+	// block, holding its number and hash (for EVM chains "<prefix>__Block", or
+	// "<prefix>__Header" in tokens mode).
 	BlockCollection() string
 
 	// BlockSignatureCollection returns the collection name that stores block
@@ -101,7 +103,7 @@ type Collections interface {
 
 	// SnapshotSignatureCollection returns the collection name that stores
 	// snapshot signature documents (the chain prefix suffixed with
-	// "__SnapshotSignature").
+	// "__SnapshotSignature"), or "" when the chain has no snapshots.
 	SnapshotSignatureCollection() string
 }
 
@@ -152,7 +154,8 @@ type Fetcher interface {
 	// FetchFinalizedBlockNumber returns the finalized block height known to
 	// the chain, with the safe height as the implementation-level fallback
 	// when the finalized tag is unsupported. Used as the lower floor of the
-	// reorg walk-back.
+	// reorg walk-back. In tokens mode it is also the dispatch ceiling, so an
+	// implementation must not fall back there.
 	FetchFinalizedBlockNumber(ctx context.Context) (int64, error)
 
 	// Close releases the underlying RPC connection.
@@ -185,12 +188,19 @@ type Converter interface {
 	Collections() Collections
 
 	// GetHighestStoredBlockNumber returns the highest block number currently
-	// persisted in DefraDB.
+	// persisted in DefraDB. With no block stored it returns an error whose
+	// pkg/errors code is CodeDocumentNotFound; tokens-mode resume reads that
+	// as an empty store and fails on any other error.
 	GetHighestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error)
 
 	// GetLowestStoredBlockNumber returns the lowest block number currently
-	// persisted in DefraDB. Useful for pruning windows.
+	// persisted in DefraDB. With no block stored it returns an error whose
+	// pkg/errors code is CodeDocumentNotFound.
 	GetLowestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error)
+
+	// GetStoredBlockNumbers returns the number of every block persisted in
+	// DefraDB at or above from, in ascending order.
+	GetStoredBlockNumbers(ctx context.Context, n *node.Node, from int64) ([]int64, error)
 
 	// GetDocIDsByBlockRange returns the DefraDB docIDs for every relevant
 	// collection whose block-number field falls within [from, to] inclusive.
@@ -259,6 +269,15 @@ type LinkStamper interface {
 	RecordDocIDs(collection string, docs []map[string]any, ids []string) error
 }
 
+// StateProver answers a read of an account and its storage slots at a block with the node's
+// proof. The EVM fetcher implements it, and a tokens-mode generator serves it as its state endpoint.
+type StateProver interface {
+	// ProveState returns the number of the block with hash blockHash and the proof of the account
+	// at address and of its slots at that block, in the evidence codec's state-proof encoding. The
+	// node refuses a block that is not on its canonical chain.
+	ProveState(ctx context.Context, blockHash, address string, slots []string) (int64, []byte, error)
+}
+
 // ConversionResult is the output of Converter.Convert — it bundles the
 // document groups, the signature collection name, and the chain-specific
 // LinkStamper needed for link resolution during Store.
@@ -266,6 +285,12 @@ type ConversionResult struct {
 	Groups              []DocumentGroup
 	SignatureCollection string
 	LinkStamper         LinkStamper
+	// BlockLast asks BlockHandler.Store to write the other groups first and the block document
+	// last, in one transaction with the block's attestation, so a stored block document always
+	// means a complete, attested block. Only for groups that do not link to the block document.
+	BlockLast bool
+	// Statement is, in tokens mode, the block's statement in the codec's encoding.
+	Statement []byte
 }
 
 // ChainFactories bundles all chain-specific factory functions for a single
