@@ -7,10 +7,12 @@ import (
 	"math"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra/mutationgate"
 	pkgerrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/sourcenetwork/defradb/client"
@@ -25,6 +27,17 @@ var ErrNoBlocks = errors.New("no blocks found")
 // ErrNoBlocks, this is a hard error — pruning cannot safely proceed when the
 // block range is uncomputable.
 var ErrNoValidBlocks = errors.New("blocks exist but none have a valid block number")
+
+// ErrGateDeferred is returned by the cycle paths when the mutation gate is
+// held by a rollback: the cycle is skipped and retried on the next tick. It
+// is not a failure, and loopCycle must not treat it as one, because the
+// startup-cleanup flag may only flip once the cleanup has actually run.
+var ErrGateDeferred = errors.New("prune cycle deferred: mutation gate held by a rollback")
+
+// gateAcquireTimeout bounds how long a prune cycle waits for a rollback to
+// release the mutation gate before deferring to the next tick. Rollbacks
+// take priority; deferring costs one interval, not a conflict.
+const gateAcquireTimeout = 2 * time.Second
 
 // Pruner handles periodic removal of old blockchain documents from DefraDB.
 // It supports two queue types:
@@ -43,6 +56,15 @@ type Pruner struct {
 	wg                 sync.WaitGroup
 	mu                 sync.RWMutex
 
+	// gate, when set, excludes the reorg rollback from every purge cycle:
+	// the cycle defers to the next tick while a rollback holds it. Nil (the
+	// default) keeps every path ungated (tests, harnesses). Set through
+	// SetGate. gateTimeout bounds the cycle's wait for the gate; NewPruner
+	// seeds it with gateAcquireTimeout and tests may shorten it.
+	gate          *mutationgate.Gate
+	gateTimeout   time.Duration
+	gateDeferrals atomic.Int64 // Prune cycles deferred because a rollback held the gate.
+
 	// startupCleanupDone flips once the loop's startup cleanup first
 	// succeeds. Owned by the loop goroutine (tests run it sequentially), so
 	// it needs no lock of its own; see loopCycle for why it must gate the
@@ -60,25 +82,34 @@ type Pruner struct {
 	// of the package: the consumer decides which cycles count as work and
 	// how the durations roll up.
 	cycleObserver func(CycleEvent)
+
+	// purgeHook, when set, runs before a collection's hard purge with the
+	// collection's docIDs. Injectable like the roller's deleteFn so tests can
+	// hold a purge mid-cycle deterministically instead of racing a ticker;
+	// nil (the default) changes nothing. The production purge still runs
+	// after the hook returns, so held-and-released tests assert real deletes.
+	purgeHook func(ctx context.Context, collectionName string, docIDs []string) error
 }
 
 // Metrics holds pruning statistics.
 type Metrics struct {
-	Enabled           bool      `json:"enabled"`
-	IsRunning         bool      `json:"is_running"`
-	LastPruneTime     time.Time `json:"last_prune_time"`
-	TotalBlocksPruned int64     `json:"total_blocks_pruned"`
-	TotalDocsPruned   int64     `json:"total_docs_pruned"`
+	Enabled            bool      `json:"enabled"`
+	IsRunning          bool      `json:"is_running"`
+	LastPruneTime      time.Time `json:"last_prune_time"`
+	TotalBlocksPruned  int64     `json:"total_blocks_pruned"`
+	TotalDocsPruned    int64     `json:"total_docs_pruned"`
+	TotalGateDeferrals int64     `json:"total_gate_deferrals"`
 }
 
 // NewPruner creates a new Pruner instance.
 // The converter provides block-range queries and collection names.
 func NewPruner(cfg *config.PrunerConfig, defraNode *node.Node, converter chains.Converter) *Pruner {
 	p := &Pruner{
-		cfg:       cfg,
-		defraNode: defraNode,
-		converter: converter,
-		stopChan:  make(chan struct{}),
+		cfg:         cfg,
+		defraNode:   defraNode,
+		converter:   converter,
+		stopChan:    make(chan struct{}),
+		gateTimeout: gateAcquireTimeout,
 	}
 	if converter != nil {
 		cols := converter.Collections()
@@ -91,6 +122,45 @@ func NewPruner(cfg *config.PrunerConfig, defraNode *node.Node, converter chains.
 // SetQueue sets the queue implementation for queue-based pruning.
 func (p *Pruner) SetQueue(queue Queue) {
 	p.queue = queue
+}
+
+// SetGate wires the shared mutation gate so prune cycles defer while a reorg
+// rollback runs. Nil (the default) keeps every path ungated.
+func (p *Pruner) SetGate(g *mutationgate.Gate) {
+	p.gate = g
+}
+
+// gateCycle takes the mutation gate for one cycle and returns its release
+// function. While a rollback holds the gate the cycle defers: it returns
+// ErrGateDeferred for loopCycle to swallow, bumps the deferral counter and
+// logs at debug, so the deferral never surfaces as a failed cycle.
+func (p *Pruner) gateCycle(ctx context.Context) (func(), error) {
+	if p.gate == nil {
+		return func() {}, nil
+	}
+	release, err := p.gate.TryAcquire(ctx, p.gateTimeout)
+	if err != nil {
+		if errors.Is(err, mutationgate.ErrGateHeld) {
+			p.gateDeferrals.Add(1)
+			logger.Sugar.Debugf("Prune cycle deferred: a rollback holds the mutation gate")
+			return nil, ErrGateDeferred
+		}
+		return nil, fmt.Errorf("acquire mutation gate: %w", err)
+	}
+	return release, nil
+}
+
+// gateBlocking blocks until the gate frees, for the Start-time queue
+// maintenance that has no next tick to defer to. Nil gate stays ungated.
+func (p *Pruner) gateBlocking(ctx context.Context) (func(), error) {
+	if p.gate == nil {
+		return func() {}, nil
+	}
+	release, err := p.gate.Acquire(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("acquire mutation gate: %w", err)
+	}
+	return release, nil
 }
 
 // CycleEvent reports one completed prune cycle, startup cleanup included:
@@ -140,15 +210,23 @@ func (p *Pruner) Start(ctx context.Context) error {
 	// startup cleanup: pruneLoop races the indexer's first block stores, so
 	// an in-loop empty-DB check could drop a freshly tracked live entry.
 	// Before this point nothing has been tracked, so the discard is race-free.
+	// These steps have no next tick to defer to, so they wait for the
+	// mutation gate instead of deferring: a rollback holding it must finish
+	// before the queue is touched.
 	if p.queue != nil {
-		if err := p.discardStaleQueueEntries(ctx); err != nil {
-			logger.Sugar.Warnf("Pruner started without stale-entry discard: %v", err)
-		}
-		// Parked docIDs from a previous run are purged here, before the loop
-		// starts: their purge is docID-based and touches nothing the indexer
-		// is about to write, so no startup race applies.
-		if iq, ok := p.queue.(*IndexerQueue); ok {
-			p.retryPendingPurges(ctx, iq)
+		if release, err := p.gateBlocking(ctx); err != nil {
+			logger.Sugar.Warnf("Pruner started without startup queue maintenance: %v", err)
+		} else {
+			if err := p.discardStaleQueueEntries(ctx); err != nil {
+				logger.Sugar.Warnf("Pruner started without stale-entry discard: %v", err)
+			}
+			// Parked docIDs from a previous run are purged here, before the loop
+			// starts: their purge is docID-based and touches nothing the indexer
+			// is about to write, so no startup race applies.
+			if iq, ok := p.queue.(*IndexerQueue); ok {
+				p.retryPendingPurges(ctx, iq)
+			}
+			release()
 		}
 	}
 
@@ -195,11 +273,12 @@ func (p *Pruner) GetMetrics() Metrics {
 	defer p.mu.RUnlock()
 
 	return Metrics{
-		Enabled:           p.cfg.Enabled,
-		IsRunning:         p.isRunning,
-		LastPruneTime:     p.lastPruneTime,
-		TotalBlocksPruned: p.totalBlocksPruned,
-		TotalDocsPruned:   p.totalDocsPruned,
+		Enabled:            p.cfg.Enabled,
+		IsRunning:          p.isRunning,
+		LastPruneTime:      p.lastPruneTime,
+		TotalBlocksPruned:  p.totalBlocksPruned,
+		TotalDocsPruned:    p.totalDocsPruned,
+		TotalGateDeferrals: p.gateDeferrals.Load(),
 	}
 }
 
@@ -244,12 +323,24 @@ func (p *Pruner) pruneLoop(ctx context.Context) {
 func (p *Pruner) loopCycle(ctx context.Context) error {
 	if !p.startupCleanupDone {
 		if err := p.timedCycle(ctx, p.startupCleanup); err != nil {
+			if errors.Is(err, ErrGateDeferred) {
+				// A rollback holds the gate; the startup cleanup must still
+				// run before any counted drain, so the flag stays unset and
+				// the next tick retries it.
+				return nil
+			}
 			return err
 		}
 		p.startupCleanupDone = true
 		return nil
 	}
-	return p.timedCycle(ctx, p.runPrune)
+	if err := p.timedCycle(ctx, p.runPrune); err != nil {
+		if errors.Is(err, ErrGateDeferred) {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // timedCycle runs one prune operation and reports its raw facts to the
@@ -258,14 +349,24 @@ func (p *Pruner) loopCycle(ctx context.Context) error {
 // the block range queries, the docID lookups and the purge itself. Every
 // cycle fires, zeros included; deciding that only delete cycles count is
 // the consumer's policy, not the package's.
+//
+// The cycle holds the mutation gate (SetGate) for its whole run, so a reorg
+// rollback can never enter mid-purge; while a rollback holds the gate the
+// cycle defers and the observer fires no event.
 func (p *Pruner) timedCycle(ctx context.Context, run func(context.Context) error) error {
+	release, err := p.gateCycle(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	p.mu.RLock()
 	blocksBefore := p.totalBlocksPruned
 	docsBefore := p.totalDocsPruned
 	p.mu.RUnlock()
 
 	start := time.Now()
-	err := run(ctx)
+	err = run(ctx)
 	elapsed := time.Since(start)
 
 	p.mu.RLock()
@@ -692,6 +793,12 @@ func (p *Pruner) purgeByDocIDsByCollection(ctx context.Context, docIDsByCollecti
 func (p *Pruner) purgeByDocIDs(ctx context.Context, collectionName string, docIDs []string) (int64, error) {
 	if len(docIDs) == 0 {
 		return 0, nil
+	}
+
+	if p.purgeHook != nil {
+		if err := p.purgeHook(ctx, collectionName, docIDs); err != nil {
+			return 0, err
+		}
 	}
 
 	startTime := time.Now()
