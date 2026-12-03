@@ -1728,8 +1728,8 @@ github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3/go.mod h1:A0bzQcvG
 github.com/shazow/go-diff v0.0.0-20160112020656-b6b7b6733b8c/go.mod h1:/PevMnwAxekIXwN8qQyfc5gl2NlkB3CQlkizAbOkeBs=
 github.com/shinzonetwork/badger/v4 v4.9.7-0.20261119170544-dafc7e78f1b5 h1:mUt6qHrYfYuRbfQ70c7S4dZrhojn+iarzkwcH6jMJbU=
 github.com/shinzonetwork/badger/v4 v4.9.7-0.20261119170544-dafc7e78f1b5/go.mod h1:Xa9dAupjbwAacupWFCpa6YEn9E1PjBXkfZYr2I/8aWg=
-github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261112194140-4ddb4afa3964 h1:2KZqHehxmiqAWmbtGEeh6LgpyVLtCEQANMC3mSUZI48=
-github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261112194140-4ddb4afa3964/go.mod h1:+y9+zSMwoGjzmQSPltx5YaZemQiI9HzqlAIva0pgHQc=
+github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261203212229-47c4cb3505fb h1:tgnEoiijAvCVdJ7+cbTaTLjelPrhfi2PMkNXryBzuUM=
+github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261203212229-47c4cb3505fb/go.mod h1:C94Bqyb2Rh9+/VKo4LDi6gcKfjW4VX1kcWWIUHz9H1s=
 github.com/shirou/gopsutil/v3 v3.22.6/go.mod h1:EdIubSnZhbAvBS1yJ7Xi+AShB/hxwLHOMz4MCYz7yMs=
 github.com/shurcooL/go v0.0.0-20180423040247-9e1955d9fb6e/go.mod h1:TDJrrUr11Vxrven61rcy3hJMUqaf/CLWYhHNPmT14Lk=
 github.com/shurcooL/go-goon v0.0.0-20170922171312-37c2f522c041/go.mod h1:N5mDOmsrJOB+vfqUK+7DmDyjhSLIIBnXo9lvZJj3MWQ=
