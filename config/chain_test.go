@@ -93,6 +93,7 @@ func TestValidateConfig_ChainMode(t *testing.T) {
 		snapshots bool
 		incoming  bool
 		tron      bool
+		bitcoin   bool
 		wantErr   error
 	}{
 		{name: "full by default", mode: ""},
@@ -113,7 +114,12 @@ func TestValidateConfig_ChainMode(t *testing.T) {
 		{name: "snapshots in tokens mode", mode: ChainModeTokens, tokens: []Token{usd1}, interval: 1, snapshots: true, wantErr: ErrSnapshotsInTokensMode},
 		{name: "incoming documents in full mode", mode: ChainModeFull, incoming: true},
 		{name: "incoming documents in tokens mode", mode: ChainModeTokens, tokens: []Token{usd1}, interval: 1, incoming: true, wantErr: ErrAcceptIncomingInTokensMode},
-		{name: "tokens mode with the tron adapter", mode: ChainModeTokens, tokens: []Token{usd1}, interval: 1, tron: true, wantErr: ErrInvalidChainMode},
+		{name: "wallets on evm", mode: ChainModeTokens, tokens: []Token{{Address: usd1.Address, SupplySlot: "0x2", Wallets: []string{usd1.Address}}}, interval: 1, wantErr: ErrTokenKeyNotRead},
+		{name: "tokens mode with the tron adapter", mode: ChainModeTokens, tokens: []Token{{Address: usd1.Address, Wallets: []string{usd1.Address}}}, interval: 1, tron: true},
+		{name: "supply slot on tron", mode: ChainModeTokens, tokens: []Token{usd1}, interval: 1, tron: true, wantErr: ErrTokenKeyNotRead},
+		{name: "wallet with its tron prefix", mode: ChainModeTokens, tokens: []Token{{Address: usd1.Address, Wallets: []string{"41" + usd1.Address[2:]}}}, interval: 1, tron: true, wantErr: ErrInvalidContractAddress},
+		{name: "wallet listed twice", mode: ChainModeTokens, tokens: []Token{{Address: usd1.Address, Wallets: []string{usd1.Address, strings.ToUpper(usd1.Address[2:])}}}, interval: 1, tron: true, wantErr: ErrDuplicateWallet},
+		{name: "tokens mode with the bitcoin adapter", mode: ChainModeTokens, tokens: []Token{usd1}, interval: 1, bitcoin: true, wantErr: ErrInvalidChainMode},
 		{name: "full mode with the tron adapter", mode: ChainModeFull, tron: true},
 	}
 	for _, tt := range cases {
@@ -131,6 +137,12 @@ func TestValidateConfig_ChainMode(t *testing.T) {
 			if tt.tron {
 				cfg.Chain.Adapter = TronChainAdapter
 				cfg.Tron.NodeURL = "https://tron.example"
+				cfg.Tron.GRPCURL = "https://grpc.tron.example"
+			}
+			if tt.bitcoin {
+				cfg.Chain.Adapter = BitcoinAdapter
+				cfg.Bitcoin.RPCURL, cfg.Bitcoin.RPCUser, cfg.Bitcoin.RPCPassword = "https://bitcoin.example", "user", "password"
+				cfg.Bitcoin.ConfirmationDepth = 6
 			}
 			require.ErrorIs(t, validateConfig(cfg), tt.wantErr)
 		})

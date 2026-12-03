@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	codectron "github.com/shinzonetwork/shinzo-evidence-codec/tron"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,9 +79,10 @@ func (f fakeFinalClient) GetFinalReceipts(context.Context, int64) ([]*Transactio
 	return f.receipts, f.receiptsErr
 }
 
+// tokensFetcher returns a tokens-mode fetcher that takes no readings.
 func tokensFetcher(final finalBlockClient) *Fetcher {
 	f := NewFetcher(&fakeTronClient{})
-	f.tokensMode, f.final = true, final
+	f.tokensMode, f.final, f.reader = true, final, &tokenReader{interval: finalBlockNumber * 2}
 	return f
 }
 
@@ -97,6 +99,69 @@ func TestFetchFinalBlock(t *testing.T) {
 	assert.Equal(t, block.header, bundle.Header)
 	assert.Len(t, bundle.Transactions, 171)
 	assert.Equal(t, block.receipts, bundle.Receipts, "receipts must be in the order of the transactions")
+}
+
+// A block carries its readings when they were read at that block, which only its parent tells from another block at the
+// same height.
+func TestFetchFinalBlock_Readings(t *testing.T) {
+	t.Parallel()
+	block := loadFinalBlock(t)
+	for name, tc := range map[string]struct {
+		parent common.Hash
+		want   []TokenReading
+		missed int64
+	}{
+		"the block's parent": {block.header.ParentID, testReadings(), 0},
+		"another parent":     {common.HexToHash("0x01"), nil, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := tokensFetcher(fakeFinalClient{block: block.raw, receipts: block.receipts})
+			reader, counts := testReader(t, &answerCaller{answers: []any{answerAt(finalBlockNumber, tc.parent)}})
+			reader.interval, f.reader = 1, reader
+			bundle, err := f.fetchFinalBlock(context.Background(), finalBlockNumber)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, bundle.Readings)
+			assert.Equal(t, tc.missed, counts()["missed"])
+		})
+	}
+}
+
+// A block whose download fails after its reading is fetched again with the same reading, or with none when it was missed,
+// since the node may be past the block by then. The next block is read in between. A miss is counted once.
+func TestFetchFinalBlock_KeepsTheReading(t *testing.T) {
+	t.Parallel()
+	block := loadFinalBlock(t)
+	for name, tc := range map[string]struct {
+		answer []byte
+		want   []TokenReading
+		missed int64
+	}{
+		"a reading":                  {answerAt(finalBlockNumber, block.header.ParentID), testReadings(), 0},
+		"a node past the height":     {answerAt(finalBlockNumber+1, block.header.ID), nil, 2},
+		"a reading at another block": {answerAt(finalBlockNumber, common.HexToHash("0x01")), nil, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			client := &answerCaller{answers: []any{tc.answer, answerAt(finalBlockNumber+1, block.header.ID)}}
+			reader, counts := testReader(t, client)
+			reader.interval = 1
+			f := tokensFetcher(fakeFinalClient{blockErr: errors.New("refused")})
+			f.reader = reader
+			_, err := f.fetchFinalBlock(t.Context(), finalBlockNumber)
+			require.Error(t, err)
+			_, err = reader.readAt(t.Context(), finalBlockNumber+1)
+			require.NoError(t, err)
+
+			f.final = fakeFinalClient{block: block.raw, receipts: block.receipts}
+			bundle, err := f.fetchFinalBlock(t.Context(), finalBlockNumber)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, bundle.Readings)
+			assert.Equal(t, tc.missed, counts()["missed"])
+			assert.Equal(t, 2, client.calls)
+			assert.NotContains(t, reader.outcomes, int64(finalBlockNumber), "a fetched block's reading must not be kept")
+		})
+	}
 }
 
 func TestFetchFinalBlock_Rejects(t *testing.T) {
@@ -213,7 +278,7 @@ func newFinalBlockNode(t *testing.T, blockID string, receipts []*TransactionInfo
 
 func tokensModeConfig(nodeURL, grpcURL string) *config.Config {
 	return &config.Config{
-		Chain: config.ChainConfig{Name: "Tron", Network: "Mainnet", Adapter: "tron", Mode: config.ChainModeTokens},
+		Chain: config.ChainConfig{Name: "Tron", Network: "Mainnet", Adapter: "tron", Mode: config.ChainModeTokens, StateCaptureInterval: finalBlockNumber * 2},
 		Tron:  config.TronConfig{NodeURL: nodeURL, GRPCURL: grpcURL, APIKey: "http-key", GRPCAPIKey: "grpc-key", APIKeyType: "X-Token"},
 	}
 }
