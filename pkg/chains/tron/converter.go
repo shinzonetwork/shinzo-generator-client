@@ -61,10 +61,20 @@ func NewConverter(cfg *config.Config) *Converter {
 // nothing else. The data maps contain only field values; cross-document
 // link fields (_blockID, _transactionID) are resolved during Store by the
 // returned LinkStamper.
+//
+// In tokens mode the raw block is a *TokensBundle, and it builds the header
+// and the listed tokens' evidence instead (convertTokens).
 func (c *Converter) Convert(
 	_ context.Context,
 	rawBlock any,
 ) (chains.ConversionResult, error) {
+	if c.collections.tokenMode() {
+		bundle, ok := rawBlock.(*TokensBundle)
+		if !ok {
+			return chains.ConversionResult{}, fmt.Errorf("converter: expected *TokensBundle, got %T", rawBlock)
+		}
+		return c.convertTokens(bundle)
+	}
 	bundle, ok := rawBlock.(*BlockBundle)
 	if !ok {
 		return chains.ConversionResult{}, fmt.Errorf("converter: expected *BlockBundle, got %T", rawBlock)
