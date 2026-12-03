@@ -56,9 +56,11 @@ func TestCollectionFiles_PrefixSwap(t *testing.T) {
 // block-number field.
 func TestCollectionSDL_IndexesBlockNumberField(t *testing.T) {
 	t.Parallel()
-	cols := NewCollectionNames(DefaultCollectionPrefix)
-	files, err := cols.CollectionFiles()
+	files, err := NewCollectionNames(DefaultCollectionPrefix).CollectionFiles()
 	require.NoError(t, err)
+	tokenFiles, err := NewTokenCollectionNames(DefaultCollectionPrefix).CollectionFiles()
+	require.NoError(t, err)
+	files = append(files, tokenFiles...)
 
 	indexedFields := map[string]string{
 		blockCollectionFile:            "number",
@@ -66,6 +68,10 @@ func TestCollectionSDL_IndexesBlockNumberField(t *testing.T) {
 		logCollectionFile:              "blockNumber",
 		internalTransferCollectionFile: "blockNumber",
 		blockSignatureCollectionFile:   "blockNumber",
+		headerCollectionFile:           "number",
+		evidenceCollectionFile:         "blockNumber",
+		stateCaptureCollectionFile:     "blockNumber",
+		blockAttestationCollectionFile: "blockNumber",
 	}
 
 	for _, f := range files {

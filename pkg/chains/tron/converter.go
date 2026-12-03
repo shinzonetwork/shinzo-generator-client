@@ -45,12 +45,11 @@ type Converter struct {
 // Compile-time guarantee that Converter implements chains.Converter.
 var _ chains.Converter = (*Converter)(nil)
 
-// NewConverter creates a Converter from the given config, deriving the
-// collection prefix via chainPrefixFromConfig.
+// NewConverter creates a Converter for the chain and mode cfg names. A nil
+// config gives the full-mode collections of Tron Mainnet.
 func NewConverter(cfg *config.Config) *Converter {
-	prefix := chainPrefixFromConfig(cfg)
 	return &Converter{
-		collections: NewCollectionNames(prefix),
+		collections: collectionNamesFromConfig(cfg),
 		cfg:         cfg,
 	}
 }
@@ -180,17 +179,17 @@ func (c *Converter) Collections() chains.Collections {
 // block-number query keeps the tip query at a single row (corruption at the
 // highest block indicates a writer bug, not purge residue).
 func (c *Converter) GetHighestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error) {
-	return chains.QueryBlockNumber(ctx, n, c.collections.Block, constants.NumberFieldName, "DESC", "GetHighestStoredBlockNumber", chains.HighestBlockQueryLimit)
+	return chains.QueryBlockNumber(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName, "DESC", "GetHighestStoredBlockNumber", chains.HighestBlockQueryLimit)
 }
 
 // GetLowestStoredBlockNumber implements chains.Converter.
 func (c *Converter) GetLowestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error) {
-	return chains.QueryBlockNumber(ctx, n, c.collections.Block, constants.NumberFieldName, "ASC", "GetLowestStoredBlockNumber", c.lowestBlockQueryLimit())
+	return chains.QueryBlockNumber(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName, "ASC", "GetLowestStoredBlockNumber", c.lowestBlockQueryLimit())
 }
 
 // GetStoredBlockNumbers implements chains.Converter.
 func (c *Converter) GetStoredBlockNumbers(ctx context.Context, n *node.Node, from int64) ([]int64, error) {
-	return chains.QueryStoredBlockNumbers(ctx, n, c.collections.Block, constants.NumberFieldName, from)
+	return chains.QueryStoredBlockNumbers(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName, from)
 }
 
 // lowestBlockQueryLimit returns the configured row-window size for the
@@ -207,16 +206,24 @@ func (c *Converter) lowestBlockQueryLimit() int {
 // [from, to] inclusive. SnapshotSignature is excluded; BlockSignature is
 // included.
 func (c *Converter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error) {
-	cols := []struct {
+	type rangeCollection struct {
 		name  string
 		field string
-	}{
+	}
+	cols := []rangeCollection{
 		{c.collections.Block, constants.NumberFieldName},
 		{c.collections.Transaction, constants.BlockNumberFieldName},
 		{c.collections.Log, constants.BlockNumberFieldName},
 		{c.collections.InternalTransfer, constants.BlockNumberFieldName},
-		{c.collections.BlockSignature, constants.BlockNumberFieldName},
 	}
+	if c.collections.tokenMode() {
+		cols = []rangeCollection{
+			{c.collections.Header, constants.NumberFieldName},
+			{c.collections.Evidence, constants.BlockNumberFieldName},
+			{c.collections.StateCapture, constants.BlockNumberFieldName},
+		}
+	}
+	cols = append(cols, rangeCollection{c.collections.BlockSignatureCollection(), constants.BlockNumberFieldName})
 
 	result := make(map[string][]string)
 	for _, col := range cols {

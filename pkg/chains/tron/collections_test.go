@@ -45,6 +45,15 @@ func TestCollectionNames_Accessors(t *testing.T) {
 	assert.Equal(t, cols.SnapshotSignature, cols.SnapshotSignatureCollection())
 }
 
+func TestNewTokenCollectionNames(t *testing.T) {
+	t.Parallel()
+	cols := NewTokenCollectionNames("Tron__Testnet")
+	assert.Equal(t, []string{"Tron__Testnet__Header", "Tron__Testnet__Evidence", "Tron__Testnet__StateCapture", "Tron__Testnet__BlockAttestation"}, cols.AllCollections())
+	assert.Equal(t, "Tron__Testnet__Header", cols.BlockCollection())
+	assert.Equal(t, "Tron__Testnet__BlockAttestation", cols.BlockSignatureCollection())
+	assert.Empty(t, cols.SnapshotSignatureCollection())
+}
+
 // TestDefaultCollections pins the default-prefix set and its order.
 func TestDefaultCollections(t *testing.T) {
 	t.Parallel()
