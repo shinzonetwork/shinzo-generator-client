@@ -151,6 +151,7 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 		Rewards:                        f.rewards,
 		APIKey:                         f.apiKey,
 		APIKeyType:                     f.apiKeyType,
+		DialTimeoutSeconds:             dialTimeoutSeconds(f.dialTimeout),
 	})
 	if err != nil {
 		return fmt.Errorf("create solana client: %w", err)
@@ -179,6 +180,15 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 		f.notifier.start(context.WithoutCancel(ctx))
 	}
 	return nil
+}
+
+// dialTimeoutSeconds converts the fetcher's dial budget back into the
+// whole-second unit ClientOptions expects, so the transport's per-phase
+// budgets honor the configured dial_timeout_seconds instead of silently
+// staying at the client-side default. Non-positive durations pass through
+// unchanged and re-activate that default.
+func dialTimeoutSeconds(dialTimeout time.Duration) int {
+	return int(dialTimeout / time.Second)
 }
 
 // FetchBlock implements chains.Fetcher. It fetches the block at the given

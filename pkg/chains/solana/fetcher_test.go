@@ -69,6 +69,17 @@ func TestNewFetcherFromConfig(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestDialTimeoutSeconds pins the duration-to-seconds conversion Connect
+// feeds into ClientOptions: a configured budget must reach the HTTP
+// transport instead of silently falling back to the client-side default.
+func TestDialTimeoutSeconds(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, 9, dialTimeoutSeconds(9*time.Second))
+	assert.Equal(t, 0, dialTimeoutSeconds(0), "zero re-activates the client-side default")
+	assert.Equal(t, -4, dialTimeoutSeconds(-4*time.Second), "negative re-activates the client-side default")
+}
+
 // ---------------------------------------------------------------------------
 // Connect: the genesis-hash chain-identity guard.
 // ---------------------------------------------------------------------------
