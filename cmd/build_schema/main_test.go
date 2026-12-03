@@ -106,7 +106,13 @@ func TestRun_Mode(t *testing.T) {
 	err = run([]string{"build_schema", "--chain", "Bsc", "--network", "Mainnet", "--mode", "logs"}, &buf)
 	require.ErrorIs(t, err, config.ErrInvalidChainMode)
 
-	err = run([]string{"build_schema", "--chain", "Tron", "--network", "Mainnet", "--adapter", config.TronChainAdapter, "--mode", "tokens"}, &buf)
+	buf.Reset()
+	require.NoError(t, run([]string{"build_schema", "--chain", "Tron", "--network", "Nile", "--adapter", config.TronChainAdapter, "--mode", "tokens"}, &buf))
+	expected, err = tron.NewTokenCollectionNames("Tron__Nile").MergedSDL()
+	require.NoError(t, err)
+	assert.Equal(t, expected, buf.String())
+
+	err = run([]string{"build_schema", "--chain", "Bitcoin", "--network", "Mainnet", "--adapter", config.BitcoinAdapter, "--mode", "tokens"}, &buf)
 	require.ErrorIs(t, err, config.ErrInvalidChainMode)
 }
 

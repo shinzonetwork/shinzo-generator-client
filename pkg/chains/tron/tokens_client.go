@@ -3,6 +3,7 @@ package tron
 import (
 	"context"
 	"crypto/tls"
+	"encoding/hex"
 	stderrors "errors"
 	"fmt"
 	"net/url"
@@ -22,12 +23,17 @@ import (
 const (
 	endpointSolidityGetBlock            = "/walletsolidity/getblock"
 	endpointSolidityGetTxInfoByBlockNum = "/walletsolidity/gettransactioninfobyblocknum"
+	endpointSolidityTriggerConstant     = "/walletsolidity/triggerconstantcontract"
 
 	methodSolidityGetBlock            = "walletsolidity_getblock"
 	methodSolidityGetTxInfoByBlockNum = "walletsolidity_gettransactioninfobyblocknum"
+	methodSolidityTriggerConstant     = "walletsolidity_triggerconstantcontract"
 
 	grpcGetNowBlock   = "/protocol.WalletSolidity/GetNowBlock"
 	grpcGetBlockByNum = "/protocol.WalletSolidity/GetBlockByNum"
+
+	// zeroAddress is the address simulated calls are made from.
+	zeroAddress = "410000000000000000000000000000000000000000"
 
 	// grpcPingAfter is how long a connection with a call waiting may stay silent
 	// before it is pinged, and grpcPingTimeout how long the answer may take before
@@ -142,4 +148,30 @@ func (c *Client) GetFinalHeight(ctx context.Context) (int64, error) {
 // GetFinalReceipts returns the receipts of the final block at height num.
 func (c *Client) GetFinalReceipts(ctx context.Context, num int64) ([]*TransactionInfo, error) {
 	return c.transactionInfo(ctx, methodSolidityGetTxInfoByBlockNum, endpointSolidityGetTxInfoByBlockNum, num)
+}
+
+// CallFinalState simulates the creation of a contract with code as its
+// constructor on the newest final state, and returns what the code returns.
+func (c *Client) CallFinalState(ctx context.Context, code []byte) ([]byte, error) {
+	data, err := c.post(ctx, methodSolidityTriggerConstant, endpointSolidityTriggerConstant, map[string]string{
+		"owner_address": zeroAddress,
+		"data":          hex.EncodeToString(code),
+	})
+	if err != nil {
+		return nil, err
+	}
+	var answer struct {
+		Result struct {
+			Message string `json:"message"`
+		} `json:"result"`
+		ConstantResult []string `json:"constant_result"`
+	}
+	if err := c.decodeResponse(ctx, methodSolidityTriggerConstant, endpointSolidityTriggerConstant, data, &answer); err != nil {
+		return nil, err
+	}
+	if len(answer.ConstantResult) != 1 || answer.ConstantResult[0] == "" {
+		message, _ := hex.DecodeString(answer.Result.Message)
+		return nil, fmt.Errorf("%w: it returned nothing %s", errCallFailed, message)
+	}
+	return hex.DecodeString(answer.ConstantResult[0])
 }

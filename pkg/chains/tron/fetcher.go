@@ -47,11 +47,13 @@ type Fetcher struct {
 	network     string
 
 	// tokensMode is set for a tokens-mode chain. Its blocks are read through
-	// final, the raw blocks from the gRPC endpoint at grpcURL.
+	// final, the raw blocks from the gRPC endpoint at grpcURL, and its token
+	// supplies through reader.
 	tokensMode bool
 	grpcURL    string
 	grpcAPIKey string
 	final      finalBlockClient
+	reader     *tokenReader
 }
 
 // Compile-time guarantee that Fetcher implements chains.Fetcher.
@@ -78,7 +80,7 @@ func NewFetcherFromConfig(cfg *config.Config) (*Fetcher, error) {
 	if network == "" {
 		network = defaultNetwork
 	}
-	return &Fetcher{
+	f := &Fetcher{
 		nodeURL:     cfg.Tron.NodeURL,
 		solidityURL: cfg.Tron.SolidityURL,
 		apiKey:      cfg.Tron.APIKey,
@@ -88,7 +90,14 @@ func NewFetcherFromConfig(cfg *config.Config) (*Fetcher, error) {
 		tokensMode:  cfg.Chain.Mode == config.ChainModeTokens,
 		grpcURL:     cfg.Tron.GRPCURL,
 		grpcAPIKey:  cfg.Tron.GRPCAPIKey,
-	}, nil
+	}
+	if f.tokensMode {
+		var err error
+		if f.reader, err = newTokenReader(cfg.Chain); err != nil {
+			return nil, err
+		}
+	}
+	return f, nil
 }
 
 // errNetworkMismatch reports that the endpoint serves a network other than
@@ -147,7 +156,7 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 			_ = client.Close()
 			return err
 		}
-		f.final = client
+		f.final, f.reader.client = client, client
 	}
 	f.client = client
 	return nil

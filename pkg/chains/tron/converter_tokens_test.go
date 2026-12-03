@@ -43,10 +43,11 @@ func finalBundle(t *testing.T) *TokensBundle {
 }
 
 // In tokens mode a block converts to its Header, one Evidence document per listed token with transactions in the block,
-// and its statement, which claims every listed token in byte order.
+// one StateCapture document per reading, and its statement, which claims every listed token in byte order.
 func TestConvert_TokenMode(t *testing.T) {
 	t.Parallel()
 	bundle := finalBundle(t)
+	bundle.Readings = testReadings()
 	result, err := tokensConverter().Convert(context.Background(), bundle)
 	require.NoError(t, err)
 	assert.Equal(t, "Tron__Mainnet__BlockAttestation", result.SignatureCollection)
@@ -76,8 +77,22 @@ func TestConvert_TokenMode(t *testing.T) {
 	require.NoError(t, codectron.VerifyRecords(bundle.Header.TransactionsRoot, records, decodeHexField(t, doc, ProofFieldName)))
 	assert.Equal(t, usdtLogs(bundle), recordLogs(records))
 
-	assert.Equal(t, "Tron__Mainnet__StateCapture", result.Groups[2].Collection)
-	assert.Empty(t, result.Groups[2].Docs)
+	captures := result.Groups[2]
+	assert.Equal(t, "Tron__Mainnet__StateCapture", captures.Collection)
+	require.Len(t, captures.Docs, 2)
+	signed := make([]statement.Capture, len(captures.Docs))
+	for i, want := range testReadings() {
+		doc := captures.Docs[i]
+		assert.Equal(t, int64(finalBlockNumber), doc[constants.BlockNumberFieldName])
+		assert.Equal(t, hash, doc[constants.BlockHashFieldName])
+		assert.Equal(t, want.Asset, doc[AssetFieldName])
+		assert.Equal(t, want.Reading.Supply.String(), doc[ValueFieldName])
+		encoded := decodeHexField(t, doc, ProofFieldName)
+		reading, err := codectron.DecodeReading(encoded)
+		require.NoError(t, err)
+		assert.Equal(t, want.Reading, reading)
+		signed[i] = statement.Capture{Asset: want.Asset, Value: want.Reading.Supply.String(), ProofHash: sha256.Sum256(encoded)}
+	}
 
 	st, err := statement.Decode(result.Statement)
 	require.NoError(t, err)
@@ -86,8 +101,16 @@ func TestConvert_TokenMode(t *testing.T) {
 		ParentHash: bundle.Header.ParentID.Hex(), ParentNumber: finalBlockNumber - 1, Timestamp: bundle.Header.Time,
 		Status: statement.StatusFinalized, Extractor: config.Version, Filter: statement.FilterTronContractLog,
 		HeaderHash: sha256.Sum256(bundle.RawHeader), Items: 171,
-		Claims: []statement.Claim{{Asset: usd1, Root: merkle.Root(nil)}, {Asset: usdt, Count: 29, Root: root}},
+		Claims:   []statement.Claim{{Asset: usd1, Root: merkle.Root(nil)}, {Asset: usdt, Count: 29, Root: root}},
+		Captures: signed,
 	}, st)
+
+	// Without readings the StateCapture group is there and empty.
+	bundle.Readings = nil
+	result, err = tokensConverter().Convert(context.Background(), bundle)
+	require.NoError(t, err)
+	require.Len(t, result.Groups, 3)
+	assert.Empty(t, result.Groups[2].Docs)
 }
 
 // usdtLogs lists the USDT logs of a bundle's receipts as "transaction position: log position, data".
