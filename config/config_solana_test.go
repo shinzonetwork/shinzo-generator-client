@@ -293,24 +293,32 @@ indexer:
 	assert.True(t, cfg.Solana.RewardsEnabled(), "nil rewards means enabled")
 }
 
-func TestLoadConfig_SolanaDeploymentFile_STILL_VALID(t *testing.T) {
+func TestLoadConfig_RepositorySolanaConfigFile(t *testing.T) {
 	neutralizeSolanaEnv(t)
-	// The file carries a literal ${SCHEMA_AUTH_MODE} placeholder, which the YAML
-	// loader does not expand; the env pin supplies the value deployment would.
+
+	// Guards the shipped deployment file: it must keep parsing and passing
+	// validateConfig as the config schema evolves. The solana section ships
+	// empty endpoints; validateConfig rejects an empty solana.rpc_url, so the
+	// test supplies SOLANA_RPC_URL exactly as a deployment would before the
+	// loader runs. Empty values in the env-neutralized variables stay empty.
+	// The file carries a literal ${SCHEMA_AUTH_MODE} placeholder, which the
+	// YAML loader does not expand; the env pin supplies the value deployment
+	// would.
+	t.Setenv("SOLANA_RPC_URL", "http://localhost:8899")
 	t.Setenv("SCHEMA_AUTH_MODE", "token")
 
 	cfg, err := LoadConfig("config_solana.yaml")
 	require.NoError(t, err)
 
-	assert.Equal(t, SolanaAdapter, cfg.Chain.Adapter)
-	assert.Equal(t, "Solana", cfg.Chain.Name)
-	assert.Equal(t, "Mainnet", cfg.Chain.Network)
-	// The ${VAR} placeholders load as literal strings; a non-empty one satisfies
-	// the rpc_url requirement and deployment envsubst resolves it later.
-	assert.Equal(t, "${SOLANA_RPC_URL}", cfg.Solana.NodeURL)
-	assert.Equal(t, "confirmed", cfg.Solana.Commitment)
-	assert.Equal(t, 1, cfg.Solana.MaxSupportedTransactionVersion)
-	assert.Equal(t, 10, cfg.Solana.DialTimeoutSeconds)
-	assert.True(t, cfg.Solana.RewardsEnabled())
-	assert.Equal(t, 60, cfg.Indexer.BlocksPerMinute)
+	assert.Equal(t, SolanaAdapter, cfg.Chain.Adapter, "Chain.Adapter")
+	assert.Equal(t, "Solana", cfg.Chain.Name, "Chain.Name")
+	assert.Equal(t, "Mainnet", cfg.Chain.Network, "Chain.Network")
+	assert.Equal(t, "http://localhost:8899", cfg.Solana.NodeURL, "Solana.NodeURL from env")
+	assert.Equal(t, "", cfg.Solana.WsURL, "Solana.WsURL empty = no WS hint gate")
+	assert.Equal(t, "", cfg.Solana.APIKey, "Solana.APIKey empty = no auth header")
+	assert.Equal(t, "confirmed", cfg.Solana.Commitment, "Solana.Commitment")
+	assert.Equal(t, 1, cfg.Solana.MaxSupportedTransactionVersion, "Solana.MaxSupportedTransactionVersion")
+	assert.Equal(t, 10, cfg.Solana.DialTimeoutSeconds, "Solana.DialTimeoutSeconds")
+	assert.True(t, cfg.Solana.RewardsEnabled(), "Solana.RewardsEnabled")
+	assert.Equal(t, 60, cfg.Indexer.BlocksPerMinute, "Indexer.BlocksPerMinute")
 }
