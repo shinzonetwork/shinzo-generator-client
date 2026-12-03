@@ -30,6 +30,13 @@ import (
 // storage slot 0x35 on both.
 const usd1 = "0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d"
 
+// tokensSpec is the spec of a tokens-mode case. ruleConfig names the chain and
+// its assets for the codec's rule.
+type tokensSpec interface {
+	chainSpec
+	ruleConfig() rule.Config
+}
+
 // evmTokensSpec implements chainSpec for a tokens-mode evm chain. captures is
 // how many supply captures each of the case's blocks carries.
 type evmTokensSpec struct {
@@ -83,30 +90,38 @@ func (s evmTokensSpec) assertCoverage(t *testing.T, raw any) {
 	require.Len(t, bundle.StateCaptures, s.captures, "supply captures at block %s", bundle.Block.Number)
 }
 
-func (evmTokensSpec) goldens() []goldenCollectionSpec {
-	return evmTokenGoldenCollections
+func (s evmTokensSpec) ruleConfig() rule.Config {
+	return rule.Config{
+		Chain:  fmt.Sprintf("eip155:%d", s.cfg.Chain.ChainID),
+		Assets: []rule.Asset{{ID: strings.TrimPrefix(usd1, "0x"), SupplySlot: "0x35"}},
+	}
 }
 
-// evmTokenGoldenCollections are the tables a tokens-mode case freezes.
-var evmTokenGoldenCollections = []goldenCollectionSpec{
+func (evmTokensSpec) goldens() []goldenCollectionSpec {
+	return tokenGoldenCollections
+}
+
+// tokenGoldenCollections are the tables a tokens-mode case freezes, in the
+// order of chains.Collections.AllCollections.
+var tokenGoldenCollections = []goldenCollectionSpec{
 	{
 		name:   "header",
-		column: func(c chains.Collections) string { return c.(*evm.CollectionNames).Header },
+		column: func(c chains.Collections) string { return c.AllCollections()[0] },
 		fields: []string{"number", "hash", "parentHash", "timestamp", "raw"},
 	},
 	{
 		name:   "evidence",
-		column: func(c chains.Collections) string { return c.(*evm.CollectionNames).Evidence },
+		column: func(c chains.Collections) string { return c.AllCollections()[1] },
 		fields: []string{"blockNumber", "blockHash", "asset", "records", "proof"},
 	},
 	{
 		name:   "stateCapture",
-		column: func(c chains.Collections) string { return c.(*evm.CollectionNames).StateCapture },
+		column: func(c chains.Collections) string { return c.AllCollections()[2] },
 		fields: []string{"blockNumber", "blockHash", "asset", "value", "proof"},
 	},
 	{
 		name:   "blockAttestation",
-		column: func(c chains.Collections) string { return c.(*evm.CollectionNames).BlockAttestation },
+		column: func(c chains.Collections) string { return c.AllCollections()[3] },
 		fields: []string{"blockNumber", "blockHash", "statement", "signatureType", "signer", "signature"},
 	},
 }
@@ -117,13 +132,11 @@ var evmTokenGoldenCollections = []goldenCollectionSpec{
 // signer.
 func requireAcceptedByRule(t *testing.T, tc chainCase, frozen map[string][]byte) {
 	t.Helper()
-	signer := hex.EncodeToString(goldenIdentity(t).PublicKey().Raw())
-	chain, err := rule.New(rule.Config{
-		Chain:    fmt.Sprintf("eip155:%d", tc.cfg.Chain.ChainID),
-		Signers:  []string{signer},
-		Required: 1,
-		Assets:   []rule.Asset{{ID: strings.TrimPrefix(usd1, "0x"), SupplySlot: "0x35"}},
-	})
+	spec, ok := tc.spec.(tokensSpec)
+	require.True(t, ok, "%s: a tokens-mode case needs a tokensSpec", tc.folder)
+	ruleConfig := spec.ruleConfig()
+	ruleConfig.Signers, ruleConfig.Required = []string{hex.EncodeToString(goldenIdentity(t).PublicKey().Raw())}, 1
+	chain, err := rule.New(ruleConfig)
 	require.NoError(t, err)
 
 	var headers []struct {
