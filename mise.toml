@@ -100,12 +100,18 @@ description = "Running Bitcoin golden tests."
 extends = "test:golden"
 vars = { test = "TestGoldenTypedPath/bitcoin" }
 
+[tasks.solana-golden]
+description = "Running Solana golden tests."
+extends = "test:golden"
+vars = { test = "TestGoldenTypedPath/solana" } 
+
 [tasks.golden]
 description = "Running all golden tests."
 run = [
     { task = "ethereum-golden" },
     { task = "tron-golden" },
-    { task = "bitcoin-golden" }
+    { task = "bitcoin-golden" },
+    { task = "solana-golden" }
 ]
 
 [task_templates."test:golden-update"]
@@ -125,6 +131,11 @@ vars = { test = "TestGoldenTypedPath/tron" }
 description = "Updating Bitcoin golden fixture."
 extends = "test:golden-update"
 vars = { test = "TestGoldenTypedPath/bitcoin" }
+
+[tasks.solana-golden-update]
+description = "Updating Solana golden fixture."
+extends = "test:golden-update"
+vars = { test = "TestGoldenTypedPath/solana" }
 
 [task_templates."test:replay"]
 vars = { adapter = "evm", test = "TestEthereumReplayAcceptance", timeout = "30m" }
@@ -226,7 +237,7 @@ run = [
     { task = "test-unit"}, 
     { tasks = ["evm-integration", "tron-integration", "bitcoin-integration", "solana-integration"] }, 
     { tasks = ["ethereum-live-test", "bsc-live-test", "tron-live-test", "bitcoin-live-test", "solana-live-test"] }, 
-    { tasks = ["ethereum-golden", "tron-golden", "bitcoin-golden"]}
+    { tasks = ["ethereum-golden", "tron-golden", "bitcoin-golden", "solana-golden"]}
 ]
 
 # Binary building tasks & templates
