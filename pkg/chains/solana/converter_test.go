@@ -527,22 +527,36 @@ func TestConvert_TokenBalanceChange_UnchangedSkipped(t *testing.T) {
 	// owner change, equal amount (kept). Index 2: amount change (kept).
 	// Index 3: pre only, account closed mid-transaction (kept).
 	tx.PreTokenBalances = []TokenBalance{
-		{AccountIndex: 0, Mint: noopMint, Owner: fakePubkey("owner-noop"),
-			ProgramID: fakePubkey("tokenprog-noop"), Amount: "42"},
-		{AccountIndex: 1, Mint: authMint, Owner: fakePubkey("owner-old"),
-			ProgramID: fakePubkey("tokenprog-auth"), Amount: "42"},
-		{AccountIndex: 2, Mint: xferMint, Owner: fakePubkey("owner-xfer"),
-			ProgramID: fakePubkey("tokenprog-xfer"), Amount: "7"},
-		{AccountIndex: 3, Mint: closedMint, Owner: fakePubkey("owner-closed"),
-			ProgramID: fakePubkey("tokenprog-closed"), Amount: "77"},
+		{
+			AccountIndex: 0, Mint: noopMint, Owner: fakePubkey("owner-noop"),
+			ProgramID: fakePubkey("tokenprog-noop"), Amount: "42",
+		},
+		{
+			AccountIndex: 1, Mint: authMint, Owner: fakePubkey("owner-old"),
+			ProgramID: fakePubkey("tokenprog-auth"), Amount: "42",
+		},
+		{
+			AccountIndex: 2, Mint: xferMint, Owner: fakePubkey("owner-xfer"),
+			ProgramID: fakePubkey("tokenprog-xfer"), Amount: "7",
+		},
+		{
+			AccountIndex: 3, Mint: closedMint, Owner: fakePubkey("owner-closed"),
+			ProgramID: fakePubkey("tokenprog-closed"), Amount: "77",
+		},
 	}
 	tx.PostTokenBalances = []TokenBalance{
-		{AccountIndex: 0, Mint: noopMint, Owner: fakePubkey("owner-noop"),
-			ProgramID: fakePubkey("tokenprog-noop"), Amount: "42"},
-		{AccountIndex: 1, Mint: authMint, Owner: fakePubkey("owner-new"),
-			ProgramID: fakePubkey("tokenprog-auth"), Amount: "42"},
-		{AccountIndex: 2, Mint: xferMint, Owner: fakePubkey("owner-xfer"),
-			ProgramID: fakePubkey("tokenprog-xfer"), Amount: "9"},
+		{
+			AccountIndex: 0, Mint: noopMint, Owner: fakePubkey("owner-noop"),
+			ProgramID: fakePubkey("tokenprog-noop"), Amount: "42",
+		},
+		{
+			AccountIndex: 1, Mint: authMint, Owner: fakePubkey("owner-new"),
+			ProgramID: fakePubkey("tokenprog-auth"), Amount: "42",
+		},
+		{
+			AccountIndex: 2, Mint: xferMint, Owner: fakePubkey("owner-xfer"),
+			ProgramID: fakePubkey("tokenprog-xfer"), Amount: "9",
+		},
 	}
 	block := fakeBlockWithTxs(slot, tx)
 
