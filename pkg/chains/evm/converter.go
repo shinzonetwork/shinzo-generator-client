@@ -22,31 +22,16 @@ const highestBlockQueryLimit = 1
 // chainPrefixFromConfig derives the collection prefix (e.g. "Ethereum__Mainnet")
 // from the chain name and network. It returns config.ErrChainUnset when cfg is
 // nil or either field is empty, so no caller gets a prefix it did not configure.
+//
+// The name and network are already confined to an upper-case letter followed by
+// letters and digits by config.ValidateChainNames, which every config load path
+// and cmd/build_schema enforce, so the prefix is a valid GraphQL identifier
+// fragment without any sanitization here.
 func chainPrefixFromConfig(cfg *config.Config) (string, error) {
 	if cfg == nil || cfg.Chain.Name == "" || cfg.Chain.Network == "" {
 		return "", config.ErrChainUnset
 	}
-	return fmt.Sprintf("%s__%s", collectionPrefixLabel(cfg.Chain.Name), collectionPrefixLabel(cfg.Chain.Network)), nil
-}
-
-// collectionPrefixLabel sanitizes a config label into a valid GraphQL
-// identifier fragment. The prefix is substituted verbatim into the embedded
-// SDL type names (type <prefix>__Block), and a chain label from operator
-// config can carry spaces or dashes that GraphQL identifiers cannot
-// contain. Single-word labels, including the deployed "Ethereum" and
-// "BSC", pass through unchanged.
-func collectionPrefixLabel(label string) string {
-	var b strings.Builder
-	b.Grow(len(label))
-	for _, r := range label {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
-		}
-	}
-	return b.String()
+	return fmt.Sprintf("%s__%s", cfg.Chain.Name, cfg.Chain.Network), nil
 }
 
 // Converter is the EVM chain-specific knowledge layer. It implements
