@@ -1,16 +1,15 @@
 package pruner
 
-// reorg_conflict_test.go reproduces the maintenance overlap deterministically:
+// reorg_conflict_test.go pins the post-gate concurrency contract end to end:
 // a real prune cycle is in-flight (blocked inside its first collection purge
-// by the injected hook) and therefore holds the mutation gate, when a reorg
-// rollback arrives on the same store. The rollback must wait out the cycle,
-// never start a soft-delete under it, and both must finish with truthful
-// accounting: blocks counted once, nothing parked, and zero conflict retries,
-// because serialization removes the conflict before the retry layer would
-// ever see it. The bitcoin adapter is used because the property under test is
-// adapter-independent, and the purge range (100..104) versus the orphan
-// height (105) mirrors the overlap shape of same-store, same-collection,
-// disjoint-docID maintenance writes.
+// by the injected hook) when a reorg rollback arrives on the same store. The
+// rollback deletes per document in short point transactions, so it proceeds
+// while the cycle's purge is still held and both finish with truthful
+// accounting: blocks counted once, nothing parked, and zero conflict
+// retries, because the two paths touch disjoint doc sets (purged heights
+// below the retention target versus the orphan height in the kept range).
+// The bitcoin adapter is used because the property under test is
+// adapter-independent.
 
 import (
 	"context"
@@ -23,15 +22,15 @@ import (
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
-	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra/mutationgate"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 )
 
-// TestReorgRollbackWaitsForInFlightPurge pins the serialization contract end
-// to end: the rollback waits for a genuinely in-flight prune cycle instead of
-// racing its purges, then soft-deletes the verified orphan, while the cycle's
-// accounting stays exact and the roller's conflict layer stays cold.
-func TestReorgRollbackWaitsForInFlightPurge(t *testing.T) {
+// TestReorgRollbackConcurrentWithInFlightPurge pins the concurrency contract
+// end to end: the rollback completes while a genuinely in-flight prune cycle
+// is still held inside its purge, soft-deletes the verified orphan without
+// waiting for or disturbing the cycle, and both finish with exact accounting
+// and a cold roller retry layer.
+func TestReorgRollbackConcurrentWithInFlightPurge(t *testing.T) {
 	t.Parallel()
 	logger.InitConsoleOnly(true)
 
@@ -70,21 +69,17 @@ func TestReorgRollbackWaitsForInFlightPurge(t *testing.T) {
 
 	p := NewPruner(&config.PrunerConfig{Enabled: true, MaxBlocks: 2, PruneHistory: false}, td.Node, c)
 	p.SetQueue(queue)
-	// Route loopCycle straight to the counted drain path: the incident shape
+	// Route loopCycle straight to the counted drain path: the overlap shape
 	// is a running cycle's purge, not a startup cleanup.
 	p.startupCleanupDone = true
 
 	roller, err := defra.NewReorgRoller(td.Node, c)
 	require.NoError(t, err)
 
-	gate := mutationgate.NewGate()
-	p.SetGate(gate)
-	roller.SetMutationGate(gate)
-
 	// Hold the cycle inside its first collection purge: the hook closes
 	// purgeStarted once the cycle is mid-purge, then blocks until released,
-	// so the gate is held by a genuinely in-flight prune rather than by a
-	// synthetic holder.
+	// so the overlap is a genuinely in-flight purge rather than a
+	// synthetic pause between cycles.
 	purgeStarted := make(chan struct{})
 	releasePurge := make(chan struct{})
 	var startedOnce sync.Once
@@ -112,16 +107,21 @@ func TestReorgRollbackWaitsForInFlightPurge(t *testing.T) {
 		})
 	}()
 
+	// Per-document point deletes touch only the orphan's keys, which the
+	// held purge never targets, so the rollback must finish while the purge
+	// is still blocked. A rollback that waits for the cycle would reintroduce
+	// a serialization the store no longer needs.
 	select {
 	case err := <-rollbackDone:
-		t.Fatalf("rollback ran while the in-flight purge held the gate: %v", err)
-	case <-time.After(200 * time.Millisecond): //nolint:mnd
+		require.NoError(t, err, "rollback must complete during the in-flight purge")
+	case <-time.After(10 * time.Second):
+		t.Fatal("rollback did not complete while the purge cycle was held")
 	}
 
 	stored, err := roller.GetStoredBlockHash(ctx, 105)
 	require.NoError(t, err)
-	assert.Equal(t, pruneHash("block-105"), stored,
-		"no soft-delete may start while the purge cycle holds the gate")
+	assert.Empty(t, stored,
+		"the verified orphan must be soft-deleted while the purge cycle is still held")
 
 	close(releasePurge)
 	select {
@@ -130,30 +130,17 @@ func TestReorgRollbackWaitsForInFlightPurge(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("prune cycle did not complete after the hook released")
 	}
-	select {
-	case err := <-rollbackDone:
-		require.NoError(t, err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("rollback did not complete after the cycle released the gate")
-	}
 
 	// The cycle's accounting stays truthful: five blocks counted exactly
-	// once, the purge succeeded so nothing is parked, and this direction
-	// never defers (the rollback waits, the cycle never does).
+	// once and the purge succeeded so nothing is parked.
 	metrics := p.GetMetrics()
 	assert.Equal(t, int64(5), metrics.TotalBlocksPruned)
 	assert.Greater(t, metrics.TotalDocsPruned, int64(0))
-	assert.Equal(t, int64(0), metrics.TotalGateDeferrals)
 	assert.Equal(t, 2, queue.Len())
 	assert.Equal(t, 0, queue.PendingCount())
 
-	// The orphan was soft-deleted once the rollback finally ran, the purged
-	// heights are gone for good, and the kept neighbor survived.
-	stored, err = roller.GetStoredBlockHash(ctx, 105)
-	require.NoError(t, err)
-	assert.Empty(t, stored,
-		"the verified orphan must be soft-deleted after the cycle released the gate")
-
+	// The purged heights are gone for good and the kept neighbor survived
+	// the concurrent rollback.
 	remnants, err := c.GetDocIDsByBlockRange(ctx, td.Node, 100, 104)
 	require.NoError(t, err)
 	assert.Empty(t, remnants, "the drained heights must be hard-purged")
@@ -162,13 +149,13 @@ func TestReorgRollbackWaitsForInFlightPurge(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, kept, "the kept height must survive the overlap")
 
-	// Serialization removed the conflict outright: the roller's retry layer
-	// never fired.
+	// Disjoint key sets removed the conflict outright: the roller's retry
+	// layer never fired.
 	assert.Equal(t, int64(0), roller.ConflictRetries())
 	assert.Equal(t, int64(0), roller.ConflictExhausted())
 
-	// Cycles resume normally once nobody holds the gate: the next cycle
-	// finds only the two kept entries, purges nothing and counts nothing.
+	// Cycles continue normally: the next cycle finds only the two kept
+	// entries, purges nothing and counts nothing.
 	require.NoError(t, p.loopCycle(ctx))
 	assert.Equal(t, int64(5), p.GetMetrics().TotalBlocksPruned,
 		"the resumed cycle must not recount anything")
