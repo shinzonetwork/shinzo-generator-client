@@ -13,6 +13,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/trie"
 	"github.com/gorilla/websocket"
@@ -110,17 +111,18 @@ func fakeReceipt(txHash string, blockNum int64) *TransactionReceipt {
 	}
 }
 
-// gethBundle returns a block with one signed transaction per entry of logs, emitting that entry's
-// logs, converted as the client converts a node's answers. The header's roots are built from them.
+// gethBundle returns a tokens-mode block bundle with one transaction per entry of logs, each
+// receipt emitting that entry's logs. The consensus twins (Header, GethTransactions, GethReceipt)
+// and the header's roots agree by construction, so the root checks and the evidence verification
+// pass; the stored-form fields mirror what the raw conversion produces.
 func gethBundle(t *testing.T, num int64, logs ...[]*ethtypes.Log) *BlockBundle {
 	t.Helper()
-	key, _ := defaultTestKey()
-	signer := ethtypes.LatestSignerForChainID(big.NewInt(1))
 	txs := make(ethtypes.Transactions, len(logs))
 	receipts := make(ethtypes.Receipts, len(logs))
 	for i, txLogs := range logs {
-		txs[i] = ethtypes.MustSignNewTx(key, signer, &ethtypes.LegacyTx{
-			Nonce: uint64(i), To: &common.Address{1}, Value: big.NewInt(1), Gas: 21000, GasPrice: big.NewInt(1),
+		to := common.Address{1}
+		txs[i] = ethtypes.NewTx(&ethtypes.LegacyTx{
+			Nonce: uint64(i), To: &to, Value: big.NewInt(1), Gas: 21000, GasPrice: big.NewInt(1),
 		})
 		receipts[i] = &ethtypes.Receipt{
 			Status: ethtypes.ReceiptStatusSuccessful, CumulativeGasUsed: uint64(21000 * (i + 1)), Logs: txLogs,
@@ -128,9 +130,19 @@ func gethBundle(t *testing.T, num int64, logs ...[]*ethtypes.Log) *BlockBundle {
 	}
 	header := &ethtypes.Header{Number: big.NewInt(num), Difficulty: big.NewInt(0), Time: 1_700_000_000}
 	gethBlock := ethtypes.NewBlock(header, &ethtypes.Body{Transactions: txs}, receipts, trie.NewStackTrie(nil))
+	served := gethBlock.Header()
 
-	client := &EthereumClient{}
-	bundle := &BlockBundle{Block: client.convertGethBlock(gethBlock)}
+	block := &Block{
+		Hash:             gethBlock.Hash().Hex(),
+		Number:           big.NewInt(num).String(),
+		Timestamp:        fmt.Sprintf("%d", served.Time),
+		StateRoot:        served.Root.Hex(),
+		Header:           served,
+		GethTransactions: txs,
+		Transactions:     make([]Transaction, len(txs)),
+	}
+
+	bundle := &BlockBundle{Block: block}
 	var logIndex uint
 	for i, r := range receipts {
 		r.TxHash, r.BlockHash, r.BlockNumber, r.TransactionIndex = txs[i].Hash(), gethBlock.Hash(), big.NewInt(num), uint(i)
@@ -138,8 +150,57 @@ func gethBundle(t *testing.T, num int64, logs ...[]*ethtypes.Log) *BlockBundle {
 			l.TxHash, l.BlockHash, l.BlockNumber, l.TxIndex, l.Index = r.TxHash, r.BlockHash, uint64(num), uint(i), logIndex
 			logIndex++
 		}
-		bundle.Transactions = append(bundle.Transactions, &bundle.Block.Transactions[i])
-		bundle.Receipts = append(bundle.Receipts, client.convertGethReceipt(r))
+
+		txHash := txs[i].Hash().Hex()
+		toHex := ""
+		if to := txs[i].To(); to != nil {
+			toHex = to.Hex()
+		}
+		storedLogs := make([]Log, len(r.Logs))
+		for j, l := range r.Logs {
+			topics := make([]string, len(l.Topics))
+			for k, topic := range l.Topics {
+				topics[k] = topic.Hex()
+			}
+			storedLogs[j] = Log{
+				Address:          l.Address.Hex(),
+				Topics:           topics,
+				Data:             common.Bytes2Hex(l.Data),
+				BlockNumber:      block.Number,
+				TransactionHash:  txHash,
+				TransactionIndex: i,
+				BlockHash:        block.Hash,
+				LogIndex:         int(l.Index), //nolint:gosec // indices are bounded by block gas limits
+			}
+		}
+
+		block.Transactions[i] = Transaction{
+			Hash:             txHash,
+			BlockHash:        block.Hash,
+			BlockNumber:      block.Number,
+			From:             "0x0000000000000000000000000000000000000002",
+			To:               toHex,
+			Value:            "1",
+			Gas:              "21000",
+			GasPrice:         "1",
+			Input:            "0x",
+			Nonce:            big.NewInt(int64(i)).String(),
+			TransactionIndex: i,
+			Type:             "0",
+			Status:           true,
+		}
+		bundle.Transactions = append(bundle.Transactions, &block.Transactions[i])
+		bundle.Receipts = append(bundle.Receipts, &TransactionReceipt{
+			TransactionHash:   txHash,
+			TransactionIndex:  big.NewInt(int64(i)).String(),
+			BlockHash:         block.Hash,
+			BlockNumber:       block.Number,
+			CumulativeGasUsed: fmt.Sprintf("%d", 21000*(i+1)),
+			GasUsed:           "21000",
+			Status:            "1",
+			Logs:              storedLogs,
+			GethReceipt:       r,
+		})
 	}
 	return bundle
 }

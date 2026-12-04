@@ -16,6 +16,7 @@ import (
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -259,4 +260,65 @@ func TestFetchBlockMergesReceiptOutcome(t *testing.T) {
 
 	require.Len(t, bundle.Receipts, 1)
 	assert.Equal(t, rawTxHash, bundle.Receipts[0].TransactionHash)
+}
+
+// --- consensus twins follow the mode ---
+
+// TestGetBlockByNumber_ConsensusTwinsFollowTheMode pins the mode gating: a
+// tokens-mode client decodes the same bytes it converted into go-ethereum's
+// consensus forms for the root checks, and a full-mode client leaves them
+// unset, so custom envelopes never reach the strict codec.
+func TestGetBlockByNumber_ConsensusTwinsFollowTheMode(t *testing.T) {
+	t.Parallel()
+	server := newMockRPCServer(func(method string, _ json.RawMessage) (any, error) {
+		if method == ethGetBlockByNumber {
+			return fullBlockResponse(testBlockNumberHex, nil), nil
+		}
+		return "0x1", nil
+	})
+	defer server.Close()
+
+	tokensClient := newSinglePathClient(t, server.URL)
+	tokensClient.consensusTwins = true
+	block, err := tokensClient.GetBlockByNumber(context.Background(), big.NewInt(testBlockNumber))
+	require.NoError(t, err)
+	require.NotNil(t, block.Header, "tokens mode reads the header's consensus form")
+	require.NotNil(t, block.GethTransactions)
+	assert.Empty(t, block.GethTransactions, "an empty block's transaction list is assembled, not nil")
+	assert.Equal(t, block.TransactionsRoot, block.Header.TxHash.Hex(),
+		"the header decodes from the same bytes and carries the served root")
+
+	fullClient := newSinglePathClient(t, server.URL)
+	block, err = fullClient.GetBlockByNumber(context.Background(), big.NewInt(testBlockNumber))
+	require.NoError(t, err)
+	assert.Nil(t, block.Header, "full mode never assembles the twins")
+	assert.Nil(t, block.GethTransactions)
+}
+
+// TestGetTransactionReceipt_ConsensusTwinFollowsTheMode pins the receipt side
+// of the gating: tokens mode carries the consensus form, full mode leaves it
+// unset, and the stored fields are the raw-normalized values either way.
+func TestGetTransactionReceipt_ConsensusTwinFollowsTheMode(t *testing.T) {
+	t.Parallel()
+	server := newMockRPCServer(func(method string, _ json.RawMessage) (any, error) {
+		if method == ethGetTransactionReceipt {
+			return rawPathFailedReceiptResponse(), nil
+		}
+		return "0x1", nil
+	})
+	defer server.Close()
+
+	tokensClient := newSinglePathClient(t, server.URL)
+	tokensClient.consensusTwins = true
+	receipt, err := tokensClient.GetTransactionReceipt(context.Background(), rawTxHash)
+	require.NoError(t, err)
+	require.NotNil(t, receipt.GethReceipt, "tokens mode reads the receipt's consensus form")
+	assert.Equal(t, ethtypes.ReceiptStatusFailed, receipt.GethReceipt.Status)
+	assert.Equal(t, "0", receipt.Status, "the stored form is the raw-normalized value")
+
+	fullClient := newSinglePathClient(t, server.URL)
+	receipt, err = fullClient.GetTransactionReceipt(context.Background(), rawTxHash)
+	require.NoError(t, err)
+	assert.Nil(t, receipt.GethReceipt, "full mode never assembles the twin")
+	assert.Equal(t, "0", receipt.Status)
 }

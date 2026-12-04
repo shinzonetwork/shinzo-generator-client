@@ -42,14 +42,21 @@ var (
 
 // EthereumClient wraps both JSON-RPC and fallback HTTP client.
 type EthereumClient struct {
-	httpClient   *ethclient.Client
-	wsClient     *ethclient.Client
-	adapter      ClientAdapter
-	nodeURL      string
-	wsURL        string
-	apiKey       string
-	apiKeyHeader string
-	rpcErrors    metric.Int64Counter
+	httpClient *ethclient.Client
+	wsClient   *ethclient.Client
+	adapter    ClientAdapter
+	// consensusTwins enables the consensus decode of the block and receipt
+	// answers (attachBlockConsensus, attachReceiptConsensus) alongside the
+	// tolerant conversion. The fetcher sets it in tokens mode, whose root
+	// checks and evidence build read go-ethereum's consensus forms. Full
+	// mode leaves it false, so custom envelopes never reach the strict
+	// codec.
+	consensusTwins bool
+	nodeURL        string
+	wsURL          string
+	apiKey         string
+	apiKeyHeader   string
+	rpcErrors      metric.Int64Counter
 }
 
 // NewEthereumClient creates a new JSON-RPC Ethereum client with HTTP and
@@ -330,14 +337,26 @@ func (c *EthereumClient) GetBlockByNumber(ctx context.Context, blockNumber *big.
 // fetchAndConvertBlock fetches and converts a block through the adapter:
 // the raw eth_getBlockByNumber response plus ConvertBlock, unconditionally.
 // There is one pipeline for every chain; a per-chain difference is a
-// registered ConvertBlock override, never a second path. Errors are
-// returned unwrapped so callers keep their existing wrapping.
+// registered ConvertBlock override, never a second path. In tokens mode the
+// same bytes additionally decode into go-ethereum's consensus forms (Header,
+// GethTransactions), which the fetcher's root checks and the evidence build
+// read. Errors are returned unwrapped so callers keep their existing
+// wrapping.
 func (c *EthereumClient) fetchAndConvertBlock(ctx context.Context, blockNumber *big.Int) (*Block, error) {
 	rawBlock, err := c.fetchRawBlockByNumber(ctx, blockNumber)
 	if err != nil {
 		return nil, err
 	}
-	return c.getAdapter().ConvertBlock(rawBlock)
+	block, err := c.getAdapter().ConvertBlock(rawBlock)
+	if err != nil {
+		return nil, err
+	}
+	if c.consensusTwins {
+		if err := attachBlockConsensus(rawBlock, block); err != nil {
+			return nil, err
+		}
+	}
+	return block, nil
 }
 
 // fetchRawBlockByNumber fetches the raw eth_getBlockByNumber response with
@@ -524,7 +543,9 @@ func (c *EthereumClient) GetLatestBlockNumber(ctx context.Context) (*big.Int, er
 // eth_getTransactionReceipt response unmarshals directly into the package's
 // receipt representation through the raw mirror; a JSON null maps to
 // ethereum.NotFound, mirroring ethclient's missing-receipt behaviour so the
-// fetcher's retry and error classification are untouched.
+// fetcher's retry and error classification are untouched. In tokens mode the
+// receipt also carries its consensus form (GethReceipt), decoded from the
+// same bytes, for the receipts-root verification.
 func (c *EthereumClient) GetTransactionReceipt(ctx context.Context, txHash string) (*TransactionReceipt, error) {
 	client := c.getPreferredClient()
 	if client == nil {
@@ -544,6 +565,11 @@ func (c *EthereumClient) GetTransactionReceipt(ctx context.Context, txHash strin
 	if err != nil {
 		return nil, fmt.Errorf("failed to get transaction receipt: %w", err)
 	}
+	if c.consensusTwins {
+		if err := attachReceiptConsensus(raw, receipt); err != nil {
+			return nil, fmt.Errorf("failed to get transaction receipt: %w", err)
+		}
+	}
 	return receipt, nil
 }
 
@@ -554,6 +580,8 @@ func (c *EthereumClient) GetTransactionReceipt(ctx context.Context, txHash strin
 // the new chain's differently numbered block. A JSON null result maps to an
 // empty receipt list without error, matching ethclient's behaviour so the
 // fetcher's batch-acceptance check and per-tx fallback behave identically.
+// In tokens mode each receipt also carries its consensus form (GethReceipt),
+// decoded from the same bytes, for the receipts-root verification.
 func (c *EthereumClient) GetBlockReceipts(ctx context.Context, blockHash string) ([]*TransactionReceipt, error) {
 	client := c.getPreferredClient()
 	if client == nil {
@@ -569,9 +597,12 @@ func (c *EthereumClient) GetBlockReceipts(ctx context.Context, blockHash string)
 
 	result := make([]*TransactionReceipt, 0, len(raws))
 	for i, raw := range raws {
-		receipt, convErr := convertRawReceipt(raw)
-		if convErr != nil {
-			return nil, fmt.Errorf("failed to get block receipts for block hash %s: receipt %d: %w", blockHash, i, convErr)
+		receipt, err := convertRawReceipt(raw)
+		if err == nil && c.consensusTwins {
+			err = attachReceiptConsensus(raw, receipt)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to get block receipts for block hash %s: receipt %d: %w", blockHash, i, err)
 		}
 		result = append(result, receipt)
 	}

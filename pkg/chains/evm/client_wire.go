@@ -9,6 +9,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
 )
 
 // The raw wire layer: everything between the node's JSON-RPC bytes and the
@@ -441,6 +442,58 @@ func receiptContractAddress(address *common.Address) string {
 		return ""
 	}
 	return address.Hex()
+}
+
+// attachBlockConsensus decodes the raw block response into ethtypes.Header
+// and ethtypes.Transactions and attaches them to block as Header and
+// GethTransactions. This is the assembly the typed pipeline performed, minus
+// the second RPC: the same bytes the tolerant conversion already consumed,
+// decoded by go-ethereum's own codecs, for the one consumer that needs their
+// cryptographic properties. Tokens mode rebuilds the header's transaction and
+// receipt roots from them, RLP-encodes the header for evidence, and verifies
+// state proofs against the block's state root.
+//
+// The decode is strict where the mirrors are tolerant: an envelope
+// go-ethereum's codec cannot parse fails here, so tokens mode cannot produce
+// evidence it cannot bind to the header's roots. Full mode never calls this,
+// so custom envelopes keep passing through untouched.
+func attachBlockConsensus(rawBlock json.RawMessage, block *Block) error {
+	var head ethtypes.Header
+	if err := json.Unmarshal(rawBlock, &head); err != nil {
+		return fmt.Errorf("consensus header: %w", err)
+	}
+	var body struct {
+		Transactions []json.RawMessage `json:"transactions"`
+	}
+	if err := json.Unmarshal(rawBlock, &body); err != nil {
+		return fmt.Errorf("consensus transactions: %w", err)
+	}
+	txs := make(ethtypes.Transactions, 0, len(body.Transactions))
+	for i, rawTx := range body.Transactions {
+		tx := new(ethtypes.Transaction)
+		if err := tx.UnmarshalJSON(rawTx); err != nil {
+			return fmt.Errorf("consensus transaction %d: %w", i, err)
+		}
+		txs = append(txs, tx)
+	}
+	block.Header = &head
+	block.GethTransactions = txs
+	return nil
+}
+
+// attachReceiptConsensus decodes one raw receipt response into an
+// ethtypes.Receipt and attaches it as the receipt's GethReceipt: the
+// consensus form the header's receipts root covers and the evidence codec
+// hashes. As with the block twins, a receipt go-ethereum's codec cannot
+// parse fails the tokens-mode fetch instead of producing unverifiable
+// evidence.
+func attachReceiptConsensus(raw json.RawMessage, receipt *TransactionReceipt) error {
+	geth := new(ethtypes.Receipt)
+	if err := json.Unmarshal(raw, geth); err != nil {
+		return fmt.Errorf("consensus receipt: %w", err)
+	}
+	receipt.GethReceipt = geth
+	return nil
 }
 
 // normalizeAddress checksums a wire address via common.HexToAddress and

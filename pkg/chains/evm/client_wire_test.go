@@ -6,14 +6,19 @@ package evm
 // passthrough, and the malformed-input hard errors. The receipt suite
 // covers the normalization pass: direct unmarshal of
 // eth_getTransactionReceipt / eth_getBlockReceipts responses into the
-// package's receipt representation.
+// package's receipt representation. The consensus suite covers the
+// tokens-mode decode of the same bytes into go-ethereum's consensus forms.
 
 import (
+	"bytes"
 	"encoding/json"
+	"math/big"
 	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/trie"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -603,4 +608,106 @@ func TestConvertRawReceipt_LogsInheritMissingFieldsFromReceipt(t *testing.T) {
 			assert.Equal(t, tc.wantLogIndex, log.LogIndex)
 		})
 	}
+}
+
+// --- consensus verification layer (tokens mode) ---
+
+// TestAttachBlockConsensus pins the consensus decode: the same bytes the
+// tolerant conversion consumed decode into go-ethereum's header and
+// transactions, the decoded transactions rebuild the transactions root the
+// response carried, and the stored form stays wire-sourced throughout.
+func TestAttachBlockConsensus(t *testing.T) {
+	t.Parallel()
+	to := common.Address{1}
+	tx := ethtypes.NewTx(&ethtypes.LegacyTx{
+		Nonce: 7, To: &to, Value: big.NewInt(5), Gas: 21000, GasPrice: big.NewInt(2),
+		V: big.NewInt(27), R: big.NewInt(1), S: big.NewInt(2),
+	})
+	txJSON, err := json.Marshal(tx)
+	require.NoError(t, err, "go-ethereum's own serialization is the wire form")
+	var wireTx map[string]any
+	require.NoError(t, json.Unmarshal(txJSON, &wireTx))
+	// The node adds the identity fields around its own serialization.
+	wireTx["hash"] = tx.Hash().Hex()
+	wireTx["from"] = "0x1111111111111111111111111111111111111111"
+
+	txRoot := ethtypes.DeriveSha(ethtypes.Transactions{tx}, trie.NewStackTrie(nil))
+	block := conversionBlock([]any{wireTx}, nil)
+	block["transactionsRoot"] = txRoot.Hex()
+	raw, err := json.Marshal(block)
+	require.NoError(t, err)
+
+	stored, err := ConvertRawBlock(raw)
+	require.NoError(t, err)
+	require.NoError(t, attachBlockConsensus(raw, stored))
+
+	require.NotNil(t, stored.Header)
+	assert.Equal(t, txRoot, stored.Header.TxHash, "the header carries the root the response served")
+	assert.Equal(t, ethtypes.DeriveSha(stored.GethTransactions, trie.NewStackTrie(nil)), stored.Header.TxHash,
+		"the decoded transactions rebuild that root")
+	require.Len(t, stored.GethTransactions, 1)
+	assert.Equal(t, tx.Hash(), stored.GethTransactions[0].Hash(), "the decode reproduces the transaction's own hash")
+	assert.Equal(t, "100", stored.Header.Number.String())
+
+	// The stored form is untouched: identity stays wire-sourced.
+	assert.Equal(t, tx.Hash().Hex(), stored.Transactions[0].Hash)
+	assert.Equal(t, "0x1111111111111111111111111111111111111111", stored.Transactions[0].From)
+	assert.Equal(t, rawBlockHash, stored.Hash)
+}
+
+// TestAttachBlockConsensus_UnknownEnvelopeFails pins the strictness that
+// makes tokens mode safe: an envelope go-ethereum's codec cannot parse fails
+// the consensus decode, so evidence is never produced for an answer that
+// cannot be bound to the header's roots. The tolerant stored form is
+// unaffected.
+func TestAttachBlockConsensus_UnknownEnvelopeFails(t *testing.T) {
+	t.Parallel()
+	raw, err := json.Marshal(conversionBlock([]any{rawTx(nil)}, nil))
+	require.NoError(t, err)
+	stored, err := ConvertRawBlock(raw)
+	require.NoError(t, err)
+
+	err = attachBlockConsensus(raw, stored)
+	require.ErrorIs(t, err, ethtypes.ErrTxTypeNotSupported)
+	assert.Nil(t, stored.Header, "the twins stay unset when the decode fails")
+}
+
+// TestAttachReceiptConsensus pins the receipt consensus decode on a
+// roundtrip through go-ethereum's own receipt serialization: what a node
+// serves, decoded once for the stored form and once for the consensus form,
+// must rebuild the encoding the header's receipts root covers.
+func TestAttachReceiptConsensus(t *testing.T) {
+	t.Parallel()
+	geth := &ethtypes.Receipt{
+		Status:            ethtypes.ReceiptStatusSuccessful,
+		CumulativeGasUsed: 21000,
+		GasUsed:           21000,
+		Logs: []*ethtypes.Log{{
+			Address: common.HexToAddress("0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"),
+			Topics:  []common.Hash{{1}},
+			Data:    []byte{0xab},
+		}},
+	}
+	raw, err := json.Marshal(geth)
+	require.NoError(t, err)
+
+	receipt, err := convertRawReceipt(raw)
+	require.NoError(t, err)
+	require.NoError(t, attachReceiptConsensus(raw, receipt))
+
+	require.NotNil(t, receipt.GethReceipt)
+	var want, got bytes.Buffer
+	ethtypes.Receipts{geth}.EncodeIndex(0, &want)
+	ethtypes.Receipts{receipt.GethReceipt}.EncodeIndex(0, &got)
+	assert.Equal(t, want.Bytes(), got.Bytes(), "the consensus encoding the receipts root covers roundtrips")
+}
+
+func TestAttachReceiptConsensus_MalformedFails(t *testing.T) {
+	t.Parallel()
+	receipt, err := convertRawReceipt(receiptFixture(t, baseRawReceipt()))
+	require.NoError(t, err)
+
+	err = attachReceiptConsensus(json.RawMessage(`not-an-object`), receipt)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "consensus receipt")
 }
