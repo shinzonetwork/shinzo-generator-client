@@ -94,8 +94,8 @@ export SOLANA_API_KEY=...                                     # optional
 export SOLANA_API_KEY_TYPE=x-api-key                          # optional header name override (empty keeps the x-api-key fallback)
 export SOLANA_COMMITMENT=confirmed                            # optional; the shipped config's commitment
 
-make solana-replay-fetch                    # 100 slots ending at the confirmed tip
-make solana-replay-fetch FROM=300000000 TO=300000099
+mise run replay-fetch  --chain solana --adapter solana         # 100 slots ending at the confirmed tip
+mise run replay-fetch  --chain solana --adapter solana from=300000000 to=300000099
 go run ./cmd/fetch_blocks --chain solana --network mainnet --adapter solana --out my_fixture.json
 ```
 
