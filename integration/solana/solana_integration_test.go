@@ -427,13 +427,19 @@ func suitePhaseFieldAssertions(t *testing.T) {
 	// rides the versioned-transaction meta.
 	txs := solanaQueryRows(t, solana.DefaultCollectionTransaction,
 		fmt.Sprintf("(filter: {signature: {_eq: %q}})", solanaSignatureWire()),
-		"signature version err fee computeUnitsConsumed blockNumber blockHash recentBlockhash")
+		"signature transactionIndex version err fee computeUnitsConsumed blockNumber blockHash recentBlockhash")
 	if len(txs) != 1 {
 		t.Fatalf("expected exactly 1 Transaction doc for the hot slot, got %d", len(txs))
 	}
 	tx := txs[0]
 	if got, want := solanaString(tx["version"]), "legacy"; got != want {
 		t.Errorf("tx version mismatch: got %s want %s", got, want)
+	}
+	// The mock hot slot carries one transaction, so its position in the
+	// block's array is 0. Ordering across multiple indices is pinned by the
+	// converter's unit tests.
+	if got, want := solanaFieldInt(tx, "transactionIndex"), int64(0); got != want {
+		t.Errorf("tx transactionIndex mismatch: got %d want %d", got, want)
 	}
 	if got, want := solanaFieldInt(tx, "fee"), int64(solanaHotTxFee); got != want {
 		t.Errorf("tx fee mismatch: got %d want %d", got, want)

@@ -302,13 +302,22 @@ func TestSolanaLiveSmoke(t *testing.T) {
 
 	// Transaction field integrity on whatever arrived.
 	txCol := solanaLiveTable.Transaction
-	txEnvelope := solanaLiveQuery(t, fmt.Sprintf("query { %s(limit: 5) { signature blockNumber } }", txCol))
+	txEnvelope := solanaLiveQuery(t, fmt.Sprintf("query { %s(limit: 5) { signature transactionIndex blockNumber } }", txCol))
 	for _, tx := range solanaLiveRowMap(txEnvelope, txCol) {
 		if solanaLiveString(tx["signature"]) == "" {
 			t.Errorf("stored transaction %#v has no signature", tx)
 		}
 		if tx["blockNumber"] == nil {
 			t.Errorf("stored transaction %#v has no blockNumber", tx)
+		}
+		// The index is the 0-based position in the block's transaction
+		// array; against live data only its presence and shape are
+		// deterministic, never the value.
+		idx, ok := tx["transactionIndex"].(float64)
+		if !ok {
+			t.Errorf("stored transaction %#v has a missing or non-numeric transactionIndex", tx)
+		} else if idx < 0 {
+			t.Errorf("stored transaction %#v has a negative transactionIndex", tx)
 		}
 	}
 

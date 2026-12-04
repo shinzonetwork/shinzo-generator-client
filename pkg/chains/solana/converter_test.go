@@ -317,6 +317,8 @@ func TestConvert_TransactionData(t *testing.T) {
 
 	success := result.Groups[1].Docs[0]
 	assert.Equal(t, successTx.Signature, success[SignatureFieldName])
+	assert.Equal(t, int64(0), success[TransactionIndexFieldName],
+		"the first transaction in the block's array is index 0")
 	assert.Equal(t, int64(slot), success[constants.BlockNumberFieldName])
 	assert.Equal(t, block.Blockhash, success[constants.BlockHashFieldName])
 	assert.Equal(t, "legacy", success[VersionFieldName])
@@ -331,6 +333,10 @@ func TestConvert_TransactionData(t *testing.T) {
 
 	failed := result.Groups[1].Docs[1]
 	assert.Equal(t, failedTx.Err, failed[ErrFieldName], "failure is expressed by the err key")
+	assert.Equal(t, int64(1), failed[TransactionIndexFieldName],
+		"the second transaction in the block's array is index 1")
+	assert.NotEqual(t, success[TransactionIndexFieldName], failed[TransactionIndexFieldName],
+		"transaction indices must be distinct, they are the ordering key within the block")
 }
 
 func TestConvert_InstructionData(t *testing.T) {

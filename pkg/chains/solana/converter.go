@@ -219,7 +219,7 @@ func (c *Converter) buildBlockData(block *Block) map[string]any {
 func (c *Converter) buildTransactionDocs(block *Block) []map[string]any {
 	docs := make([]map[string]any, 0, len(block.Transactions))
 	for i := range block.Transactions {
-		docs = append(docs, c.buildTransactionData(&block.Transactions[i], block))
+		docs = append(docs, c.buildTransactionData(&block.Transactions[i], block, i))
 	}
 	return docs
 }
@@ -229,14 +229,19 @@ func (c *Converter) buildTransactionDocs(block *Block) []map[string]any {
 // when absent; failed transactions carry the raw JSON error string in err,
 // and a successful transaction leaves the err key out entirely (key
 // presence, not value, expresses failure). Unsigned lamport values (fee,
-// pre/postBalances) are widened to int64.
-func (c *Converter) buildTransactionData(tx *Transaction, block *Block) map[string]any {
+// pre/postBalances) are widened to int64. index is the transaction's 0-based
+// position in the block's array: getBlock carries no index field, so the
+// array order, which is the execution sequence, is the ordering key the
+// signature alone does not provide (the same converter-derived positional
+// rule as the instruction ordinals).
+func (c *Converter) buildTransactionData(tx *Transaction, block *Block, index int) map[string]any {
 	var computeUnits any
 	if tx.ComputeUnitsConsumed != nil {
 		computeUnits = i64(*tx.ComputeUnitsConsumed)
 	}
 	doc := map[string]any{
 		SignatureFieldName:             tx.Signature,
+		TransactionIndexFieldName:      int64(index),
 		constants.BlockHashFieldName:   block.Blockhash,
 		constants.BlockNumberFieldName: i64(block.Slot),
 		VersionFieldName:               tx.Version,

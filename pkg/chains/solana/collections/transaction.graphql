@@ -5,6 +5,8 @@ type Solana__Mainnet__Transaction {
     signature: String
     blockHash: String
     blockNumber: Int @index
+    # 0-based position in the block's transaction array.
+    transactionIndex: Int
     version: String
     err: String
     fee: Int
