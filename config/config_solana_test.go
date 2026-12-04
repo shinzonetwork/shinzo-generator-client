@@ -22,6 +22,7 @@ func neutralizeSolanaEnv(t *testing.T) {
 		"SOLANA_ARCHIVE_RPC_URL",
 		"SOLANA_COMMITMENT",
 		"SOLANA_DIAL_TIMEOUT_SECONDS",
+		"SOLANA_SKIP_VERIFY_DELAY_MS",
 		"CHAIN_NAME",
 		"CHAIN_NETWORK",
 		"CHAIN_ADAPTER",
@@ -155,6 +156,7 @@ func TestApplyDefaults_Solana(t *testing.T) {
 		assert.Equal(t, DefaultSolanaCommitment, cfg.Solana.Commitment)
 		assert.Equal(t, DefaultSolanaMaxSupportedTxVersion, cfg.Solana.MaxSupportedTransactionVersion)
 		assert.Equal(t, DefaultSolanaDialTimeoutSeconds, cfg.Solana.DialTimeoutSeconds)
+		assert.Equal(t, DefaultSolanaSkipVerifyDelayMs, cfg.Solana.SkipVerifyDelayMs)
 	})
 	t.Run("explicit solana values preserved", func(t *testing.T) {
 		t.Parallel()
@@ -164,10 +166,12 @@ func TestApplyDefaults_Solana(t *testing.T) {
 		cfg.Solana.Commitment = "finalized"
 		cfg.Solana.MaxSupportedTransactionVersion = 2
 		cfg.Solana.DialTimeoutSeconds = 42
+		cfg.Solana.SkipVerifyDelayMs = 350
 		applyDefaults(cfg)
 		assert.Equal(t, "finalized", cfg.Solana.Commitment)
 		assert.Equal(t, 2, cfg.Solana.MaxSupportedTransactionVersion)
 		assert.Equal(t, 42, cfg.Solana.DialTimeoutSeconds)
+		assert.Equal(t, 350, cfg.Solana.SkipVerifyDelayMs)
 	})
 	t.Run("negative solana values fall back to defaults", func(t *testing.T) {
 		t.Parallel()
@@ -176,10 +180,12 @@ func TestApplyDefaults_Solana(t *testing.T) {
 		cfg.Solana.Commitment = ""
 		cfg.Solana.MaxSupportedTransactionVersion = -1
 		cfg.Solana.DialTimeoutSeconds = 0
+		cfg.Solana.SkipVerifyDelayMs = -5
 		applyDefaults(cfg)
 		assert.Equal(t, DefaultSolanaCommitment, cfg.Solana.Commitment)
 		assert.Equal(t, DefaultSolanaMaxSupportedTxVersion, cfg.Solana.MaxSupportedTransactionVersion)
 		assert.Equal(t, DefaultSolanaDialTimeoutSeconds, cfg.Solana.DialTimeoutSeconds)
+		assert.Equal(t, DefaultSolanaSkipVerifyDelayMs, cfg.Solana.SkipVerifyDelayMs)
 	})
 }
 
@@ -220,6 +226,7 @@ func TestSolanaEnvOverrides(t *testing.T) {
 				"SOLANA_ARCHIVE_RPC_URL":      "https://archive.example.com",
 				"SOLANA_COMMITMENT":           "finalized",
 				"SOLANA_DIAL_TIMEOUT_SECONDS": "7",
+				"SOLANA_SKIP_VERIFY_DELAY_MS": "250",
 			},
 			check: func(t *testing.T, cfg *Config) {
 				assert.Equal(t, "http://rpc:8899", cfg.Solana.NodeURL)
@@ -229,6 +236,7 @@ func TestSolanaEnvOverrides(t *testing.T) {
 				assert.Equal(t, "https://archive.example.com", cfg.Solana.ArchiveRPCURL)
 				assert.Equal(t, "finalized", cfg.Solana.Commitment)
 				assert.Equal(t, 7, cfg.Solana.DialTimeoutSeconds)
+				assert.Equal(t, 250, cfg.Solana.SkipVerifyDelayMs)
 			},
 		},
 		{
@@ -238,6 +246,15 @@ func TestSolanaEnvOverrides(t *testing.T) {
 			},
 			check: func(t *testing.T, cfg *Config) {
 				assert.Equal(t, 21, cfg.Solana.DialTimeoutSeconds)
+			},
+		},
+		{
+			name: "invalid skip verify delay ignored, preset preserved",
+			env: map[string]string{
+				"SOLANA_SKIP_VERIFY_DELAY_MS": "not-a-number",
+			},
+			check: func(t *testing.T, cfg *Config) {
+				assert.Equal(t, 400, cfg.Solana.SkipVerifyDelayMs)
 			},
 		},
 	}
@@ -250,11 +267,13 @@ func TestSolanaEnvOverrides(t *testing.T) {
 			t.Setenv("SOLANA_ARCHIVE_RPC_URL", "")
 			t.Setenv("SOLANA_COMMITMENT", "")
 			t.Setenv("SOLANA_DIAL_TIMEOUT_SECONDS", "")
+			t.Setenv("SOLANA_SKIP_VERIFY_DELAY_MS", "")
 			for name, value := range tt.env {
 				t.Setenv(name, value)
 			}
 			cfg := &Config{}
 			cfg.Solana.DialTimeoutSeconds = 21
+			cfg.Solana.SkipVerifyDelayMs = 400
 			require.NoError(t, applyEnvOverrides(cfg))
 			tt.check(t, cfg)
 		})
@@ -290,6 +309,7 @@ indexer:
 	assert.Equal(t, DefaultSolanaCommitment, cfg.Solana.Commitment)
 	assert.Equal(t, DefaultSolanaMaxSupportedTxVersion, cfg.Solana.MaxSupportedTransactionVersion)
 	assert.Equal(t, DefaultSolanaDialTimeoutSeconds, cfg.Solana.DialTimeoutSeconds)
+	assert.Equal(t, DefaultSolanaSkipVerifyDelayMs, cfg.Solana.SkipVerifyDelayMs)
 	assert.True(t, cfg.Solana.RewardsEnabled(), "nil rewards means enabled")
 }
 
@@ -319,6 +339,7 @@ func TestLoadConfig_RepositorySolanaConfigFile(t *testing.T) {
 	assert.Equal(t, "confirmed", cfg.Solana.Commitment, "Solana.Commitment")
 	assert.Equal(t, 1, cfg.Solana.MaxSupportedTransactionVersion, "Solana.MaxSupportedTransactionVersion")
 	assert.Equal(t, 10, cfg.Solana.DialTimeoutSeconds, "Solana.DialTimeoutSeconds")
+	assert.Equal(t, DefaultSolanaSkipVerifyDelayMs, cfg.Solana.SkipVerifyDelayMs, "Solana.SkipVerifyDelayMs")
 	assert.True(t, cfg.Solana.RewardsEnabled(), "Solana.RewardsEnabled")
 	assert.Equal(t, 60, cfg.Indexer.BlocksPerMinute, "Indexer.BlocksPerMinute")
 }
