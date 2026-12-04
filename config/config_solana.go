@@ -24,6 +24,15 @@ const (
 	// DefaultSolanaDialTimeoutSeconds is the default startup RPC/WS dial bound for
 	// the Solana adapter when solana.dial_timeout_seconds is unset, zero or negative.
 	DefaultSolanaDialTimeoutSeconds = 10
+
+	// DefaultSolanaSkipVerifyDelayMs paces the refetches that verify a would-be
+	// skipped near-tip slot before the verdict becomes final: two paced refetches
+	// give ~500ms of total backend-skew tolerance, a balance chosen to keep
+	// near-tip skip verdicts snappy while still absorbing the lag observed in
+	// the live false-skip repro. Raise it via config when provider lag is
+	// larger. Only near-tip misses already below the confirmed tip enter
+	// verification, so this default never touches steady-state indexing.
+	DefaultSolanaSkipVerifyDelayMs = 250
 )
 
 // SolanaConfig represents Solana node configuration. It is consumed by the
@@ -48,6 +57,12 @@ type SolanaConfig struct {
 	// DialTimeoutSeconds bounds the startup RPC/WS dial phase when positive.
 	// 0 or negative = DefaultSolanaDialTimeoutSeconds (env: SOLANA_DIAL_TIMEOUT_SECONDS).
 	DialTimeoutSeconds int `yaml:"dial_timeout_seconds"`
+	// SkipVerifyDelayMs paces the refetches that verify a would-be skipped
+	// near-tip slot before the permanent-skip verdict: slots above the tip wait
+	// in the processor's not-found loop and misses far below the tip bypass
+	// verification, so this knob never touches steady-state indexing.
+	// 0 or negative = DefaultSolanaSkipVerifyDelayMs (env: SOLANA_SKIP_VERIFY_DELAY_MS).
+	SkipVerifyDelayMs int `yaml:"skip_verify_delay_ms"`
 }
 
 // RewardsEnabled reports whether block rewards should be fetched. A nil
@@ -65,6 +80,9 @@ func applySolanaDefaults(cfg *Config) {
 	}
 	if cfg.Solana.DialTimeoutSeconds <= 0 {
 		cfg.Solana.DialTimeoutSeconds = DefaultSolanaDialTimeoutSeconds
+	}
+	if cfg.Solana.SkipVerifyDelayMs <= 0 {
+		cfg.Solana.SkipVerifyDelayMs = DefaultSolanaSkipVerifyDelayMs
 	}
 }
 
@@ -115,6 +133,11 @@ func applySolanaEnvOverrides(cfg *Config) {
 	if solanaDialTimeout := os.Getenv("SOLANA_DIAL_TIMEOUT_SECONDS"); solanaDialTimeout != "" {
 		if n, err := strconv.Atoi(solanaDialTimeout); err == nil {
 			cfg.Solana.DialTimeoutSeconds = n
+		}
+	}
+	if solanaSkipVerifyDelay := os.Getenv("SOLANA_SKIP_VERIFY_DELAY_MS"); solanaSkipVerifyDelay != "" {
+		if n, err := strconv.Atoi(solanaSkipVerifyDelay); err == nil {
+			cfg.Solana.SkipVerifyDelayMs = n
 		}
 	}
 }

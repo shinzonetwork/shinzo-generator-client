@@ -56,15 +56,16 @@ defradb:
     value_log_file_size_mb: 128      # Size of each vlog file (smaller = more effective GC)
 # The geth section name is historical. The Generator is chain-agnostic and accepts any compatible JSON-RPC and WebSocket endpoint, not just Geth.
 solana:
-  rpc_url: "${SOLANA_RPC_URL}"    # Solana JSON-RPC endpoint (env: SOLANA_RPC_URL)
-  ws_url: "${SOLANA_WS_URL}"     # Solana WebSocket endpoint (env: SOLANA_WS_URL)
-  api_key: "${SOLANA_API_KEY}"
-  api_key_type: "${SOLANA_API_KEY_TYPE}"
-  archive_rpc_url: "${SOLANA_ARCHIVE_RPC_URL}"   # Optional archive endpoint for historical backfill below the full-node ledger floor (env: SOLANA_ARCHIVE_RPC_URL)
+  rpc_url: ""    # Solana JSON-RPC endpoint (env: SOLANA_RPC_URL)
+  ws_url: ""     # Solana WebSocket endpoint (env: SOLANA_WS_URL)
+  api_key: ""    # Solana endpoint API key (env: SOLANA_API_KEY)
+  api_key_type: "" # Solana endpoint API key type (env: SOLANA_API_KEY_TYPE)
+  archive_rpc_url: ""   # Optional archive endpoint for historical backfill below the full-node ledger floor (env: SOLANA_ARCHIVE_RPC_URL)
   commitment: "confirmed"   # "confirmed" (default) or "finalized"; block RPC methods reject "processed" (env: SOLANA_COMMITMENT)
   max_supported_transaction_version: 1  # Passed to getBlock; blocks with versioned (v0+) txs fail with RPC error -32015 without it
   rewards: true  # Fetch per-block rewards; omit (or nil) = enabled
-  dial_timeout_seconds: 10     # Positive: bounds the startup RPC/WS dial (seconds); 0 or negative = unbounded
+  dial_timeout_seconds: 10     # Positive: bounds the startup RPC/WS dial (seconds); 0 or negative = 10s default
+  skip_verify_delay_ms: 250    # Paces the refetches that verify a would-be skipped near-tip slot before the verdict (env: SOLANA_SKIP_VERIFY_DELAY_MS); 0 or negative = 250ms default
 indexer:
   start_height: 0           # 0 = auto-detect from chain tip; set a block number to start from a specific height
   concurrent_blocks: 1      # Number of blocks to process concurrently

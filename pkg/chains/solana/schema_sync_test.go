@@ -42,6 +42,7 @@ func TestSolanaFieldNamesMatchCollectionSDL(t *testing.T) {
 
 		// Transaction document.
 		{file: transactionCollectionFile, field: SignatureFieldName},
+		{file: transactionCollectionFile, field: TransactionIndexFieldName},
 		{file: transactionCollectionFile, field: VersionFieldName},
 		{file: transactionCollectionFile, field: ErrFieldName},
 		{file: transactionCollectionFile, field: FeeFieldName},

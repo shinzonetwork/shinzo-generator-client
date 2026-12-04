@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/utils"
 
 	"github.com/gagliardetto/solana-go/rpc/ws"
 )
@@ -267,7 +268,9 @@ func (n *slotNotifier) run(parent context.Context) {
 			sub, err = subscriber.SlotSubscribe()
 			if err == nil {
 				backoff = reconnectBackoffBaseVar
-				logger.Sugar.Infof("slot notifications active (%s)", n.url)
+				// The endpoint may carry the api key in its query string or
+				// userinfo, so the log shows scheme://host only.
+				logger.Sugar.Infof("slot notifications active (%s)", utils.RedactEndpoint(n.url))
 				n.consume(ctx, sub)
 			}
 			subscriber.Close()
