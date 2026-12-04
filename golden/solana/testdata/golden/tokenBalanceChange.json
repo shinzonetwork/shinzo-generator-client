@@ -24,17 +24,6 @@
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
-    "mint": "2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH",
-    "owner": "D5YqVMoSxnqeZAKAUUE1Dm3bmjtdxQ5DCF356ozqN9cM",
-    "postAmount": "132957600",
-    "preAmount": "132957600",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "43KMpuE9MjgJTV2HjLvexps2kowZJSSrCiAah3dogDHa",
-    "transactionSignature": "5kHyCWgietDiWnqQbYXBW4ZoAc4JxKrHSfjgNCUaWdpWqoxKKZy5jBCgfEX3yi7qCsvexpB41EL16X3T1mTDVrHk"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
     "mint": "2vZ53bpWPMJkQgVSqjSLevMBXEzrkh1QVPvKCiEHun7D",
     "owner": "24nWgVn3vFk3mcTyeYNScpP2bhZzzYoM5Jratr2i3rXm",
     "postAmount": "1",
@@ -64,215 +53,6 @@
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "BWCHEePgRE85SwJboU53XcabSuGVxrvfiKTYMrzgbBz2",
     "transactionSignature": "5kHyCWgietDiWnqQbYXBW4ZoAc4JxKrHSfjgNCUaWdpWqoxKKZy5jBCgfEX3yi7qCsvexpB41EL16X3T1mTDVrHk"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "2zMqyX4AYCk6mgy5UZ2S7zUaLxwERhK5WjqDzkPPbSpW",
-    "owner": "D5YqVMoSxnqeZAKAUUE1Dm3bmjtdxQ5DCF356ozqN9cM",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "C4uPJUK4a8U6sc8jSzqhaGMdCvcob6f1vYnqBFaFnGfp",
-    "transactionSignature": "5kHyCWgietDiWnqQbYXBW4ZoAc4JxKrHSfjgNCUaWdpWqoxKKZy5jBCgfEX3yi7qCsvexpB41EL16X3T1mTDVrHk"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "9LXVVAWBkSjNVChAuWTUvX5p182fgaD1sR1dWCo2qcGD",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "ezyrb1dU7Zkr8bfFE5chcMMJRFaz6E5CsBfLsiV9tPf",
-    "transactionSignature": "3AaxHcCZWHpj3FzK9nJ5fjPef3bkUQLoTsvoE13Aev5QQmCQaDviUpMjmH5XCagvzLDNPGncBjyTpeYuhZGunmKX"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "9LXVVAWBkSjNVChAuWTUvX5p182fgaD1sR1dWCo2qcGD",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "ezyrb1dU7Zkr8bfFE5chcMMJRFaz6E5CsBfLsiV9tPf",
-    "transactionSignature": "3ECzfsdgvKzHpWWWGjrL8vQN6BcBxvvggDbPqWGEWMN6rKNdCCTuQFva2FYkM2yusBKbjb8Q2jFQEzFQ6wWxTSXY"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "9LXVVAWBkSjNVChAuWTUvX5p182fgaD1sR1dWCo2qcGD",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "ezyrb1dU7Zkr8bfFE5chcMMJRFaz6E5CsBfLsiV9tPf",
-    "transactionSignature": "5Y8YTCEA5hzqNUWtTrVJTRLKnCxEXcfR1bn5tn9Sszs8Hhp8SPdSiMhXQXP1yAkzSzKJBpcNzfg3RrahfKG4yZaz"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "9LXVVAWBkSjNVChAuWTUvX5p182fgaD1sR1dWCo2qcGD",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "ezyrb1dU7Zkr8bfFE5chcMMJRFaz6E5CsBfLsiV9tPf",
-    "transactionSignature": "5osQU9KrsRW9GZnMoPk33R9oo7U9kw2LN172wz3XZprmpNzbVncHPH1LTLRrMB1gthEY5RpYzx6iGxD6qn5FRD9j"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "9LXVVAWBkSjNVChAuWTUvX5p182fgaD1sR1dWCo2qcGD",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "ezyrb1dU7Zkr8bfFE5chcMMJRFaz6E5CsBfLsiV9tPf",
-    "transactionSignature": "pwxfqE1w3gCucGV6SbwiVG5tuQoca8Mtz7xCBGd5CL8ktFsMLf6ve3NR7gzJbkRcuNMpudidfVLHssjfMZXi4wV"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "2JiW71SFd25XFEsjv7J3jgLLU8w5xcjpp4FWcvHFmmx8QBPiynTc3pPW57wZadudDsyEr8x79L2iHjLVEqWEPcnA"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "2KiARLe8b1tqNKzwdXuxoiFPZ17AEW1zxC5awJoqhTEWzbAU4MzW6UDW6gBbSJvwsWxWdS7hEj12SrvJjk2vDEjV"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "3AaxHcCZWHpj3FzK9nJ5fjPef3bkUQLoTsvoE13Aev5QQmCQaDviUpMjmH5XCagvzLDNPGncBjyTpeYuhZGunmKX"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "3ECzfsdgvKzHpWWWGjrL8vQN6BcBxvvggDbPqWGEWMN6rKNdCCTuQFva2FYkM2yusBKbjb8Q2jFQEzFQ6wWxTSXY"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "3dyJxJsWg69VZ68bDiDHsctQ3F9ZebMrofYT2XPAvCkVDzSuuABs2uZEN19zQDb8YxCd1kzZa7NqcRruhybV63TR"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "48N9cyRRAyyYBB6aDfBvHUpes8MCBcx18L6ZSr9f33ThTn7aGaYVVJCP93GVjRReFxfAAFbaKsxqbUVuXoMv4jFk"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "4QcwLuNbDaxHQ6ig1i3yK9Hj46u3DgVkoUPs6ZJxhMA36XCZJHAGR4JFn4PWM4zBQAacWKyHWfaEAXXu3PYv5yLE"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "5NKxLgk3riUYQxMVBCVMiXxyCzSrvfUigJ81XpBD9YsfGghjc2KsJVc41S9fDjeFRzVYbGher4o1Wuit2Qpdcrk8"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "5Y8YTCEA5hzqNUWtTrVJTRLKnCxEXcfR1bn5tn9Sszs8Hhp8SPdSiMhXQXP1yAkzSzKJBpcNzfg3RrahfKG4yZaz"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "5osQU9KrsRW9GZnMoPk33R9oo7U9kw2LN172wz3XZprmpNzbVncHPH1LTLRrMB1gthEY5RpYzx6iGxD6qn5FRD9j"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "GbT7jAJZByACdyLiAoA5xd2qetJMzaUEXyTm3sYrfe4Hxf3cBMYU3wUteAQm2Y4yqsVXpKm1EJMtPSZhAny3S6s"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "MbXgYovxJGPPHxjbwyiKBrLRdRfq4wr2Dz2uD6FMf6kT7Nh6vPq1hnk8F91wwTsXfGwBZfNZKsRzAXbKtzFAqf4"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "4rqiRFtrjFU9xztdGvo9DT3a3YXKupaSFDbif6Pypump",
-    "owner": "F5EiFkGSGt6f3TDeXJVy3tavbAdJtgRhpiRYbsHaqPeY",
-    "postAmount": "900014883372871",
-    "preAmount": "900014883372871",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "FsXnFJm9NUX48PzAZYzYKqqnzNDtNaB1PKTcfWij9NQN",
-    "transactionSignature": "pwxfqE1w3gCucGV6SbwiVG5tuQoca8Mtz7xCBGd5CL8ktFsMLf6ve3NR7gzJbkRcuNMpudidfVLHssjfMZXi4wV"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -454,17 +234,6 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "7KDhKE8SQmGUR6wAp8HJYwBs4S8N9TJ9x7k7AfAQqyjc",
-    "owner": "8N3GDaZ2iwN65oxVatKTLPNooAVUJTbfiVJ1ahyqwjSk",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "BUg2a3Mtg5Mui72nUHFGhZoSAXMAmxQ4sG2MUo5B54Rk",
-    "transactionSignature": "aLqT5ybbjYX18K5JdSMJCZfr1wHcMrozbhgFG3d2euGT7JeXkkQKndrXZkAZeZP9pMvpNzFME1hfEB8GYEETeer"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "7KDhKE8SQmGUR6wAp8HJYwBs4S8N9TJ9x7k7AfAQqyjc",
     "owner": "EHAAiTxcdDwQ3U4bU6YcMsQGaekdzLS3B5SmYo46kJtL",
     "postAmount": "2155627296625",
     "preAmount": "2152093063181",
@@ -586,17 +355,6 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "7sf8dMoH68zJkTGBkqNH5LYC3qakL6nLy1YYmiLPpump",
-    "owner": "8N3GDaZ2iwN65oxVatKTLPNooAVUJTbfiVJ1ahyqwjSk",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "EjDS9Rv6nKNRGXy3hLuEwNVJuds7KAPsd5JBfE2TKjLy",
-    "transactionSignature": "5UaTfZLdfqvhjB3Rx8nwwLVuwPiHFaNCwKVZsLPX5RTJ9QbE8yJAFTLsF7qxFmyZfGezgn9eAt8RGizTK3urZ8cL"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "7sf8dMoH68zJkTGBkqNH5LYC3qakL6nLy1YYmiLPpump",
     "owner": "8tz6XB4nC6DjTSjYBA7E5FRChhB2v8KTSoaKhjJEbyK7",
     "postAmount": "194641703218906",
     "preAmount": "194637486372489",
@@ -629,28 +387,6 @@
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
-    "mint": "85VBFQZC9TZkfaptBWjvUw7YbZjy52A6mjtPGjstQAmQ",
-    "owner": "2XEQFsYp64YqQKQ3aQ4yjcajJyn1aq7gF7Sw7ANNfHPG",
-    "postAmount": "147704611058",
-    "preAmount": "147704611058",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "2XEQFsYp64YqQKQ3aQ4yjcajJyn1aq7gF7Sw7ANNfHPG",
-    "transactionSignature": "5p5T9mMscoGSjSRE6GSzyGAEy6UucAEJMeVfL6BgcanmUen4e59wy9sP5626hmUXbE62K3dTkWebbB9oBY2yiVyf"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "85VBFQZC9TZkfaptBWjvUw7YbZjy52A6mjtPGjstQAmQ",
-    "owner": "8nKhVcJR7pkx83TK7kv2hfphEV6BsHkb5ASRtqD9TyhE",
-    "postAmount": "21596830376",
-    "preAmount": "21596830376",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "8nKhVcJR7pkx83TK7kv2hfphEV6BsHkb5ASRtqD9TyhE",
-    "transactionSignature": "5p5T9mMscoGSjSRE6GSzyGAEy6UucAEJMeVfL6BgcanmUen4e59wy9sP5626hmUXbE62K3dTkWebbB9oBY2yiVyf"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
     "mint": "8ZZanFyAvTnHu7tarkmpSQ7koAjf5XWfhKs49FjZCSNm",
     "owner": "6WyEx5HD1RxHXDCpXjFwyMmCxSZTQ4fdUJG4o7saX6d7",
     "postAmount": "1623557430455",
@@ -668,17 +404,6 @@
     "preAmount": "8117288360527",
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "AGRrcq4pPch5Die3NoqCFRpkbPhfCFybKxHZPEB5U8wN",
-    "transactionSignature": "4qEFDbzai2gGgPmGC3Rxqf6FtEiS2MdPQi239ZzrFxMRr25y24tXkAbjUdgrmrrPy1dCMQ6wAMWrdvrNByU4rTfF"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "8ZZanFyAvTnHu7tarkmpSQ7koAjf5XWfhKs49FjZCSNm",
-    "owner": "FUBVxWEmxHbm3H9TbLgEQQ6d8bvsdw4sgkNJysFeSLRG",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "5MUaX8EJh25w66vhZsZv9U7T1szqT4PbKJY4kQtoZhJo",
     "transactionSignature": "4qEFDbzai2gGgPmGC3Rxqf6FtEiS2MdPQi239ZzrFxMRr25y24tXkAbjUdgrmrrPy1dCMQ6wAMWrdvrNByU4rTfF"
   },
   {
@@ -752,50 +477,6 @@
     "blockNumber": 474432734,
     "mint": "9Thi82KfYvfn5ad3iSL6fbLrjksFXSy2Ua45YNrapump",
     "owner": "FeDx71fvRMRyAQxdBRFYjFP3dG2VaXyc11YDuhyXaJga",
-    "postAmount": "945249428738453",
-    "preAmount": "945249428738453",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "eawVFpq9NAc6z2izuXMdDCfBdqrzCvqRM1BCRjoH7pS",
-    "transactionSignature": "2RLy9EVf6rLKGUM1obdY1TuYmRcymg8zGjhysTASRB3HCDUDyaTrKqmVsaQysRjEVFisqzvHwoF1he1eqLVVVUbb"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "9Thi82KfYvfn5ad3iSL6fbLrjksFXSy2Ua45YNrapump",
-    "owner": "FeDx71fvRMRyAQxdBRFYjFP3dG2VaXyc11YDuhyXaJga",
-    "postAmount": "945249428738453",
-    "preAmount": "945249428738453",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "eawVFpq9NAc6z2izuXMdDCfBdqrzCvqRM1BCRjoH7pS",
-    "transactionSignature": "5De1SNCYENS5nwq3JMS9myAjbeuppWtuNk8cHBkEBsEXFS7ZEZDHR1GC8HBVQ1Hq1J5tLbiHcRvgUDaov2AH6e44"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "9Thi82KfYvfn5ad3iSL6fbLrjksFXSy2Ua45YNrapump",
-    "owner": "FeDx71fvRMRyAQxdBRFYjFP3dG2VaXyc11YDuhyXaJga",
-    "postAmount": "945249428738453",
-    "preAmount": "945249428738453",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "eawVFpq9NAc6z2izuXMdDCfBdqrzCvqRM1BCRjoH7pS",
-    "transactionSignature": "ZSiYoHdhJavcLqSipjN6J8WXxJCM2KRVVuSAEDcRLYW17kfEq3dEe4zKM6c4bxHPwxZN5hQS8Qp5ZrX5zm5efDh"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "9Thi82KfYvfn5ad3iSL6fbLrjksFXSy2Ua45YNrapump",
-    "owner": "FeDx71fvRMRyAQxdBRFYjFP3dG2VaXyc11YDuhyXaJga",
-    "postAmount": "945249428738453",
-    "preAmount": "945249428738453",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "eawVFpq9NAc6z2izuXMdDCfBdqrzCvqRM1BCRjoH7pS",
-    "transactionSignature": "zLxN73ZjznAXWCVgJ1NRQHUsVgAKyTVXChxbHVPC3d2XY4U489gn58eHKWU3UXafKjPmJFiJGxuskBwdTsDuhWy"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "9Thi82KfYvfn5ad3iSL6fbLrjksFXSy2Ua45YNrapump",
-    "owner": "FeDx71fvRMRyAQxdBRFYjFP3dG2VaXyc11YDuhyXaJga",
     "postAmount": "963126839161111",
     "preAmount": "979862331964259",
     "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
@@ -812,17 +493,6 @@
     "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
     "tokenAccount": "eawVFpq9NAc6z2izuXMdDCfBdqrzCvqRM1BCRjoH7pS",
     "transactionSignature": "4MUTJ29VZVkLa7uKNhPaae3nSKzhEdPvqQL5zo1xJyqcaE7pxE8o93LaeBse8bQ8eRaLm3sjknWUgE97e1gCfnKR"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "9Thi82KfYvfn5ad3iSL6fbLrjksFXSy2Ua45YNrapump",
-    "owner": "FeDx71fvRMRyAQxdBRFYjFP3dG2VaXyc11YDuhyXaJga",
-    "postAmount": "979862331964259",
-    "preAmount": "979862331964259",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "eawVFpq9NAc6z2izuXMdDCfBdqrzCvqRM1BCRjoH7pS",
-    "transactionSignature": "3EBUiB3C1Jug698YPXtBcauKdZzx9w2vu82hJEbRfHuK6oFtTRz5xBd2tFwsnzMWLdV7yhVGtht7PsMkA9eWARNN"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -949,89 +619,12 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "CvXQ9qEriGgTbMWyF8L1U7oqn9ev8A49N1dzNE8cpump",
-    "owner": "ARu4n5mFdZogZAravu7CcizaojWnS6oqka37gdLT5SZn",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "ECL2zopVkGqmZAzHNkEg6Ek3c6Ub4aDd8KUZg6T6WbHU",
-    "transactionSignature": "5gpsxFKYGdXP7KXLSSMeQcwzC2eGmAxubHZwzMf9KJb43kMmAb4X49xMxsLeWyFnyqg4ztbaaXnY3yKKKVWGdBue"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "CvXQ9qEriGgTbMWyF8L1U7oqn9ev8A49N1dzNE8cpump",
     "owner": "YAuaVEoVUE4y2KPFNQht11c5jgwoyYiDqaZeagVgyG4",
     "postAmount": "83785600865341",
     "preAmount": "83814460212199",
     "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
     "tokenAccount": "3afwPjEuJh7Wm2vdNyTyvFGKSoGMU4G63YUUNfn24UZT",
     "transactionSignature": "5gpsxFKYGdXP7KXLSSMeQcwzC2eGmAxubHZwzMf9KJb43kMmAb4X49xMxsLeWyFnyqg4ztbaaXnY3yKKKVWGdBue"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "DasQw3sDYD3so85GZkGcAotWnFae1LYsN7U9cVj75Z2m",
-    "owner": "5NjZwH4bkjHt92rY6NfPWTmgptt8MAeF4ZBFLbUaxL55",
-    "postAmount": "823010309326385",
-    "preAmount": "823010309326385",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "7P2Pe1RA4KHeYtWk8tiGLmpUTiFnRjgDJDutRq55RA8M",
-    "transactionSignature": "22dqgtdogajkJmDQugEBuRCaUkhMi2zsFyNdcgMKwdxBA4gc9HQS8KKoFFSSrKF3txJqUkS4RscAd63HekqemBvm"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "DasQw3sDYD3so85GZkGcAotWnFae1LYsN7U9cVj75Z2m",
-    "owner": "5NjZwH4bkjHt92rY6NfPWTmgptt8MAeF4ZBFLbUaxL55",
-    "postAmount": "823010309326385",
-    "preAmount": "823010309326385",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "7P2Pe1RA4KHeYtWk8tiGLmpUTiFnRjgDJDutRq55RA8M",
-    "transactionSignature": "3ggdn6rkzUrQg5GMUEPx6hNDrhZSDBugTJQZnU9mdeoKfVa9rhyRHni9F9rGmptFeZUpjnFhd7nWU4D2wuHtXwMD"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "DasQw3sDYD3so85GZkGcAotWnFae1LYsN7U9cVj75Z2m",
-    "owner": "5NjZwH4bkjHt92rY6NfPWTmgptt8MAeF4ZBFLbUaxL55",
-    "postAmount": "823010309326385",
-    "preAmount": "823010309326385",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "7P2Pe1RA4KHeYtWk8tiGLmpUTiFnRjgDJDutRq55RA8M",
-    "transactionSignature": "5s3cgXwQRMqHBg9rNA2K6fiBoJxUB7yJpHh7D8g7ZoH8aTDGkurqWNYwUBh82jCHx6n1XzDay1K2Wg4PnsfYfdiA"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "DasQw3sDYD3so85GZkGcAotWnFae1LYsN7U9cVj75Z2m",
-    "owner": "DDb4vLEkQs78Zs8yxsZuKFAG8C85k5cFmevbMjXxphkK",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "sA3W65q646Qx4u3xfWtcNF6PUG2ePNAiyMn8a6in4X4",
-    "transactionSignature": "22dqgtdogajkJmDQugEBuRCaUkhMi2zsFyNdcgMKwdxBA4gc9HQS8KKoFFSSrKF3txJqUkS4RscAd63HekqemBvm"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "DasQw3sDYD3so85GZkGcAotWnFae1LYsN7U9cVj75Z2m",
-    "owner": "DDb4vLEkQs78Zs8yxsZuKFAG8C85k5cFmevbMjXxphkK",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "sA3W65q646Qx4u3xfWtcNF6PUG2ePNAiyMn8a6in4X4",
-    "transactionSignature": "3ggdn6rkzUrQg5GMUEPx6hNDrhZSDBugTJQZnU9mdeoKfVa9rhyRHni9F9rGmptFeZUpjnFhd7nWU4D2wuHtXwMD"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "DasQw3sDYD3so85GZkGcAotWnFae1LYsN7U9cVj75Z2m",
-    "owner": "DDb4vLEkQs78Zs8yxsZuKFAG8C85k5cFmevbMjXxphkK",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "sA3W65q646Qx4u3xfWtcNF6PUG2ePNAiyMn8a6in4X4",
-    "transactionSignature": "5s3cgXwQRMqHBg9rNA2K6fiBoJxUB7yJpHh7D8g7ZoH8aTDGkurqWNYwUBh82jCHx6n1XzDay1K2Wg4PnsfYfdiA"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -1124,28 +717,6 @@
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
-    "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
-    "owner": "FUBVxWEmxHbm3H9TbLgEQQ6d8bvsdw4sgkNJysFeSLRG",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "6kTAERb5ivgZEtyyTE3NYz9GtSw3hUDV1ZJPFhizreHE",
-    "transactionSignature": "4qEFDbzai2gGgPmGC3Rxqf6FtEiS2MdPQi239ZzrFxMRr25y24tXkAbjUdgrmrrPy1dCMQ6wAMWrdvrNByU4rTfF"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
-    "owner": "FUBVxWEmxHbm3H9TbLgEQQ6d8bvsdw4sgkNJysFeSLRG",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "6kTAERb5ivgZEtyyTE3NYz9GtSw3hUDV1ZJPFhizreHE",
-    "transactionSignature": "5A7ioWG7Ry4DAE3qD64m4oY4KtVdwXgWxSUfGnuwvH4hAcrjGZFmtnLHSHZQLc9NMt6wqrcwChk7vGjkJBum8Bi5"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
     "mint": "DksT6u5GDTtZJ1Pq2mDQMmTkqNNPYdLAWKnWd3Dy4Jqh",
     "owner": "3BpXnfJaUTiwXnJNe7Ej1rcbzqTTQUvLShZaWazebsVR",
     "postAmount": "1268425994842",
@@ -1163,17 +734,6 @@
     "preAmount": "895946819160953",
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "3C5Gy8fiaxzowddZtyb49wXbucAP6MR31LMwFSmC251r",
-    "transactionSignature": "5kfempuP74x4zyxQq3T62X5v8gfaSyWJtF7zE7HYoQCyoLCooVG8XMoPXG8PUMxY6PjA9swtQWUZoUiyYcJfXsYG"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "DksT6u5GDTtZJ1Pq2mDQMmTkqNNPYdLAWKnWd3Dy4Jqh",
-    "owner": "8N3GDaZ2iwN65oxVatKTLPNooAVUJTbfiVJ1ahyqwjSk",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "EAeT9MNwihv4efNU1saHLACAuNBv62GYLWKLiLeoTyV3",
     "transactionSignature": "5kfempuP74x4zyxQq3T62X5v8gfaSyWJtF7zE7HYoQCyoLCooVG8XMoPXG8PUMxY6PjA9swtQWUZoUiyYcJfXsYG"
   },
   {
@@ -1257,17 +817,6 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    "owner": "3LaJG6DG9Vz7oGLWRA5izjykfRZr4fXZbXH1GMng3eyz",
-    "postAmount": "1026444987",
-    "preAmount": "1026444987",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "3LaJG6DG9Vz7oGLWRA5izjykfRZr4fXZbXH1GMng3eyz",
-    "transactionSignature": "5p5T9mMscoGSjSRE6GSzyGAEy6UucAEJMeVfL6BgcanmUen4e59wy9sP5626hmUXbE62K3dTkWebbB9oBY2yiVyf"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     "owner": "4s9syh2a68oUBxQCHzHinHRkrYHEGNUErAUsqMVDcR1n",
     "postAmount": "54919505",
     "preAmount": "54829505",
@@ -1312,28 +861,6 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    "owner": "6KzHa7L1MDTkaUb4qGiJqMvnmAy1qztGDeLvSHdS9ooU",
-    "postAmount": "480528776612",
-    "preAmount": "480528776612",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "6KzHa7L1MDTkaUb4qGiJqMvnmAy1qztGDeLvSHdS9ooU",
-    "transactionSignature": "5p5T9mMscoGSjSRE6GSzyGAEy6UucAEJMeVfL6BgcanmUen4e59wy9sP5626hmUXbE62K3dTkWebbB9oBY2yiVyf"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    "owner": "6aQtW5iAbWYnymVJHPSUPM44dC1XDE7B4TjHrFGoTZm6",
-    "postAmount": "35378",
-    "preAmount": "35378",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "E1mSWaVKrup8cKeeYJbMzouafH3vwC6APzZZRq3We2kQ",
-    "transactionSignature": "4isNK4oVfiYFrdQbQHfotYJsdYqXtai7aTh8jNJWZGipXx51o7KkYMsoKDun1eCpPKFDEcN8XW7taS5iaRV8Z7SQ"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     "owner": "6zmjxLqjE8ZZRT4zQg3GDSkMQGP3u88M52LaZoz5DUtQ",
     "postAmount": "211131490",
     "preAmount": "1145927451",
@@ -1362,17 +889,6 @@
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "DZmChw2RFmfThNYw8rKrffSRQVUqtRSzM4u27CVekT9X",
     "transactionSignature": "5gpsxFKYGdXP7KXLSSMeQcwzC2eGmAxubHZwzMf9KJb43kMmAb4X49xMxsLeWyFnyqg4ztbaaXnY3yKKKVWGdBue"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    "owner": "8FnX3xo2yYw3EUE6w3nQA4GfXGS9wpK6oj3veJpbFzLo",
-    "postAmount": "2743745764568",
-    "preAmount": "2743745764568",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "2Y7HATmn9aJBcxCskE5V2U2epmjvkZmB51zTJBbhj4cU",
-    "transactionSignature": "BxYBWbDeShYiF4zSkEaZwDNSJWFPnmkZ89VWNnPyreT9NCWzTZRru8buqHAesXpxpf7Tu4nbd9qGK4K1si4QyUh"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -1422,28 +938,6 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    "owner": "AAdYHqZc8PCefVsYPhDsTiAWJoT2bwLkmTBwsfax9Wxc",
-    "postAmount": "2200",
-    "preAmount": "2200",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "ExgHZewuhgcLC6KLa8S4sf6hcvLqKQFyFwR4aKYptdcs",
-    "transactionSignature": "549BgYV8C3CGaQwrnrnKRsEeHDR86dVA6GVpXtq6Ce2QJTHq97XRrALs1rW63xVWx6dcnMwweuDsmvT6komVFSh5"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    "owner": "ARu4n5mFdZogZAravu7CcizaojWnS6oqka37gdLT5SZn",
-    "postAmount": "313327530",
-    "preAmount": "313327530",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "8XrtGP8RG33AnrN2yJ6H3gnXPNQ3dYXKqM72bpzhcsd6",
-    "transactionSignature": "5gpsxFKYGdXP7KXLSSMeQcwzC2eGmAxubHZwzMf9KJb43kMmAb4X49xMxsLeWyFnyqg4ztbaaXnY3yKKKVWGdBue"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     "owner": "C1xQXUee1Kak7ANhGJ9d1XPHdwSdJjF1WVNQaAWYvCdG",
     "postAmount": "1084730951",
     "preAmount": "149934990",
@@ -1472,28 +966,6 @@
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "2WLWEuKDgkDUccTpbwYp1GToYktiSB1cXvreHUwiSUVP",
     "transactionSignature": "2J5axAt3N2RqT7FbtjLVTQbBdnuEdKwHYWb3Bk1fJhNrgdteabKEYHAX6qtfbCQsKbf4pcEr4HwWuNejBjEWq5oU"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    "owner": "D5YqVMoSxnqeZAKAUUE1Dm3bmjtdxQ5DCF356ozqN9cM",
-    "postAmount": "6656693394",
-    "preAmount": "6656693394",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "3nnVbsCfN1mwUk2XSLCnjzY3bDDTdzpnKjvRmd8nESS2",
-    "transactionSignature": "5kHyCWgietDiWnqQbYXBW4ZoAc4JxKrHSfjgNCUaWdpWqoxKKZy5jBCgfEX3yi7qCsvexpB41EL16X3T1mTDVrHk"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    "owner": "D5trkFE3C7QeyFATEWjEHyKXXXSGpggbP7V9SMWwVBkz",
-    "postAmount": "173346567759",
-    "preAmount": "173346567759",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "D5trkFE3C7QeyFATEWjEHyKXXXSGpggbP7V9SMWwVBkz",
-    "transactionSignature": "BxYBWbDeShYiF4zSkEaZwDNSJWFPnmkZ89VWNnPyreT9NCWzTZRru8buqHAesXpxpf7Tu4nbd9qGK4K1si4QyUh"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -1538,17 +1010,6 @@
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "6JQxwak5bkBzCM9kG5kvX9VDThAZaegg4Uhrcz5yG8re",
     "transactionSignature": "4puBeTN3MvK5kBpzzy8NB9M2mdeCm1AXdLH4C7rCBKTk8KFuQwniQhbfX3Zgfvo6bGRDrv8yBnYg7WaTpcEj9qv6"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    "owner": "FUBVxWEmxHbm3H9TbLgEQQ6d8bvsdw4sgkNJysFeSLRG",
-    "postAmount": "3595413086",
-    "preAmount": "3595413086",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "5Z8rYhZ8C2q2yBsb6xbdgojXqVyHEz1ue73VfciPCxeS",
-    "transactionSignature": "5A7ioWG7Ry4DAE3qD64m4oY4KtVdwXgWxSUfGnuwvH4hAcrjGZFmtnLHSHZQLc9NMt6wqrcwChk7vGjkJBum8Bi5"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -1609,17 +1070,6 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    "owner": "GMCJvYGf5Ex2ARiMquaBDqU6iKM8uiEQkB8jCnoNfHpC",
-    "postAmount": "369238449078",
-    "preAmount": "369238449078",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "EunHLeqeJKvxnCPQSytnBP63HJVk2fbHceiKKpngyAo8",
-    "transactionSignature": "BxYBWbDeShYiF4zSkEaZwDNSJWFPnmkZ89VWNnPyreT9NCWzTZRru8buqHAesXpxpf7Tu4nbd9qGK4K1si4QyUh"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     "owner": "GWDiHAMNNuLfADFcyP2tfcoWSWPc3p4rb9zEF4GGuqet",
     "postAmount": "91802394",
     "preAmount": "72108039",
@@ -1658,17 +1108,6 @@
     "preAmount": "1459751539778",
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "HrTf9CzXR1dRH4Sof5QrpmGWwpwAf3qZzwCsEjQpXcSq",
-    "transactionSignature": "5gpsxFKYGdXP7KXLSSMeQcwzC2eGmAxubHZwzMf9KJb43kMmAb4X49xMxsLeWyFnyqg4ztbaaXnY3yKKKVWGdBue"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
-    "owner": "ARu4n5mFdZogZAravu7CcizaojWnS6oqka37gdLT5SZn",
-    "postAmount": "444261862",
-    "preAmount": "444261862",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "4CqpDzLQZJemtge58uX9dwVi8nvKXHVynVubCsLtctur",
     "transactionSignature": "5gpsxFKYGdXP7KXLSSMeQcwzC2eGmAxubHZwzMf9KJb43kMmAb4X49xMxsLeWyFnyqg4ztbaaXnY3yKKKVWGdBue"
   },
   {
@@ -1791,17 +1230,6 @@
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "CsDLPvWtEm5hZHVzPwxsZaurz19Lu4aGWo6twx65tZ1r",
     "transactionSignature": "3TMsVcBUAWumdoXyMUH4R2G93dYVLL9CNPm8mCRdZDLPgfEKkVwekrs16htNVdBa53ekGGpKdEejtbF2n4KAUnsJ"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "2aSWZ3QXsNLVVBr1UB1HxSw7sqMRR2pv2qa5ohsTi5Gp",
-    "postAmount": "626026000",
-    "preAmount": "626026000",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "CsDLPvWtEm5hZHVzPwxsZaurz19Lu4aGWo6twx65tZ1r",
-    "transactionSignature": "4MUTJ29VZVkLa7uKNhPaae3nSKzhEdPvqQL5zo1xJyqcaE7pxE8o93LaeBse8bQ8eRaLm3sjknWUgE97e1gCfnKR"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -2016,17 +1444,6 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "So11111111111111111111111111111111111111112",
-    "owner": "6wWVbLeHDVHvCCsLprB85jkbU1JhS9VezABT2ZZFJ5BB",
-    "postAmount": "2833152016347",
-    "preAmount": "2833152016347",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "6wWVbLeHDVHvCCsLprB85jkbU1JhS9VezABT2ZZFJ5BB",
-    "transactionSignature": "BxYBWbDeShYiF4zSkEaZwDNSJWFPnmkZ89VWNnPyreT9NCWzTZRru8buqHAesXpxpf7Tu4nbd9qGK4K1si4QyUh"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
     "owner": "7TdsEEykvs6xJt5w1dDHyY5kxM6xfUoGUTgTT8AVsXwN",
     "postAmount": "162411050909",
     "preAmount": "162413680704",
@@ -2055,17 +1472,6 @@
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "ATRsNGv2nDw7hSMfkUTBoVUDsFDwN7po7KbecyiGWNB4",
     "transactionSignature": "4isNK4oVfiYFrdQbQHfotYJsdYqXtai7aTh8jNJWZGipXx51o7KkYMsoKDun1eCpPKFDEcN8XW7taS5iaRV8Z7SQ"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "8FnX3xo2yYw3EUE6w3nQA4GfXGS9wpK6oj3veJpbFzLo",
-    "postAmount": "20113633905578",
-    "preAmount": "20113633905578",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "ATRsNGv2nDw7hSMfkUTBoVUDsFDwN7po7KbecyiGWNB4",
-    "transactionSignature": "BxYBWbDeShYiF4zSkEaZwDNSJWFPnmkZ89VWNnPyreT9NCWzTZRru8buqHAesXpxpf7Tu4nbd9qGK4K1si4QyUh"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -2160,33 +1566,11 @@
     "blockNumber": 474432734,
     "mint": "So11111111111111111111111111111111111111112",
     "owner": "A7hAgCzFw14fejgCp387JUJRMNyz4j89JKnhtKU8piqW",
-    "postAmount": "56452076",
-    "preAmount": "56452076",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "qkYdTGRPHbWTWuBMz45bCiU6a23axRqf6sBHm9295WY",
-    "transactionSignature": "2dWtggDxz2yLAyeqUi4iWDVsHoZjBnqG9NbEUCDfQmLDQs8cLJubcBwkuGkcDAyKU4SLsfTkPpw19nRnS1dniXjD"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "A7hAgCzFw14fejgCp387JUJRMNyz4j89JKnhtKU8piqW",
     "postAmount": "56453180",
     "preAmount": "56452076",
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "qkYdTGRPHbWTWuBMz45bCiU6a23axRqf6sBHm9295WY",
     "transactionSignature": "32osmHAUbEysW7hCQBUwsMZbeDAf65yT3ReJay4e8km4rHhqMKqpJfKqJMojGjaMZDRrmRDwp6CrsP2gC7wdp7X8"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "AAdYHqZc8PCefVsYPhDsTiAWJoT2bwLkmTBwsfax9Wxc",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "w3W33EoaPZRRUQLd8SUHUJe9Y1Xxea2kvT4hhmEtGjK",
-    "transactionSignature": "549BgYV8C3CGaQwrnrnKRsEeHDR86dVA6GVpXtq6Ce2QJTHq97XRrALs1rW63xVWx6dcnMwweuDsmvT6komVFSh5"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -2231,17 +1615,6 @@
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "PjbKLtuhFbSK8aNnqZwarF7bp41PWqAZpqjmq4vupLN",
     "transactionSignature": "2ThiJTuSRGbjN3LomWsFvcqg9cK1tkcJr5SJ13NZLpqCTYiA1Sdd2RDnut7S9eiWgQJd2RCphp7ynetzKhCKKdPe"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "ARu4n5mFdZogZAravu7CcizaojWnS6oqka37gdLT5SZn",
-    "postAmount": "7759791411",
-    "preAmount": "7759791411",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "DT2krA8vSP96D68nH86eAztZHVM18YB5i4gDXjLBDXm7",
-    "transactionSignature": "5gpsxFKYGdXP7KXLSSMeQcwzC2eGmAxubHZwzMf9KJb43kMmAb4X49xMxsLeWyFnyqg4ztbaaXnY3yKKKVWGdBue"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -2352,17 +1725,6 @@
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "4u9WzQG1bjZFQcJFgKF8AUQ3Qh6bWD1GM6YJg7GwCYHo",
     "transactionSignature": "2xn9ZDsmfZRGVybDz9rvkXkG3kVyA7BYADD3Wo8i6RePAUubY8U6wgxDPW8Mc3D23VLztnoS3pY2pMmzL5y2RHBq"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "D5YqVMoSxnqeZAKAUUE1Dm3bmjtdxQ5DCF356ozqN9cM",
-    "postAmount": "32917176486",
-    "preAmount": "32917176486",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "EW9diL91VgHY5i9qYScz53W3PihQPSnPoMtAKCo1Bs7J",
-    "transactionSignature": "5kHyCWgietDiWnqQbYXBW4ZoAc4JxKrHSfjgNCUaWdpWqoxKKZy5jBCgfEX3yi7qCsvexpB41EL16X3T1mTDVrHk"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -2610,17 +1972,6 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "So11111111111111111111111111111111111111112",
-    "owner": "GMCJvYGf5Ex2ARiMquaBDqU6iKM8uiEQkB8jCnoNfHpC",
-    "postAmount": "4589022402175",
-    "preAmount": "4589022402175",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "8ncU5YW1CQwvr4gs7buH57bW58e86TDau4STrCJBuz8z",
-    "transactionSignature": "BxYBWbDeShYiF4zSkEaZwDNSJWFPnmkZ89VWNnPyreT9NCWzTZRru8buqHAesXpxpf7Tu4nbd9qGK4K1si4QyUh"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
     "owner": "GWDiHAMNNuLfADFcyP2tfcoWSWPc3p4rb9zEF4GGuqet",
     "postAmount": "3019976547",
     "preAmount": "3289362053",
@@ -2638,17 +1989,6 @@
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "AktftA98kSWAxn6kVSoqBXBELUArjKu2H9WmKB48ULFY",
     "transactionSignature": "3TMsVcBUAWumdoXyMUH4R2G93dYVLL9CNPm8mCRdZDLPgfEKkVwekrs16htNVdBa53ekGGpKdEejtbF2n4KAUnsJ"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "GXPFM2caqTtQYC2cJ5yJRi9VDkpsYZXzYdwYpGnLmtDL",
-    "postAmount": "18704231",
-    "preAmount": "18704231",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "AktftA98kSWAxn6kVSoqBXBELUArjKu2H9WmKB48ULFY",
-    "transactionSignature": "4MUTJ29VZVkLa7uKNhPaae3nSKzhEdPvqQL5zo1xJyqcaE7pxE8o93LaeBse8bQ8eRaLm3sjknWUgE97e1gCfnKR"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -2764,78 +2104,12 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "So11111111111111111111111111111111111111112",
-    "owner": "haqq6qnVBCZt97amh9VUFZRFCkD6NJxoYifacCuqqqq",
-    "postAmount": "18785262734",
-    "preAmount": "18785262734",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "G86XSZJsWHW8p9VuCrHjoYLjnqYYR9CKKWeCss7SPPWR",
-    "transactionSignature": "cUqECqENVYentEFE92m5mSdgv1bq2b7j85K5heyedM9izkKK5ySmT1ezZACdGqs181E5Suy1Utob6wDZp6euHo9"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
     "owner": "motDkXpQ1tZi2Z7WAZBVWGY54RBBZ6D7XikZ8QQkajT",
     "postAmount": "7524050",
     "preAmount": "7435161",
     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "tokenAccount": "L7DcECUZGWEMcX1RArhgjk6GSLMw2J2LzFedDbdPQ8X",
     "transactionSignature": "2dWtggDxz2yLAyeqUi4iWDVsHoZjBnqG9NbEUCDfQmLDQs8cLJubcBwkuGkcDAyKU4SLsfTkPpw19nRnS1dniXjD"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "niggerd597QYedtvjQDVHZTCCGyJrwHNm2i49dkm5zS",
-    "postAmount": "41000000000",
-    "preAmount": "41000000000",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "CUb1dKHRBhxxx9SQ1EvdankcA3CXPjeUxST51QD8wZx2",
-    "transactionSignature": "2RLy9EVf6rLKGUM1obdY1TuYmRcymg8zGjhysTASRB3HCDUDyaTrKqmVsaQysRjEVFisqzvHwoF1he1eqLVVVUbb"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "niggerd597QYedtvjQDVHZTCCGyJrwHNm2i49dkm5zS",
-    "postAmount": "41000000000",
-    "preAmount": "41000000000",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "CUb1dKHRBhxxx9SQ1EvdankcA3CXPjeUxST51QD8wZx2",
-    "transactionSignature": "3EBUiB3C1Jug698YPXtBcauKdZzx9w2vu82hJEbRfHuK6oFtTRz5xBd2tFwsnzMWLdV7yhVGtht7PsMkA9eWARNN"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "niggerd597QYedtvjQDVHZTCCGyJrwHNm2i49dkm5zS",
-    "postAmount": "41000000000",
-    "preAmount": "41000000000",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "CUb1dKHRBhxxx9SQ1EvdankcA3CXPjeUxST51QD8wZx2",
-    "transactionSignature": "5De1SNCYENS5nwq3JMS9myAjbeuppWtuNk8cHBkEBsEXFS7ZEZDHR1GC8HBVQ1Hq1J5tLbiHcRvgUDaov2AH6e44"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "niggerd597QYedtvjQDVHZTCCGyJrwHNm2i49dkm5zS",
-    "postAmount": "41000000000",
-    "preAmount": "41000000000",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "CUb1dKHRBhxxx9SQ1EvdankcA3CXPjeUxST51QD8wZx2",
-    "transactionSignature": "ZSiYoHdhJavcLqSipjN6J8WXxJCM2KRVVuSAEDcRLYW17kfEq3dEe4zKM6c4bxHPwxZN5hQS8Qp5ZrX5zm5efDh"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "So11111111111111111111111111111111111111112",
-    "owner": "niggerd597QYedtvjQDVHZTCCGyJrwHNm2i49dkm5zS",
-    "postAmount": "41000000000",
-    "preAmount": "41000000000",
-    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "tokenAccount": "CUb1dKHRBhxxx9SQ1EvdankcA3CXPjeUxST51QD8wZx2",
-    "transactionSignature": "zLxN73ZjznAXWCVgJ1NRQHUsVgAKyTVXChxbHVPC3d2XY4U489gn58eHKWU3UXafKjPmJFiJGxuskBwdTsDuhWy"
   },
   {
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
@@ -2918,55 +2192,11 @@
     "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
     "blockNumber": 474432734,
     "mint": "imE1nbjWM9QGUzxH2WHYNjcrUqgh9tT8RFYoj9UnMj3",
-    "owner": "3U2tSmABCEnt9ePiRf2kyqgja3Bh58gtHjHvdWrZv7QF",
-    "postAmount": "11683573022",
-    "preAmount": "11683573022",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "4xneEpfn4AmrMAV6fUq9paJTCtQAgZmhA9LpxUJwEYe6",
-    "transactionSignature": "3g2dhtkZKicabyU8f2RjpPtmckMzdmdd7G2B7dYPoCgSQzaLgLZWiqyvqrZNHDFupc7iwccBmLGLZyjmu5bgapog"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "imE1nbjWM9QGUzxH2WHYNjcrUqgh9tT8RFYoj9UnMj3",
     "owner": "6M6tiX4brDLyDMRnG12vNgiYxZYRJKmweAJRrdsDhz1k",
     "postAmount": "3091902665552897",
     "preAmount": "3091203255122579",
     "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
     "tokenAccount": "7JrSyvpZ4zDLkmjZHdAkzbSRM7cRDBX5yGsQ9gjqv3mn",
-    "transactionSignature": "3g2dhtkZKicabyU8f2RjpPtmckMzdmdd7G2B7dYPoCgSQzaLgLZWiqyvqrZNHDFupc7iwccBmLGLZyjmu5bgapog"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "imE1nbjWM9QGUzxH2WHYNjcrUqgh9tT8RFYoj9UnMj3",
-    "owner": "HLnpSz9h2S4hiLQ43rnSD9XkcUThA7B8hQMKmDaiTLcC",
-    "postAmount": "146957115210822",
-    "preAmount": "146957115210822",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "A84qHXPijg3Hu4WxnuD6JFCU3mJgxCHdVqsD2sUfxqZw",
-    "transactionSignature": "3g2dhtkZKicabyU8f2RjpPtmckMzdmdd7G2B7dYPoCgSQzaLgLZWiqyvqrZNHDFupc7iwccBmLGLZyjmu5bgapog"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "imE1nbjWM9QGUzxH2WHYNjcrUqgh9tT8RFYoj9UnMj3",
-    "owner": "HLnpSz9h2S4hiLQ43rnSD9XkcUThA7B8hQMKmDaiTLcC",
-    "postAmount": "306226291841073",
-    "preAmount": "306226291841073",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "2Va4Jq5XgWxRF3THKJdnGsfsQHqvtFL1EKfqo6PKRa3V",
-    "transactionSignature": "3g2dhtkZKicabyU8f2RjpPtmckMzdmdd7G2B7dYPoCgSQzaLgLZWiqyvqrZNHDFupc7iwccBmLGLZyjmu5bgapog"
-  },
-  {
-    "blockHash": "3tgNDWyZFsJTjZvUcTu5kusy4Q9oiRiGRhizgdgYn3az",
-    "blockNumber": 474432734,
-    "mint": "imE1nbjWM9QGUzxH2WHYNjcrUqgh9tT8RFYoj9UnMj3",
-    "owner": "kassMNS15tTRwejZBkrtECwEk7ZYDeC5gMHMRGhBS1M",
-    "postAmount": "0",
-    "preAmount": "0",
-    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-    "tokenAccount": "DZGv7H9bihLjJvVvqYfL16cHkM62S4C5ni4MAcPsyvAR",
     "transactionSignature": "3g2dhtkZKicabyU8f2RjpPtmckMzdmdd7G2B7dYPoCgSQzaLgLZWiqyvqrZNHDFupc7iwccBmLGLZyjmu5bgapog"
   },
   {

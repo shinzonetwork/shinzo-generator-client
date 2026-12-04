@@ -210,10 +210,10 @@ qualifies and writes the verbatim getBlock JSON-RPC response into
 ```bash
 export SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
 export SOLANA_API_KEY=<your-endpoint-key>   # optional; header sent only when set
-make solana-golden-fetch
+mise run solana-golden-fetch
 ```
 
-`HEIGHT=<slot> make solana-golden-fetch` pins an explicit slot and skips
+`HEIGHT=<slot> mise run solana-golden-fetch` pins an explicit slot and skips
 the scan; a pinned slot still runs the suitability checks and fails loudly
 if it does not qualify. The API key is sent as the header named by
 `SOLANA_API_KEY_TYPE` (default `x-api-key`) only when set, so providers
@@ -240,7 +240,7 @@ exists (a second capture would silently turn the freeze into a
 multi-block one). To recapture deliberately:
 
 ```bash
-FORCE=1 make solana-golden-fetch
+FORCE=1 mise run solana-golden-fetch
 ```
 
 A forced run replaces the existing fixture, and the old fixture is removed
