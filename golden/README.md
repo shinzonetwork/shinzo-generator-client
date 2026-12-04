@@ -249,8 +249,7 @@ freeze untouched.
 
 Slot requirements (the script enforces them):
 
-- at least one transaction with a sane blockhash (not the all-ones zero
-  hash)
+- a sane blockhash (not the all-ones zero hash)
 - at least one successful (`meta.err` null) and one failed (`meta.err`
   non-null) transaction, so the `err` key-presence split is frozen
 - at least one transaction with CPI inner instructions

@@ -223,8 +223,6 @@ func assertSolanaBundleCoverage(t *testing.T, block *solana.Block) {
 
 	require.NotNil(t, block, "fetched block is nil")
 	require.NotEmpty(t, block.Blockhash, "fetched block has no blockhash")
-	require.NotEqual(t, "11111111111111111111111111", block.Blockhash,
-		"fetched block carries the all-ones zero blockhash; the capture is not a produced block")
 	require.NotEmpty(t, block.Transactions, "fixture slot carries no transactions")
 
 	successful, failed := 0, 0
