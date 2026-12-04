@@ -190,7 +190,10 @@ check_suitable() {
 	local blockhash
 	blockhash="$(jq -r '.result.blockhash // ""' "$block_file")"
 	[ -n "$blockhash" ] || reasons+=("no blockhash")
-	[ "$blockhash" != "11111111111111111111111111" ] || reasons+=("all-ones zero blockhash")
+	# The zero hash is base58 of 32 zero bytes: 32 ones. This is the only
+	# site that vets a blockhash against it; the freeze test trusts the
+	# already-qualified fixture and only requires a non-empty hash.
+	[ "$blockhash" != "11111111111111111111111111111111" ] || reasons+=("all-ones zero blockhash")
 
 	if [ "${#reasons[@]}" -gt 0 ]; then
 		fail_reasons "$slot" "${reasons[@]}" || return 1
