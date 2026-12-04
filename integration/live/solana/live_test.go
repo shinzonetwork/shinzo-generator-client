@@ -21,15 +21,16 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/utils"
 )
 
-// Live Solana smoke test against a real JSON-RPC endpoint (a paid mainnet
-// endpoint or the public devnet). The suite is skipped unless SOLANA_RPC_URL
-// is set; the Makefile target solana-live-test enforces the same gate with a
-// setup hint and the public devnet as the suggested free endpoint.
+// Live Solana smoke test against a real JSON-RPC endpoint. The suite is
+// skipped unless SOLANA_RPC_URL is set; the mise task solana-live-test
+// enforces the same gate.
 //
-// The chain network comes from SOLANA_LIVE_NETWORK (Devnet default) and
-// determines the collection prefix (Solana__Devnet__*). For realistic block
-// volumes point SOLANA_RPC_URL at a paid endpoint and set
-// SOLANA_LIVE_NETWORK=Mainnet.
+// The chain network comes from SOLANA_LIVE_NETWORK (Mainnet default) and
+// determines the collection prefix (Solana__Mainnet__*). Point SOLANA_RPC_URL
+// at a Mainnet endpoint: the genesis check in Connect refuses an endpoint
+// serving another cluster. The free public devnet still works as a target by
+// setting SOLANA_RPC_URL=https://api.devnet.solana.com and
+// SOLANA_LIVE_NETWORK=Devnet.
 //
 // The smoke targets only 3 slots and a tight deadline: it proves the
 // adapter wires a real endpoint into the whole pipeline, not throughput.
@@ -37,10 +38,10 @@ import (
 var (
 	solanaLiveIndexer    *solanaLiveIndexerRun
 	solanaLiveGraphqlURL string
-	solanaLiveTable      = solana.NewCollectionNames(fmt.Sprintf("Solana__%s", "Devnet"))
+	solanaLiveTable      = solana.NewCollectionNames(fmt.Sprintf("Solana__%s", "Mainnet"))
 
 	liveWarmupBudget    = 180 * time.Second
-	liveDefaultEndpoint = "https://api.devnet.solana.com"
+	liveDefaultEndpoint = "https://api.mainnet-beta.solana.com"
 
 	// liveWsEnabled records the SOLANA_WS_URL state: when set the suite runs
 	// with the hint gate active and the WS subtest exercises the
@@ -78,7 +79,7 @@ func TestMain(m *testing.M) {
 
 	network := os.Getenv("SOLANA_LIVE_NETWORK")
 	if network == "" {
-		network = "Devnet"
+		network = "Mainnet"
 	}
 	solanaLiveTable = solana.NewCollectionNames(fmt.Sprintf("Solana__%s", network))
 	liveWsEnabled = os.Getenv("SOLANA_WS_URL") != ""
@@ -135,7 +136,7 @@ func TestMain(m *testing.M) {
 		},
 		Indexer: config.IndexerConfig{
 			ConcurrentBlocks: 1,
-			BlocksPerMinute:  30, // tolerated by devnet-public rate limits
+			BlocksPerMinute:  30, // pacing the public endpoints' rate limits tolerate
 			MaxDocsPerTxn:    100,
 			HealthServerPort: -1,
 		},
@@ -280,7 +281,7 @@ func TestSolanaLiveSmoke(t *testing.T) {
 	}
 
 	// A real chain advances roughly 150 slots/min; the generous budget
-	// absorbs connect time, tip detection, and devnet rate-limit storms
+	// absorbs connect time, tip detection, and endpoint rate-limit storms
 	// without coming near the 120s suite timeout.
 	waitForSolanaLiveBlocks(t, 3, liveWarmupBudget)
 
@@ -356,8 +357,8 @@ func TestSolanaLiveSmoke(t *testing.T) {
 
 // TestSolanaLiveIndexingAdvances verifies skipped-slot handling live: the
 // stored slot count increases over an idle window and never regresses.
-// Devnet produces skipped slots constantly, so a stall is real evidence of
-// a bug; devnet rate limits may throttle progress, which only logs.
+// Real endpoints skip slots regularly, so a stall is real evidence of a
+// bug; rate limits may throttle progress, which only logs.
 func TestSolanaLiveIndexingAdvances(t *testing.T) {
 	if solanaLiveIndexer == nil {
 		t.Fatal("live smoke TestMain did not create the indexer")
@@ -381,7 +382,7 @@ func TestSolanaLiveIndexingAdvances(t *testing.T) {
 		logger.Testf("indexed %d new solana slots in 30s", final-initial)
 		return
 	}
-	logger.Test("no new slots in 30s (devnet rate limits may throttle; tolerated)")
+	logger.Test("no new slots in 30s (rate limits may throttle; tolerated)")
 }
 
 // ioLiveAll reads a whole http response body.
