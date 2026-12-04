@@ -3,7 +3,30 @@ package utils
 import (
 	"errors"
 	"net/url"
+	"regexp"
+	"strings"
 )
+
+// endpointPattern matches any http(s) or ws(s) URL embedded in a message, so
+// a credential carried in the query string or userinfo of an error's own
+// text can be rewritten through the same RedactEndpoint rules.
+//
+//nolint:gochecknoglobals // precompiled pattern, same pattern as SupportedChainAdapters
+var endpointPattern = regexp.MustCompile(`(?i)(?:https?|wss?)://[^\s"'<>]+`)
+
+// RedactURLsInMessage rewrites every endpoint URL embedded in msg down to its
+// scheme://host form via RedactEndpoint, for messages that carry URLs as
+// plain text rather than as *url.Error values. Third-party clients embed the
+// full request URL this way (e.g. a JSON-RPC client's "rpc call X() on <url>"
+// decode-failure errors), and RedactHTTPError cannot see those because no
+// *url.Error exists in their chain. Punctuation a sentence may append to a
+// URL stays outside the replacement so the message structure is preserved.
+func RedactURLsInMessage(msg string) string {
+	return endpointPattern.ReplaceAllStringFunc(msg, func(raw string) string {
+		trimmed := strings.TrimRight(raw, ".,;:)]}")
+		return RedactEndpoint(trimmed) + raw[len(trimmed):]
+	})
+}
 
 // RedactEndpoint reduces an endpoint URL to scheme://host[:port] so secrets
 // embedded in the userinfo, path, or query never reach terminal or CI logs.

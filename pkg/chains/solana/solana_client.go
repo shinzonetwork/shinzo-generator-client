@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -299,7 +300,7 @@ func (c *Client) getBlock(ctx context.Context, slot uint64, client *rpc.Client) 
 	})
 	if err != nil {
 		return nil, classifyBlockError(fmt.Errorf("getBlock %d failed: %w",
-			slot, utils.RedactHTTPError(err)))
+			slot, redactClientError(err)))
 	}
 	if out == nil {
 		// Defensive: the library converts a null result into its own
@@ -337,6 +338,33 @@ func classifyBlockError(err error) error {
 	}
 }
 
+// redactClientError routes an SDK error to the right redaction shape. The
+// SDK's jsonrpc client embeds the full endpoint URL as plain text in its
+// decode-failure and missing-response errors, where no *url.Error exists for
+// utils.RedactHTTPError to rebuild. The SDK's own shapes carry no URL and
+// keep their chains (RPCError and the null-result sentinel feed
+// classifyBlockError), transport failures rebuild through
+// utils.RedactHTTPError with their chain intact, and only when a URL is
+// actually embedded in the rendered text is the message scrubbed and rebuilt
+// as a plain error, because nothing downstream inspects that chain.
+func redactClientError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var rpcErr *jsonrpc.RPCError
+	if stderrors.As(err, &rpcErr) || stderrors.Is(err, rpc.ErrNotConfirmed) {
+		return err
+	}
+	if _, ok := stderrors.AsType[*url.Error](err); ok {
+		return utils.RedactHTTPError(err)
+	}
+	msg := err.Error()
+	if redacted := utils.RedactURLsInMessage(msg); redacted != msg {
+		return fmt.Errorf("%s", redacted)
+	}
+	return err
+}
+
 // GetSlot returns the current tip at the configured commitment. On Solana
 // the slot is the fetch height, so this both bounds backfill and serves the
 // chains.Fetcher tip query.
@@ -344,7 +372,7 @@ func (c *Client) GetSlot(ctx context.Context) (uint64, error) {
 	slot, err := c.client.GetSlot(ctx, c.commitment)
 	c.countRPCError(ctx, "getSlot", err)
 	if err != nil {
-		return 0, fmt.Errorf("getSlot failed: %w", utils.RedactHTTPError(err))
+		return 0, fmt.Errorf("getSlot failed: %w", redactClientError(err))
 	}
 	return slot, nil
 }
@@ -363,7 +391,7 @@ func (c *Client) GetFinalizedSlot(ctx context.Context) (uint64, error) {
 	slot, err := c.client.GetSlot(ctx, commitmentFinalized)
 	c.countRPCError(ctx, "getSlotFinalized", err)
 	if err != nil {
-		return 0, fmt.Errorf("getSlot (finalized) failed: %w", utils.RedactHTTPError(err))
+		return 0, fmt.Errorf("getSlot (finalized) failed: %w", redactClientError(err))
 	}
 	return slot, nil
 }
@@ -376,7 +404,7 @@ func (c *Client) GetFirstAvailableBlock(ctx context.Context) (uint64, error) {
 	slot, err := c.client.GetFirstAvailableBlock(ctx)
 	c.countRPCError(ctx, "getFirstAvailableBlock", err)
 	if err != nil {
-		return 0, fmt.Errorf("getFirstAvailableBlock failed: %w", utils.RedactHTTPError(err))
+		return 0, fmt.Errorf("getFirstAvailableBlock failed: %w", redactClientError(err))
 	}
 	return slot, nil
 }
@@ -389,7 +417,7 @@ func (c *Client) GetGenesisHash(ctx context.Context) (string, error) {
 	hash, err := c.client.GetGenesisHash(ctx)
 	c.countRPCError(ctx, "getGenesisHash", err)
 	if err != nil {
-		return "", fmt.Errorf("getGenesisHash failed: %w", utils.RedactHTTPError(err))
+		return "", fmt.Errorf("getGenesisHash failed: %w", redactClientError(err))
 	}
 	return hash.String(), nil
 }

@@ -533,6 +533,29 @@ func TestGetFirstAvailableBlock_MethodMissingWrapped(t *testing.T) {
 	assert.Contains(t, err.Error(), "getFirstAvailableBlock")
 }
 
+// TestGetSlot_RedactsEndpointKeyInDecodeFailure reproduces the leaky SDK
+// shape: solana-go's jsonrpc client embeds the full endpoint URL as plain
+// text in its decode-failure errors ("rpc call getSlot() on <url> ..."),
+// where no *url.Error exists for RedactHTTPError to rewrite. A query string
+// api key must not survive into the returned error's message.
+func TestGetSlot_RedactsEndpointKeyInDecodeFailure(t *testing.T) {
+	t.Parallel()
+
+	srv := newFakeRPCServer(t, func(string) (int, http.Header, string) {
+		return http.StatusOK, nil, `{"jsonrpc":"2.0","id":`
+	})
+	client := testClient(t, srv.URL+"/?api-key=s3cr3t-key")
+
+	_, err := client.GetSlot(context.Background())
+	require.Error(t, err)
+
+	assert.Contains(t, err.Error(), "could not decode body to rpc response",
+		"the test must exercise the SDK's decode-failure path")
+	assert.Contains(t, err.Error(), srv.URL, "the endpoint host stays visible for debugging")
+	assert.NotContains(t, err.Error(), "s3cr3t-key")
+	assert.NotContains(t, err.Error(), "api-key")
+}
+
 func TestGetGenesisHash_ReturnsClusterIdentity(t *testing.T) {
 	t.Parallel()
 

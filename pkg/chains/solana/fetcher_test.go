@@ -32,6 +32,7 @@ func TestNewFetcherFromConfig(t *testing.T) {
 			MaxSupportedTransactionVersion: 1,
 			Rewards:                        &rewardsOff,
 			DialTimeoutSeconds:             7,
+			SkipVerifyDelayMs:              350,
 		},
 	}
 	f, err := NewFetcherFromConfig(cfg)
@@ -44,6 +45,11 @@ func TestNewFetcherFromConfig(t *testing.T) {
 	assert.Equal(t, uint64(1), f.maxTxVersion)
 	assert.False(t, f.rewards, "explicitly disabled rewards must stick")
 	assert.Equal(t, 7*time.Second, f.dialTimeout)
+	// The near-tip verification budget: attempts come from the package
+	// constant, the pacing from solana.skip_verify_delay_ms; tests may
+	// shrink or zero the fields per case.
+	assert.Equal(t, skipVerifyAttempts, f.skipAttempts)
+	assert.Equal(t, 350*time.Millisecond, f.skipVerifyDelay)
 	assert.Nil(t, f.client, "must not be connected before Connect")
 
 	// Nil Rewards pointer means enabled.
@@ -53,6 +59,10 @@ func TestNewFetcherFromConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, f.rewards)
 	assert.Equal(t, "confirmed", f.commitment)
+	// The pacing is read verbatim from the config: configs built in Go can
+	// carry a zero (refetches then run back-to-back), while configs loaded
+	// from YAML or env are normalized to the default by applySolanaDefaults.
+	assert.Equal(t, time.Duration(0), f.skipVerifyDelay)
 	// The configured network is the genesis-check identity; unset defaults
 	// to Mainnet like the converter's prefix fallback.
 	assert.Equal(t, defaultNetwork, f.network)
@@ -67,6 +77,17 @@ func TestNewFetcherFromConfig(t *testing.T) {
 	cfgNil := (*config.Config)(nil)
 	_, err = NewFetcherFromConfig(cfgNil)
 	require.Error(t, err)
+}
+
+// TestDialTimeoutSeconds pins the duration-to-seconds conversion Connect
+// feeds into ClientOptions: a configured budget must reach the HTTP
+// transport instead of silently falling back to the client-side default.
+func TestDialTimeoutSeconds(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, 9, dialTimeoutSeconds(9*time.Second))
+	assert.Equal(t, 0, dialTimeoutSeconds(0), "zero re-activates the client-side default")
+	assert.Equal(t, -4, dialTimeoutSeconds(-4*time.Second), "negative re-activates the client-side default")
 }
 
 // ---------------------------------------------------------------------------
@@ -247,6 +268,10 @@ func TestFetcher_FetchBlock_SkippedBelowTip(t *testing.T) {
 				},
 			}
 			f := testFetcher(client)
+			// Slot 999 vs tip 1000 sits inside the verification window, so
+			// the skip verdict must survive the refetch budget; zero the
+			// pacing delay so the exhausted loop stays fast.
+			f.skipVerifyDelay = 0
 
 			_, err := f.FetchBlock(context.Background(), 999)
 			require.Error(t, err)
@@ -254,8 +279,9 @@ func TestFetcher_FetchBlock_SkippedBelowTip(t *testing.T) {
 			assert.False(t, errors.IsErrNotFound(err),
 				"skipped heights must not enter the not-found retry loop")
 
-			assert.Equal(t, 1, client.blockCallCount())
-			assert.Equal(t, 1, client.tipCallCount(), "classification needs one tip query")
+			assert.Equal(t, 1+skipVerifyAttempts, client.blockCallCount(),
+				"the original miss plus one refetch per verification attempt")
+			assert.Equal(t, 1, client.tipCallCount(), "classification reads the tip once; a moving boundary would re-race")
 		})
 	}
 }
@@ -291,6 +317,8 @@ func TestFetcher_FetchBlock_MissingAtOrAboveTip(t *testing.T) {
 			assert.True(t, errors.IsErrNotFound(err),
 				"at/above-tip misses are transient and must drive the processor's not-found wait: %v", err)
 			assert.NotErrorIs(t, err, ErrHeightSkipped)
+			assert.Equal(t, 1, client.blockCallCount(),
+				"transient misses never enter the verification loop")
 		})
 	}
 }
@@ -309,6 +337,203 @@ func TestFetcher_FetchBlock_TipQueryFails(t *testing.T) {
 	assert.True(t, errors.IsErrNotFound(err),
 		"unclassifiable misses stay transient and get retried, never declared skipped: %v", err)
 	assert.NotErrorIs(t, err, ErrHeightSkipped)
+}
+
+// TestFetcher_FetchBlock_NearTipMissRecoversOnRefetch pins the race fix:
+// the original getBlock ran before the block was visible at the configured
+// commitment, and the tip read afterwards already sat past the slot. The
+// first verification refetch is immediate and recovers the block, so the
+// slot is fetched normally instead of being declared permanently skipped.
+func TestFetcher_FetchBlock_NearTipMissRecoversOnRefetch(t *testing.T) {
+	t.Parallel()
+
+	want := &Block{Slot: 999, Blockhash: "hash-999", PreviousBlockhash: "hash-998"}
+	calls := 0
+	client := &fakeSlotClient{
+		tip: 1000,
+		blockFn: func(_ context.Context, _ uint64) (*Block, error) {
+			calls++
+			if calls == 1 {
+				return nil, errNotConfirmed
+			}
+			return want, nil
+		},
+	}
+	f := testFetcher(client)
+
+	raw, err := f.FetchBlock(context.Background(), 999)
+	require.NoError(t, err)
+	assert.Same(t, want, raw.(*Block))
+
+	assert.Equal(t, 2, client.blockCallCount(),
+		"the original miss plus the immediate verification refetch")
+	assert.Equal(t, 1, client.tipCallCount())
+
+	got, err := f.FetchBlockHeaderByHash(context.Background(), want.Blockhash)
+	require.NoError(t, err)
+	assert.Equal(t, int64(999), got.Number, "the recovered block feeds the walk-back cache too")
+	assert.Equal(t, want.Blockhash, got.Hash)
+	assert.Equal(t, want.PreviousBlockhash, got.ParentHash)
+}
+
+// TestFetcher_FetchBlock_NearTipMissRecoversAfterSkew covers the
+// load-balanced-provider case: lagging backends keep answering misses for
+// the first refetches and a caught-up one finally serves the block.
+func TestFetcher_FetchBlock_NearTipMissRecoversAfterSkew(t *testing.T) {
+	t.Parallel()
+
+	want := &Block{Slot: 999, Blockhash: "hash-999"}
+	calls := 0
+	client := &fakeSlotClient{
+		tip: 1000,
+		blockFn: func(_ context.Context, _ uint64) (*Block, error) {
+			calls++
+			if calls < 3 {
+				return nil, fmt.Errorf("lagging backend: %w", errNotConfirmed)
+			}
+			return want, nil
+		},
+	}
+	f := testFetcher(client)
+	f.skipVerifyDelay = 0
+
+	raw, err := f.FetchBlock(context.Background(), 999)
+	require.NoError(t, err)
+	assert.Same(t, want, raw.(*Block))
+	assert.Equal(t, 3, client.blockCallCount(), "refetches 2 and 3 are paced by the (zeroed) delay")
+}
+
+// TestFetcher_FetchBlock_NearTipMissVerifiedSkipped pins the verdict
+// contract: a near-tip miss that survives the full verification budget is
+// permanently skipped, with the attempt count in the message so operators
+// can see why the slot is trusted as skipped.
+func TestFetcher_FetchBlock_NearTipMissVerifiedSkipped(t *testing.T) {
+	t.Parallel()
+
+	client := &fakeSlotClient{
+		tip: 1000,
+		blockFn: func(_ context.Context, _ uint64) (*Block, error) {
+			return nil, errNotConfirmed
+		},
+	}
+	f := testFetcher(client)
+	f.skipVerifyDelay = 0
+
+	_, err := f.FetchBlock(context.Background(), 999)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrHeightSkipped,
+		"a miss that survives every verification refetch is permanently skipped")
+	assert.Contains(t, err.Error(), "below confirmed tip 1000 after 3 verification fetches")
+
+	assert.Equal(t, 1+skipVerifyAttempts, client.blockCallCount())
+	assert.Equal(t, 1, client.tipCallCount())
+}
+
+// TestFetcher_FetchBlock_DeepPastMissSkipsWithoutVerification pins the
+// backfill cost bypass: a miss far below the tip cannot be not-yet-visible,
+// so it skips on the original evidence without spending refetches.
+func TestFetcher_FetchBlock_DeepPastMissSkipsWithoutVerification(t *testing.T) {
+	t.Parallel()
+
+	client := &fakeSlotClient{
+		tip: 1000,
+		blockFn: func(_ context.Context, _ uint64) (*Block, error) {
+			return nil, fmt.Errorf("skipped: %w", errSlotSkipped)
+		},
+	}
+	f := testFetcher(client)
+
+	_, err := f.FetchBlock(context.Background(), 900)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrHeightSkipped)
+	assert.Contains(t, err.Error(), "after 0 verification fetches",
+		"the verdict reports that no refetch was needed")
+	assert.Equal(t, 1, client.blockCallCount(),
+		"deep backfill keeps the single-RPC skip cost")
+}
+
+// TestFetcher_FetchBlock_VerificationTransportErrorStaysTransient pins the
+// conservative rule: any refetch outcome that is not a missing-slot signal
+// keeps the slot in the processor's not-found wait, never a permanent skip.
+func TestFetcher_FetchBlock_VerificationTransportErrorStaysTransient(t *testing.T) {
+	t.Parallel()
+
+	calls := 0
+	client := &fakeSlotClient{
+		tip: 1000,
+		blockFn: func(_ context.Context, _ uint64) (*Block, error) {
+			calls++
+			if calls == 1 {
+				return nil, errNotConfirmed
+			}
+			return nil, fmt.Errorf("connection refused")
+		},
+	}
+	f := testFetcher(client)
+
+	_, err := f.FetchBlock(context.Background(), 999)
+	require.Error(t, err)
+	assert.True(t, errors.IsErrNotFound(err),
+		"ambiguous verification evidence must keep the slot in the not-found wait: %v", err)
+	assert.NotErrorIs(t, err, ErrHeightSkipped,
+		"a transport failure during verification is never a permanent verdict")
+	assert.Equal(t, 2, client.blockCallCount())
+}
+
+// TestFetcher_FetchBlock_VerificationCtxCancelStaysTransient pins the
+// context rule: a cancelled or expired verification wait surfaces as a
+// transient error carrying the context cause, never a skip verdict.
+func TestFetcher_FetchBlock_VerificationCtxCancelStaysTransient(t *testing.T) {
+	t.Parallel()
+
+	client := &fakeSlotClient{
+		tip: 1000,
+		blockFn: func(_ context.Context, _ uint64) (*Block, error) {
+			return nil, errNotConfirmed
+		},
+	}
+	f := testFetcher(client)
+	f.skipVerifyDelay = 50 * time.Millisecond
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+	defer cancel()
+
+	_, err := f.FetchBlock(ctx, 999)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotErrorIs(t, err, ErrHeightSkipped,
+		"a cancelled verification wait must never harden into a skip")
+}
+
+// TestFetcher_FetchBlock_CleanedUp_ArchiveNearTipRecovers pins that the
+// pruned path verifies through the archive getter that produced the miss,
+// so a near-tip pruned-slot race recovers the block too.
+func TestFetcher_FetchBlock_CleanedUp_ArchiveNearTipRecovers(t *testing.T) {
+	t.Parallel()
+
+	want := &Block{Slot: 999, Blockhash: "hash-999"}
+	calls := 0
+	client := &fakeSlotClient{
+		tip: 1000,
+		blockFn: func(_ context.Context, _ uint64) (*Block, error) {
+			return nil, fmt.Errorf("cleaned: %w", errBlockCleanedUp)
+		},
+		archiveFn: func(_ context.Context, _ uint64) (*Block, error) {
+			calls++
+			if calls == 1 {
+				return nil, fmt.Errorf("archive lag: %w", errNotConfirmed)
+			}
+			return want, nil
+		},
+	}
+	f := testFetcher(client)
+
+	raw, err := f.FetchBlock(context.Background(), 999)
+	require.NoError(t, err)
+	assert.Same(t, want, raw.(*Block))
+	assert.Equal(t, 1, client.blockCallCount())
+	assert.Equal(t, 2, client.archiveCallCount(),
+		"the pruned path verifies through the archive getter that produced the miss")
 }
 
 func TestFetcher_FetchBlock_NegativeHeight(t *testing.T) {
@@ -362,11 +587,21 @@ func TestFetcher_FetchBlock_CleanedUp_ArchiveSkipClassified(t *testing.T) {
 		},
 	}
 	f := testFetcher(client)
+	// Slot 999 vs tip 1000 sits inside the verification window, so the
+	// archive miss is verified before the skip verdict; zero the pacing
+	// delay so the exhausted loop stays fast.
+	f.skipVerifyDelay = 0
 
-	// Below tip on the archive path too: permanently skipped.
+	// Below tip on the archive path too: permanently skipped, but only
+	// after the archive verification budget is exhausted.
 	_, err := f.FetchBlock(context.Background(), 999)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrHeightSkipped)
+
+	assert.Equal(t, 1, client.blockCallCount(), "the main endpoint answered cleaned-up and is never re-fetched")
+	assert.Equal(t, 1+skipVerifyAttempts, client.archiveCallCount(),
+		"the archive getter that produced the miss performs the verification refetches")
+	assert.Equal(t, 1, client.tipCallCount())
 }
 
 func TestFetcher_FetchBlock_CleanedUp_NoArchive(t *testing.T) {

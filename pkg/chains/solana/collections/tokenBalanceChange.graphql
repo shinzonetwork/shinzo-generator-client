@@ -1,6 +1,13 @@
 # A token balance change (one pre/postTokenBalances diff entry). Amounts are
 # stored as strings: token amounts can exceed int64 for zero-decimal
 # large-supply mints.
+#
+# The runtime reports balances for every token account the token programs
+# touch, so both-sided pairs with an equal amount and identical mint, owner,
+# and programId are skipped as no-ops: a pair asserting no change is not a
+# balance change. One-sided entries (account opened or closed mid-transaction)
+# and identity transitions with an equal amount (SetAuthority owner change)
+# still produce docs.
 type Solana__Mainnet__TokenBalanceChange {
     # Parent transaction's signature, for the same duplicate-content reason as
     # the Instruction collection: identical token transfers in different

@@ -41,8 +41,13 @@ const (
 
 // Transaction document field names, carried through from the transaction +
 // meta shapes of the getBlock response.
+//
+// transactionIndex is the one exception: getBlock carries no index field, so the converter derives it
+// from the transaction's position in the block's array, the same way the
+// instruction ordinals are derived from loop positions.
 const (
 	SignatureFieldName            = "signature"
+	TransactionIndexFieldName     = "transactionIndex"
 	VersionFieldName              = "version"
 	ErrFieldName                  = "err"
 	FeeFieldName                  = "fee"
