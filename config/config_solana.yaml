@@ -99,7 +99,7 @@ snapshot:
   dir: "./.defra-solana/snapshots" # Directory to store snapshot files
   blocks_per_file: 100      # Aligned ranges: [N*1000 .. N*1000+999]
   interval_seconds: 30 
-  max_snapshots: 100        # Keep the N newest snapshot files
+  max_snapshots: 540        # Keep the N newest snapshot files
   # Older files (and their signature docs) are purged. -1 = unlimited (env: SNAPSHOT_MAX_SNAPSHOTS). 
   # Must satisfy: max_snapshots * blocks_per_file >= pruner.max_blocks     # How often to check and create snapshots
 converter:
