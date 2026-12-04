@@ -501,6 +501,84 @@ func TestConvert_TokenBalanceChange_OneSided(t *testing.T) {
 	assert.Nil(t, closed[PostAmountFieldName], "absent side must be nil")
 }
 
+// TestConvert_TokenBalanceChange_UnchangedSkipped pins the no-op skip: a
+// both-sided pair with equal amount and identical identity fields produces
+// no change doc, while an identity transition with an equal amount
+// (SetAuthority owner change), an amount change, and a pre-only (closed)
+// account all still do.
+func TestConvert_TokenBalanceChange_UnchangedSkipped(t *testing.T) {
+	t.Parallel()
+	c := NewConverter(testConfig())
+
+	slot := uint64(420)
+	tx := fakeTransaction("tbc-skip")
+	// Four committed keys so every accountIndex resolves to a pubkey.
+	tx.AccountKeys = []string{
+		fakePubkey("key-0"), fakePubkey("key-1"),
+		fakePubkey("key-2"), fakePubkey("key-3"),
+	}
+
+	noopMint := fakePubkey("mint-noop")
+	authMint := fakePubkey("mint-auth")
+	xferMint := fakePubkey("mint-xfer")
+	closedMint := fakePubkey("mint-closed")
+
+	// Index 0: unchanged both-sided pair (skipped). Index 1: SetAuthority
+	// owner change, equal amount (kept). Index 2: amount change (kept).
+	// Index 3: pre only, account closed mid-transaction (kept).
+	tx.PreTokenBalances = []TokenBalance{
+		{AccountIndex: 0, Mint: noopMint, Owner: fakePubkey("owner-noop"),
+			ProgramID: fakePubkey("tokenprog-noop"), Amount: "42"},
+		{AccountIndex: 1, Mint: authMint, Owner: fakePubkey("owner-old"),
+			ProgramID: fakePubkey("tokenprog-auth"), Amount: "42"},
+		{AccountIndex: 2, Mint: xferMint, Owner: fakePubkey("owner-xfer"),
+			ProgramID: fakePubkey("tokenprog-xfer"), Amount: "7"},
+		{AccountIndex: 3, Mint: closedMint, Owner: fakePubkey("owner-closed"),
+			ProgramID: fakePubkey("tokenprog-closed"), Amount: "77"},
+	}
+	tx.PostTokenBalances = []TokenBalance{
+		{AccountIndex: 0, Mint: noopMint, Owner: fakePubkey("owner-noop"),
+			ProgramID: fakePubkey("tokenprog-noop"), Amount: "42"},
+		{AccountIndex: 1, Mint: authMint, Owner: fakePubkey("owner-new"),
+			ProgramID: fakePubkey("tokenprog-auth"), Amount: "42"},
+		{AccountIndex: 2, Mint: xferMint, Owner: fakePubkey("owner-xfer"),
+			ProgramID: fakePubkey("tokenprog-xfer"), Amount: "9"},
+	}
+	block := fakeBlockWithTxs(slot, tx)
+
+	result, err := c.Convert(context.Background(), block)
+	require.NoError(t, err)
+	require.Len(t, result.Groups[4].Docs, 3,
+		"the unchanged pair is skipped, the other three entries are changes")
+
+	for _, doc := range result.Groups[4].Docs {
+		assert.NotEqual(t, noopMint, doc[MintFieldName],
+			"no doc may carry the skipped no-op pair's mint")
+	}
+
+	// Sorted by account index: 1 (owner transition) then 2 (transferred)
+	// then 3 (closed, pre-only).
+	authority := result.Groups[4].Docs[0]
+	assert.Equal(t, authMint, authority[MintFieldName])
+	assert.Equal(t, "42", authority[PreAmountFieldName])
+	assert.Equal(t, "42", authority[PostAmountFieldName],
+		"an equal amount with a changed owner is still a change doc")
+	assert.Equal(t, fakePubkey("owner-new"), authority[OwnerFieldName],
+		"the identity transition records the post side's owner")
+
+	transferred := result.Groups[4].Docs[1]
+	assert.Equal(t, xferMint, transferred[MintFieldName])
+	assert.Equal(t, "7", transferred[PreAmountFieldName])
+	assert.Equal(t, "9", transferred[PostAmountFieldName])
+
+	closed := result.Groups[4].Docs[2]
+	assert.Equal(t, closedMint, closed[MintFieldName])
+	assert.Equal(t, "77", closed[PreAmountFieldName])
+	assert.Nil(t, closed[PostAmountFieldName], "absent side must be nil")
+	assert.Equal(t, fakePubkey("key-3"), closed[TokenAccountFieldName],
+		"the pre-only account's index still resolves against the committed keys")
+}
+
 func TestConvert_RewardData(t *testing.T) {
 	t.Parallel()
 	c := NewConverter(testConfig())

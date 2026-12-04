@@ -355,6 +355,12 @@ func (c *Converter) buildInstructionDocs(block *Block) (
 // committed key list (static keys plus ALT-loaded writable/readonly keys, in
 // runtime concatenation order), degrading to "" on out-of-range indices,
 // the same trade the client's newInstruction makes.
+//
+// Both-sided entries with an equal amount and identical identity fields are
+// skipped as no-ops (unchangedBalance): the runtime reports balances for
+// every token account the token programs touch, including non-mutating
+// instructions and rolled-back failed transactions, and a pair asserting no
+// change is not a balance change.
 func (c *Converter) buildTokenBalanceChangeDocs(block *Block) []map[string]any {
 	var docs []map[string]any
 
@@ -365,8 +371,12 @@ func (c *Converter) buildTokenBalanceChangeDocs(block *Block) []map[string]any {
 		post := indexTokenBalances(tx.PostTokenBalances)
 
 		for _, accountIndex := range unionAccountIndexes(pre, post) {
+			preBal, postBal := pre[accountIndex], post[accountIndex]
+			if unchangedBalance(preBal, postBal) {
+				continue
+			}
 			docs = append(docs, c.buildTokenBalanceChangeData(
-				block, tx.Signature, accountIndex, pre[accountIndex], post[accountIndex], committed))
+				block, tx.Signature, accountIndex, preBal, postBal, committed))
 		}
 	}
 	return docs
@@ -410,6 +420,24 @@ func unionAccountIndexes(pre, post map[uint16]TokenBalance) []uint16 {
 	}
 	slices.Sort(union)
 	return union
+}
+
+// unchangedBalance reports whether a both-sided pre/post pair describes the
+// same resting balance: equal amount and identical identity fields (mint,
+// owner, programId). Both sides must carry a mint, the same sentinel the doc
+// builder uses for "no entry on this side", so one-sided pairs never count
+// as unchanged. The comparison is deliberately not amount-only: an identity
+// transition with an equal amount (SetAuthority owner change) is still a
+// change worth a doc. Decimals is not compared because it is a property of
+// the mint, so mint equality implies it.
+func unchangedBalance(pre, post TokenBalance) bool {
+	if pre.Mint == "" || post.Mint == "" {
+		return false
+	}
+	return pre.Amount == post.Amount &&
+		pre.Mint == post.Mint &&
+		pre.Owner == post.Owner &&
+		pre.ProgramID == post.ProgramID
 }
 
 // buildTokenBalanceChangeData builds one change document. Identity fields
