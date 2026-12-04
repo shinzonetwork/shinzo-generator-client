@@ -60,6 +60,13 @@ type Pruner struct {
 	// of the package: the consumer decides which cycles count as work and
 	// how the durations roll up.
 	cycleObserver func(CycleEvent)
+
+	// purgeHook, when set, runs before a collection's hard purge with the
+	// collection's docIDs. Injectable like the roller's deleteFn so tests can
+	// hold a purge mid-cycle deterministically instead of racing a ticker;
+	// nil (the default) changes nothing. The production purge still runs
+	// after the hook returns, so held-and-released tests assert real deletes.
+	purgeHook func(ctx context.Context, collectionName string, docIDs []string) error
 }
 
 // Metrics holds pruning statistics.
@@ -692,6 +699,12 @@ func (p *Pruner) purgeByDocIDsByCollection(ctx context.Context, docIDsByCollecti
 func (p *Pruner) purgeByDocIDs(ctx context.Context, collectionName string, docIDs []string) (int64, error) {
 	if len(docIDs) == 0 {
 		return 0, nil
+	}
+
+	if p.purgeHook != nil {
+		if err := p.purgeHook(ctx, collectionName, docIDs); err != nil {
+			return 0, err
+		}
 	}
 
 	startTime := time.Now()
