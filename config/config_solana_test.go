@@ -341,5 +341,5 @@ func TestLoadConfig_RepositorySolanaConfigFile(t *testing.T) {
 	assert.Equal(t, 10, cfg.Solana.DialTimeoutSeconds, "Solana.DialTimeoutSeconds")
 	assert.Equal(t, DefaultSolanaSkipVerifyDelayMs, cfg.Solana.SkipVerifyDelayMs, "Solana.SkipVerifyDelayMs")
 	assert.True(t, cfg.Solana.RewardsEnabled(), "Solana.RewardsEnabled")
-	assert.Equal(t, 60, cfg.Indexer.BlocksPerMinute, "Indexer.BlocksPerMinute")
+	assert.Equal(t, 500, cfg.Indexer.BlocksPerMinute, "Indexer.BlocksPerMinute")
 }

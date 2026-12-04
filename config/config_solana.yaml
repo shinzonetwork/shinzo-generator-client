@@ -68,13 +68,13 @@ solana:
   skip_verify_delay_ms: 250    # Paces the refetches that verify a would-be skipped near-tip slot before the verdict (env: SOLANA_SKIP_VERIFY_DELAY_MS); 0 or negative = 250ms default
 indexer:
   start_height: 0           # 0 = auto-detect from chain tip; set a block number to start from a specific height
-  concurrent_blocks: 1      # Number of blocks to process concurrently
-  receipt_workers: 8        # Concurrent receipt fetchers per block
+  concurrent_blocks: 2      # Number of blocks to process concurrently
+  receipt_workers: 16        # Concurrent receipt fetchers per block
   max_docs_per_txn: 100    # Docs threshold for single-txn block creation
   max_tx_docs_per_batch: 100   # Per-batch size for transactions (0 = use max_docs_per_txn)
   max_log_docs_per_batch: 125  # Per-batch size for logs (0 = use max_docs_per_txn)
   max_ale_docs_per_batch: 500  # Per-batch size for ALEs (0 = use max_docs_per_txn)
-  blocks_per_minute: 60     # Block indexing rate limit
+  blocks_per_minute: 500    # Block indexing rate limit
   health_server_port: 8080  # Health server port (-1 == disabled)
   open_browser_on_start: false  # Auto-open health page on startup
   start_buffer: 100        # Start this many blocks before chain tip when skipping ahead
@@ -89,8 +89,8 @@ logger:
   level: "info"
 pruner:
   enabled: true             # Set to true to enable automatic pruning
-  max_blocks: 1000          # Number of blocks to retain
-  max_blocks_per_cycle: 50  # Max blocks one prune cycle may delete
+  max_blocks: 18000         # Number of blocks to retain (~1h of history)
+  max_blocks_per_cycle: 250  # Max blocks one prune cycle may delete
   prune_threshold: 1        # Trigger pruning when exceeding max_blocks by this amount
   interval_seconds: 30      # How often to check and prune
   prune_history: true       # Walk DAG chains to delete historical block versions (2-3x slower)
@@ -99,7 +99,7 @@ snapshot:
   dir: "./.defra-solana/snapshots" # Directory to store snapshot files
   blocks_per_file: 100      # Aligned ranges: [N*1000 .. N*1000+999]
   interval_seconds: 30 
-  max_snapshots: 100        # Keep the N newest snapshot files
+  max_snapshots: 540        # Keep the N newest snapshot files
   # Older files (and their signature docs) are purged. -1 = unlimited (env: SNAPSHOT_MAX_SNAPSHOTS). 
   # Must satisfy: max_snapshots * blocks_per_file >= pruner.max_blocks     # How often to check and create snapshots
 converter:

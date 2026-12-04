@@ -777,6 +777,19 @@ func runSolanaReplay(t *testing.T, spec solanaReplaySpec) {
 
 	replay.ReportResults(t, len(numbers), numbers, timingsList, phaseAvg, workers, wall, target)
 	replay.LogServiceStats(t, services)
-	replay.AssertVerdict(t, spec.chainLabel, numbers, wall, workers, target)
-	assertSolanaCorrectness(t, td, ctx, cols, converter, numbers, len(numbers), services.PrunedBlocks())
+
+	// Each half of the verdict runs in its own subtest so a fatal miss in
+	// one cannot silence the other: FailNow inside a subtest only stops
+	// that subtest. The plain sequence ran the speed gate first, and with
+	// the gate known-red at the 200ms slot target the store check never
+	// executed in a failing run. Store health stays first: speed numbers
+	// from a store that lost blocks are noise anyway.
+	t.Run("correctness", func(t *testing.T) {
+		t.Helper()
+		assertSolanaCorrectness(t, td, ctx, cols, converter, numbers, len(numbers), services.PrunedBlocks())
+	})
+	t.Run("verdict", func(t *testing.T) {
+		t.Helper()
+		replay.AssertVerdict(t, spec.chainLabel, numbers, wall, workers, target)
+	})
 }
