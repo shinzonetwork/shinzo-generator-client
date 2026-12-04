@@ -85,6 +85,11 @@ run = "go test -tags=integration ./golden/... -run {{ vars.test }} -count=1 -v"
 description = "Running Ethereum golden tests."
 extends = "test:golden"
 
+[tasks.bsc-golden]
+description = "Running BSC golden tests."
+extends = "test:golden"
+vars = { test = "TestGoldenTypedPath/bsc" }
+
 [tasks.tron-golden]
 description = "Running Tron golden tests."
 extends = "test:golden"
@@ -99,6 +104,7 @@ vars = { test = "TestGoldenTypedPath/bitcoin" }
 description = "Running all golden tests."
 run = [
     { task = "ethereum-golden" },
+    { task = "bsc-golden" },
     { task = "tron-golden" },
     { task = "bitcoin-golden" }
 ]
