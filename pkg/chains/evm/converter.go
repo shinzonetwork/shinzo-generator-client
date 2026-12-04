@@ -26,6 +26,11 @@ import (
 // chainPrefixFromConfig derives the collection prefix (e.g. "Ethereum__Mainnet")
 // from the chain name and network. It returns config.ErrChainUnset when cfg is
 // nil or either field is empty, so no caller gets a prefix it did not configure.
+//
+// The name and network are already confined to an upper-case letter followed by
+// letters and digits by config.ValidateChainNames, which every config load path
+// and cmd/build_schema enforce, so the prefix is a valid GraphQL identifier
+// fragment without any sanitization here.
 func chainPrefixFromConfig(cfg *config.Config) (string, error) {
 	if cfg == nil || cfg.Chain.Name == "" || cfg.Chain.Network == "" {
 		return "", config.ErrChainUnset

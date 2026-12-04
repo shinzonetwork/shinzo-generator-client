@@ -2,6 +2,7 @@ package evm
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"math/big"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 	ethrpc "github.com/ethereum/go-ethereum/rpc"
@@ -24,11 +26,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
-)
-
-const (
-	// ZeroAddress is the Ethereum zero address used as fallback for unsigned transactions.
-	ZeroAddress = "0x0000000000000000000000000000000000000000"
 )
 
 var (
@@ -45,28 +42,49 @@ var (
 
 // EthereumClient wraps both JSON-RPC and fallback HTTP client.
 type EthereumClient struct {
-	httpClient   *ethclient.Client
-	wsClient     *ethclient.Client
-	nodeURL      string
-	wsURL        string
-	apiKey       string
-	apiKeyHeader string
-	rpcErrors    metric.Int64Counter
+	httpClient *ethclient.Client
+	wsClient   *ethclient.Client
+	adapter    ClientAdapter
+	// consensusTwins enables the consensus decode of the block and receipt
+	// answers (attachBlockConsensus, attachReceiptConsensus) alongside the
+	// tolerant conversion. The fetcher sets it in tokens mode, whose root
+	// checks and evidence build read go-ethereum's consensus forms. Full
+	// mode leaves it false, so custom envelopes never reach the strict
+	// codec.
+	consensusTwins bool
+	nodeURL        string
+	wsURL          string
+	apiKey         string
+	apiKeyHeader   string
+	rpcErrors      metric.Int64Counter
 }
 
 // NewEthereumClient creates a new JSON-RPC Ethereum client with HTTP and
-// WebSocket support. The provided context governs the dial phase and is NOT
-// retained by the returned client (dial-only per go-ethereum's rpc.Dial
-// contract); its cancellation or expiry before or while connecting fails the
-// constructor — a partially connected client is never returned. When
-// dialTimeout is positive, it bounds the WebSocket dial phase exclusively,
-// freshly derived from the caller's context (go-ethereum's HTTP dial is lazy
-// and performs no handshake at construction, so no separate budget is
-// needed); a WS-phase timeout with the caller's context alive and HTTP
-// connected degrades to HTTP-only mode instead of failing. A non-positive
-// dialTimeout leaves the WebSocket dial unbounded — the caller's context
-// solely governs.
+// WebSocket support, using the default ClientAdapter (the Ethereum/BSC
+// behaviour). See NewEthereumClientForChain for the full dial contract.
 func NewEthereumClient(ctx context.Context, httpNodeURL, wsURL, apiKey, apiKeyHeader string, dialTimeout time.Duration) (*EthereumClient, error) {
+	return NewEthereumClientForChain(ctx, httpNodeURL, wsURL, apiKey, apiKeyHeader, dialTimeout, "")
+}
+
+// NewEthereumClientForChain creates a new JSON-RPC Ethereum client whose
+// chain-specific behaviour comes from the ClientAdapter resolved by
+// adapterForChain(chainName). Lookup is case-insensitive and
+// whitespace-tolerant; an unknown or empty chain name resolves to the
+// default passthrough adapter, so every construction path has a working
+// conversion without registration.
+//
+// The provided context governs the dial phase and is NOT retained by the
+// returned client (dial-only per go-ethereum's rpc.Dial contract); its
+// cancellation or expiry before or while connecting fails the constructor,
+// so a partially connected client is never returned. When dialTimeout is
+// positive, it bounds the WebSocket dial phase exclusively, freshly derived
+// from the caller's context (go-ethereum's HTTP dial is lazy and performs
+// no handshake at construction, so no separate budget is needed); a
+// WS-phase timeout with the caller's context alive and HTTP connected
+// degrades to HTTP-only mode instead of failing. A non-positive dialTimeout
+// leaves the WebSocket dial unbounded, with the caller's context solely
+// governing.
+func NewEthereumClientForChain(ctx context.Context, httpNodeURL, wsURL, apiKey, apiKeyHeader string, dialTimeout time.Duration, chainName string) (*EthereumClient, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, errors.NewRPCConnectionFailed("rpc", "NewEthereumClient", "all endpoints",
 			fmt.Errorf("dial context cancelled before connecting: %w", err))
@@ -85,6 +103,7 @@ func NewEthereumClient(ctx context.Context, httpNodeURL, wsURL, apiKey, apiKeyHe
 		wsURL:        wsURL,
 		apiKey:       apiKey,
 		apiKeyHeader: apiKeyHeader,
+		adapter:      adapterForChain(chainName),
 		rpcErrors:    rpcErrors,
 	}
 
@@ -306,13 +325,68 @@ func (c *EthereumClient) GetBlockByNumber(ctx context.Context, blockNumber *big.
 		return nil, errNoClientAvailable
 	}
 
-	gethBlock, err := client.BlockByNumber(ctx, blockNumber)
+	block, err := c.fetchAndConvertBlock(ctx, blockNumber)
 	c.countRPCError(ctx, "eth_getBlockByNumber", err)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get block %v: %w", blockNumber, utils.RedactHTTPError(err))
 	}
 
-	return c.convertGethBlock(gethBlock), nil
+	return block, nil
+}
+
+// fetchAndConvertBlock fetches and converts a block through the adapter:
+// the raw eth_getBlockByNumber response plus ConvertBlock, unconditionally.
+// There is one pipeline for every chain; a per-chain difference is a
+// registered ConvertBlock override, never a second path. In tokens mode the
+// same bytes additionally decode into go-ethereum's consensus forms (Header,
+// GethTransactions), which the fetcher's root checks and the evidence build
+// read. Errors are returned unwrapped so callers keep their existing
+// wrapping.
+func (c *EthereumClient) fetchAndConvertBlock(ctx context.Context, blockNumber *big.Int) (*Block, error) {
+	rawBlock, err := c.fetchRawBlockByNumber(ctx, blockNumber)
+	if err != nil {
+		return nil, err
+	}
+	block, err := c.getAdapter().ConvertBlock(rawBlock)
+	if err != nil {
+		return nil, err
+	}
+	if c.consensusTwins {
+		if err := attachBlockConsensus(rawBlock, block); err != nil {
+			return nil, err
+		}
+	}
+	return block, nil
+}
+
+// fetchRawBlockByNumber fetches the raw eth_getBlockByNumber response with
+// full transaction objects, bypassing ethclient's typed decoder so unknown
+// transaction envelopes cannot fail the fetch. An empty result or a JSON
+// null maps to ethereum.NotFound, mirroring ethclient's behaviour for
+// missing blocks.
+func (c *EthereumClient) fetchRawBlockByNumber(ctx context.Context, blockNumber *big.Int) (json.RawMessage, error) {
+	client := c.getPreferredClient()
+	if client == nil {
+		return nil, errNoClientAvailable
+	}
+
+	blockNumArg := "latest"
+	if blockNumber != nil {
+		blockNumArg = hexutil.EncodeBig(blockNumber)
+	}
+
+	var raw json.RawMessage
+	if err := client.Client().CallContext(ctx, &raw, "eth_getBlockByNumber", blockNumArg, true); err != nil {
+		return nil, err
+	}
+
+	// An empty result or a JSON null both mean the block does not exist,
+	// matching ethclient's missing-block behaviour without paying for a
+	// header decode here: ConvertBlock parses the full header anyway.
+	if len(raw) == 0 || string(raw) == jsonNull {
+		return nil, ethereum.NotFound
+	}
+	return raw, nil
 }
 
 // GetHeaderByHash fetches only the header of the block with the given
@@ -330,7 +404,6 @@ func (c *EthereumClient) GetHeaderByHash(ctx context.Context, hash string) (*eth
 	if client == nil {
 		return nil, errNoClientAvailable
 	}
-
 	blockHash, err := normalizeBlockHash(hash)
 	if err != nil {
 		return nil, err
@@ -466,324 +539,74 @@ func (c *EthereumClient) GetLatestBlockNumber(ctx context.Context) (*big.Int, er
 	return latestHeader.Number, nil
 }
 
-// GetTransactionReceipt fetches a transaction receipt by hash.
+// GetTransactionReceipt fetches a transaction receipt by hash. The raw
+// eth_getTransactionReceipt response unmarshals directly into the package's
+// receipt representation through the raw mirror; a JSON null maps to
+// ethereum.NotFound, mirroring ethclient's missing-receipt behaviour so the
+// fetcher's retry and error classification are untouched. In tokens mode the
+// receipt also carries its consensus form (GethReceipt), decoded from the
+// same bytes, for the receipts-root verification.
 func (c *EthereumClient) GetTransactionReceipt(ctx context.Context, txHash string) (*TransactionReceipt, error) {
 	client := c.getPreferredClient()
 	if client == nil {
 		return nil, errNoClientAvailable
 	}
 
-	hash := common.HexToHash(txHash)
-	receipt, err := client.TransactionReceipt(ctx, hash)
+	var raw json.RawMessage
+	err := client.Client().CallContext(ctx, &raw, "eth_getTransactionReceipt", common.HexToHash(txHash))
 	c.countRPCError(ctx, "eth_getTransactionReceipt", err)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get transaction receipt: %w", utils.RedactHTTPError(err))
 	}
-	return c.convertGethReceipt(receipt), nil
+	if len(raw) == 0 || string(raw) == jsonNull {
+		return nil, ethereum.NotFound
+	}
+	receipt, err := convertRawReceipt(raw)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get transaction receipt: %w", err)
+	}
+	if c.consensusTwins {
+		if err := attachReceiptConsensus(raw, receipt); err != nil {
+			return nil, fmt.Errorf("failed to get transaction receipt: %w", err)
+		}
+	}
+	return receipt, nil
 }
 
 // GetBlockReceipts fetches all receipts for a block in a single RPC call,
 // pinned to the block's content hash. The hash parameter keeps the receipts
 // on the same branch as the block the caller already holds: a reorg between
 // the block fetch and the receipt fetch can no longer serve receipts from
-// the new chain's differently numbered block.
+// the new chain's differently numbered block. A JSON null result maps to an
+// empty receipt list without error, matching ethclient's behaviour so the
+// fetcher's batch-acceptance check and per-tx fallback behave identically.
+// In tokens mode each receipt also carries its consensus form (GethReceipt),
+// decoded from the same bytes, for the receipts-root verification.
 func (c *EthereumClient) GetBlockReceipts(ctx context.Context, blockHash string) ([]*TransactionReceipt, error) {
 	client := c.getPreferredClient()
 	if client == nil {
 		return nil, errNoClientAvailable
 	}
-	receipts, err := client.BlockReceipts(ctx, ethrpc.BlockNumberOrHashWithHash(common.HexToHash(blockHash), false))
+
+	var raws []json.RawMessage
+	err := client.Client().CallContext(ctx, &raws, "eth_getBlockReceipts", ethrpc.BlockNumberOrHashWithHash(common.HexToHash(blockHash), false))
 	c.countRPCError(ctx, "eth_getBlockReceipts", err)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get block receipts for block hash %s: %w", blockHash, utils.RedactHTTPError(err))
 	}
-	result := make([]*TransactionReceipt, len(receipts))
-	for i, receipt := range receipts {
-		result[i] = c.convertGethReceipt(receipt)
+
+	result := make([]*TransactionReceipt, 0, len(raws))
+	for i, raw := range raws {
+		receipt, err := convertRawReceipt(raw)
+		if err == nil && c.consensusTwins {
+			err = attachReceiptConsensus(raw, receipt)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to get block receipts for block hash %s: receipt %d: %w", blockHash, i, err)
+		}
+		result = append(result, receipt)
 	}
 	return result, nil
-}
-
-// convertGethReceipt converts go-ethereum receipt to our custom receipt type.
-func (c *EthereumClient) convertGethReceipt(receipt *ethtypes.Receipt) *TransactionReceipt {
-	if receipt == nil {
-		return nil
-	}
-
-	// Convert logs.
-	logs := make([]Log, len(receipt.Logs))
-	for i, log := range receipt.Logs {
-		logs[i] = c.convertGethLog(log)
-	}
-
-	return &TransactionReceipt{
-		TransactionHash:   receipt.TxHash.Hex(),
-		TransactionIndex:  fmt.Sprintf("%d", receipt.TransactionIndex),
-		BlockHash:         receipt.BlockHash.Hex(),
-		BlockNumber:       receipt.BlockNumber.String(),
-		CumulativeGasUsed: fmt.Sprintf("%d", receipt.CumulativeGasUsed),
-		GasUsed:           fmt.Sprintf("%d", receipt.GasUsed),
-		EffectiveGasPrice: getEffectiveGasPrice(receipt),
-		ContractAddress:   getContractAddress(receipt),
-		Logs:              logs,
-		Status:            getReceiptStatus(receipt),
-		GethReceipt:       receipt,
-	}
-}
-
-// convertGethLog converts go-ethereum log to our custom log type.
-func (c *EthereumClient) convertGethLog(log *ethtypes.Log) Log {
-	// Convert topics
-	topics := make([]string, len(log.Topics))
-	for i, topic := range log.Topics {
-		topics[i] = topic.Hex()
-	}
-
-	return Log{
-		Address:          log.Address.Hex(),
-		Topics:           topics,
-		Data:             common.Bytes2Hex(log.Data),
-		BlockNumber:      fmt.Sprintf("%d", log.BlockNumber),
-		TransactionHash:  log.TxHash.Hex(),
-		TransactionIndex: int(log.TxIndex), //nolint:gosec
-		BlockHash:        log.BlockHash.Hex(),
-		LogIndex:         int(log.Index), //nolint:gosec
-		Removed:          log.Removed,
-	}
-}
-
-// Helper functions for receipt conversion.
-func getContractAddress(receipt *ethtypes.Receipt) string {
-	if receipt.ContractAddress == (common.Address{}) {
-		return ""
-	}
-	return receipt.ContractAddress.Hex()
-}
-
-// getReceiptStatus maps the receipt's execution outcome to the converted
-// decimal "1"/"0" format. Pre-Byzantium receipts carry a post-state root
-// instead of a status field, and go-ethereum leaves Status at its zero
-// value for them, so a non-empty PostState would otherwise be read as
-// failed. Root-only receipts are indexed as successful, matching how
-// explorers report pre-Byzantium transactions.
-func getReceiptStatus(receipt *ethtypes.Receipt) string {
-	if len(receipt.PostState) > 0 {
-		return "1"
-	}
-	if receipt.Status == ethtypes.ReceiptStatusSuccessful {
-		return "1"
-	}
-	return "0"
-}
-
-// getEffectiveGasPrice formats the receipt's effective gas price as a decimal
-// string, matching the GasUsed formatting. Nodes that omit the field
-// (EffectiveGasPrice nil) yield an empty string.
-func getEffectiveGasPrice(receipt *ethtypes.Receipt) string {
-	if receipt.EffectiveGasPrice == nil {
-		return ""
-	}
-	return receipt.EffectiveGasPrice.String()
-}
-
-// convertGethBlock converts go-ethereum Block to our custom Block type.
-func (c *EthereumClient) convertGethBlock(gethBlock *ethtypes.Block) *Block {
-	if gethBlock == nil {
-		return nil
-	}
-
-	// Convert transactions.
-	transactions := make([]Transaction, 0, len(gethBlock.Transactions()))
-
-	for i, tx := range gethBlock.Transactions() {
-		localTx := c.convertTransaction(tx, gethBlock, i)
-		transactions = append(transactions, *localTx)
-	}
-
-	// Convert uncles.
-	uncles := make([]string, len(gethBlock.Uncles()))
-	for i, uncle := range gethBlock.Uncles() {
-		uncles[i] = uncle.Hash().Hex()
-	}
-
-	// Convert the block.
-	return &Block{
-		Hash:             gethBlock.Hash().Hex(),
-		Number:           fmt.Sprintf("%d", gethBlock.NumberU64()),
-		Timestamp:        fmt.Sprintf("%d", gethBlock.Time()),
-		ParentHash:       gethBlock.ParentHash().Hex(),
-		Difficulty:       gethBlock.Difficulty().String(),
-		TotalDifficulty:  "", // Will be populated separately if needed
-		GasUsed:          fmt.Sprintf("%d", gethBlock.GasUsed()),
-		GasLimit:         fmt.Sprintf("%d", gethBlock.GasLimit()),
-		BaseFeePerGas:    getBaseFeePerGas(gethBlock),
-		Nonce:            fmt.Sprintf("%d", gethBlock.Nonce()),
-		Miner:            gethBlock.Coinbase().Hex(),
-		Size:             fmt.Sprintf("%d", gethBlock.Size()),
-		StateRoot:        gethBlock.Root().Hex(),
-		Sha3Uncles:       gethBlock.UncleHash().Hex(),
-		TransactionsRoot: gethBlock.TxHash().Hex(),
-		ReceiptsRoot:     gethBlock.ReceiptHash().Hex(),
-		LogsBloom:        common.Bytes2Hex(gethBlock.Bloom().Bytes()),
-		ExtraData:        common.Bytes2Hex(gethBlock.Extra()),
-		MixHash:          gethBlock.MixDigest().Hex(),
-		Uncles:           uncles,
-		Transactions:     transactions,
-		Header:           gethBlock.Header(),
-		GethTransactions: gethBlock.Transactions(),
-	}
-}
-
-// convertTransaction safely converts a single transaction.
-func (c *EthereumClient) convertTransaction(tx *ethtypes.Transaction, gethBlock *ethtypes.Block, index int) *Transaction {
-	// Get transaction details with error handling.
-	fromAddr, fromErr := GetFromAddress(tx)
-	var fromAddrStr string
-	switch {
-	case fromErr != nil:
-		// For unsigned transactions or other errors, use zero address.
-		logger.Sugar.Warnf("Warning: Failed to convert transaction %s: %v", tx.Hash().Hex(), fromErr)
-		fromAddrStr = ZeroAddress
-	case fromAddr != nil:
-		fromAddrStr = fromAddr.Hex()
-	default:
-		fromAddrStr = ZeroAddress
-	}
-	toAddr := getToAddress(tx)
-
-	// Handle different transaction types.
-	var gasPrice *big.Int
-	switch tx.Type() {
-	case ethtypes.LegacyTxType, ethtypes.AccessListTxType:
-		gasPrice = tx.GasPrice()
-	case ethtypes.DynamicFeeTxType:
-		// For EIP-1559 transactions, use effective gas price if available.
-		// Fall back to gas fee cap if not.
-		gasPrice = tx.GasFeeCap()
-	default:
-		// For unknown transaction types, try to get gas price.
-		// If it fails, we'll catch it in the calling function.
-		gasPrice = tx.GasPrice()
-	}
-
-	// Extract signature components.
-	v, r, s := tx.RawSignatureValues()
-
-	// Get access list for EIP-2930/EIP-1559 transactions.
-	accessList := make([]AccessListEntry, 0)
-	if tx.AccessList() != nil {
-		for _, entry := range tx.AccessList() {
-			storageKeys := make([]string, len(entry.StorageKeys))
-			for i, key := range entry.StorageKeys {
-				storageKeys[i] = key.Hex()
-			}
-			accessList = append(accessList, AccessListEntry{
-				Address:     entry.Address.Hex(),
-				StorageKeys: storageKeys,
-			})
-		}
-	}
-
-	localTx := Transaction{
-		Hash:                 tx.Hash().Hex(),                          // string
-		BlockHash:            gethBlock.Hash().Hex(),                   // string
-		BlockNumber:          fmt.Sprintf("%d", gethBlock.NumberU64()), // string
-		From:                 fromAddrStr,                              // string
-		To:                   toAddr,                                   // string
-		Value:                tx.Value().String(),                      // string
-		Gas:                  fmt.Sprintf("%d", tx.Gas()),              // string
-		GasPrice:             gasPrice.String(),                        // string
-		MaxFeePerGas:         getMaxFeePerGas(tx),                      // string
-		MaxPriorityFeePerGas: getMaxPriorityFeePerGas(tx),              // string
-		Input:                "0x" + common.Bytes2Hex(tx.Data()),       // string
-		Nonce:                fmt.Sprintf("%d", tx.Nonce()),            // string
-		TransactionIndex:     index,                                    // int
-		Type:                 fmt.Sprintf("%d", tx.Type()),             // string
-		ChainID:              getChainID(tx),                           // string
-		AccessList:           accessList,                               // []accessListEntry
-		V:                    v.String(),                               // string
-		R:                    r.String(),                               // string
-		S:                    s.String(),                               // string
-		Status:               true,                                     // signed payloads carry no execution outcome, so status defaults to true; the fetcher's receipt merge overwrites it with the executed result
-	}
-
-	return &localTx
-}
-
-// GetFromAddress recovers the sender address from a transaction.
-func GetFromAddress(tx *ethtypes.Transaction) (*common.Address, error) {
-	chainID := tx.ChainId()
-
-	// Handle pre-EIP-155 transactions (before block 2,675,000).
-	if chainID == nil || chainID.Sign() <= 0 {
-		// Use HomesteadSigner for pre-EIP-155 transactions
-		homesteadSigner := ethtypes.HomesteadSigner{}
-		if from, err := ethtypes.Sender(homesteadSigner, tx); err == nil {
-			return &from, nil
-		}
-
-		// Fallback to FrontierSigner for even older transactions.
-		frontierSigner := ethtypes.FrontierSigner{}
-		if from, err := ethtypes.Sender(frontierSigner, tx); err == nil {
-			return &from, nil
-		}
-
-		return nil, fmt.Errorf("unable to recover sender from pre-EIP-155 transaction")
-	}
-
-	// Try different signers to handle various transaction types (post-EIP-155).
-	signers := []ethtypes.Signer{
-		ethtypes.LatestSignerForChainID(chainID),
-		ethtypes.NewEIP155Signer(chainID),
-		ethtypes.NewLondonSigner(chainID),
-	}
-
-	for _, signer := range signers {
-		if from, err := ethtypes.Sender(signer, tx); err == nil {
-			return &from, nil
-		}
-	}
-
-	return nil, fmt.Errorf("no sender (from) address found")
-}
-
-func getToAddress(tx *ethtypes.Transaction) string {
-	if tx.To() == nil {
-		return "" // Contract creation
-	}
-	return tx.To().Hex()
-}
-
-// getBaseFeePerGas extracts base fee from EIP-1559 blocks.
-func getBaseFeePerGas(block *ethtypes.Block) string {
-	if block.BaseFee() == nil {
-		return "" // Not an EIP-1559 block
-	}
-	return block.BaseFee().String()
-}
-
-// getMaxFeePerGas extracts max fee per gas from EIP-1559 transactions.
-func getMaxFeePerGas(tx *ethtypes.Transaction) string {
-	if tx.Type() == ethtypes.DynamicFeeTxType {
-		return tx.GasFeeCap().String()
-	}
-	return ""
-}
-
-// getMaxPriorityFeePerGas extracts max priority fee per gas from EIP-1559 transactions.
-func getMaxPriorityFeePerGas(tx *ethtypes.Transaction) string {
-	if tx.Type() == ethtypes.DynamicFeeTxType {
-		return tx.GasTipCap().String()
-	}
-	return ""
-}
-
-// getChainID extracts chain ID from transaction.
-func getChainID(tx *ethtypes.Transaction) string {
-	if tx.ChainId() == nil {
-		return ""
-	}
-	return tx.ChainId().String()
 }
 
 // Close closes the connections.
@@ -795,6 +618,16 @@ func (c *EthereumClient) Close() error {
 		c.wsClient.Close()
 	}
 	return nil
+}
+
+// getAdapter returns the client's ClientAdapter, falling back to the
+// default adapter when unset so zero-value clients keep the Ethereum/BSC
+// behaviour instead of panicking on a nil interface.
+func (c *EthereumClient) getAdapter() ClientAdapter {
+	if c.adapter == nil {
+		return defaultAdapter
+	}
+	return c.adapter
 }
 
 // getPreferredClient returns WebSocket client if available, otherwise HTTP client.

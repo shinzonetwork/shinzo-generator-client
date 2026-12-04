@@ -99,6 +99,7 @@ var errInvalidSupplyProof = errors.New("supply proof does not verify")
 type Fetcher struct {
 	client         rpcClient
 	receiptWorkers int
+	chainName      string
 
 	// Connection-config fields populated by NewFetcherFromConfig. When
 	// non-empty, Connect(ctx) dials the RPC endpoint using these values.
@@ -113,9 +114,10 @@ type Fetcher struct {
 	dialTimeout time.Duration
 	// chainID is the chain ID Connect requires the endpoint to report.
 	chainID uint64
-	// tokensMode is set for a tokens-mode chain. FetchBlock checks the decoded header's hash with
-	// the node and the block's transactions and receipts against the header's roots, and
-	// FetchFinalizedBlockNumber reports the finalized tag only, without the safe fallback.
+	// tokensMode is set for a tokens-mode chain. FetchBlock checks the block's wire hash with the
+	// node, the block's transactions and receipts against the header's roots, and captures listed
+	// tokens' supplies; FetchFinalizedBlockNumber reports the finalized tag only, without the safe
+	// fallback.
 	tokensMode bool
 	// supplySlots and captureInterval are set in tokens mode: FetchBlock asks for a proof of each
 	// token's total supply at every block whose number is a multiple of captureInterval. supplyProofs
@@ -166,6 +168,7 @@ func NewFetcherFromConfig(cfg *config.Config) (*Fetcher, error) {
 		chainID:        cfg.Chain.ChainID,
 		tokensMode:     cfg.Chain.Mode == config.ChainModeTokens,
 		receiptWorkers: receiptWorkers,
+		chainName:      cfg.Chain.Name,
 	}
 	if f.tokensMode {
 		f.captureInterval = cfg.Chain.StateCaptureInterval
@@ -225,14 +228,19 @@ var errFinalizedRequestRefused = errors.New("node answered the finalized block r
 // Tokens mode dispatches only finalized blocks, so there Connect also returns
 // errFinalizedRequestRefused when the node answers the finalized tag with a
 // JSON-RPC error. Any other failure, such as an HTTP 429 or a timeout, is left
-// to dispatch, which retries it.
+// to dispatch, which retries it. Tokens mode also switches the client to
+// decode the answers' consensus forms from the same raw bytes, which the
+// root checks and the evidence build read.
 func (f *Fetcher) Connect(ctx context.Context) error {
 	if f.client != nil {
 		return nil
 	}
-	client, err := NewEthereumClient(ctx, f.nodeURL, f.wsURL, f.apiKey, f.apiKeyType, f.dialTimeout)
+	client, err := NewEthereumClientForChain(ctx, f.nodeURL, f.wsURL, f.apiKey, f.apiKeyType, f.dialTimeout, f.chainName)
 	if err != nil {
 		return fmt.Errorf("create ethereum client: %w", err)
+	}
+	if f.tokensMode {
+		client.consensusTwins = true
 	}
 	chainID, err := client.GetChainID(ctx)
 	if err != nil {
@@ -277,9 +285,9 @@ func (f *Fetcher) FetchBlock(ctx context.Context, height int64) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch block %d receipts: %w", height, err)
 	}
-	// block.Hash is computed from the decoded header, so a dropped header field changes it. The
-	// receipt fetch checks it for a block with transactions; tokens mode checks one without by
-	// fetching the header by that hash.
+	// block.Hash is the node's own wire hash. The receipt fetch verifies it for a block with
+	// transactions (every receipt carries it); tokens mode verifies one without by fetching the
+	// header by that exact hash.
 	if f.tokensMode && len(block.Transactions) == 0 {
 		_, err := f.client.GetHeaderByHash(ctx, block.Hash)
 		if errors.Is(err, ethereum.NotFound) {
@@ -297,6 +305,9 @@ func (f *Fetcher) FetchBlock(ctx context.Context, height int64) (any, error) {
 		Receipts:     receipts,
 	}
 	if f.tokensMode {
+		if err := requireConsensusTwins(height, block, receipts); err != nil {
+			return nil, err
+		}
 		if err := checkRoots(block, receipts); err != nil {
 			return nil, fmt.Errorf("block %d: %w", height, err)
 		}
@@ -386,7 +397,7 @@ func supplyProofResult(err error) string {
 }
 
 // proveSupply asks the node for s's supply slot at block, by the block's hash, and checks the proof
-// against the header's state root.
+// against the block's state root as the node served it on the wire.
 func (f *Fetcher) proveSupply(ctx context.Context, block *Block, s supplySlot) (StateCapture, error) {
 	answer, err := f.client.GetProof(ctx, s.contract, []string{s.slot}, block.Hash)
 	if err != nil {
@@ -396,7 +407,7 @@ func (f *Fetcher) proveSupply(ctx context.Context, block *Block, s supplySlot) (
 	if err != nil {
 		return StateCapture{}, fmt.Errorf("%w: %w", errInvalidSupplyProof, err)
 	}
-	value, err := codecevm.VerifyStateCapture(block.Header.Root, s.contract, s.key, proof)
+	value, err := codecevm.VerifyStateCapture(common.HexToHash(block.StateRoot), s.contract, s.key, proof)
 	if err != nil {
 		return StateCapture{}, fmt.Errorf("%w: %w", errInvalidSupplyProof, err)
 	}
@@ -636,13 +647,35 @@ func mergeReceiptsOntoTransactions(txs []*Transaction, receipts []*TransactionRe
 			continue
 		}
 		// The comparison targets the client's converted status format
-		// (getReceiptStatus emits decimal "1"/"0"), not the wire's hex
-		// quantity form.
+		// (the raw receipt normalization emits decimal "1"/"0"), not the
+		// wire's hex quantity form.
 		tx.Status = r.Status == "1"
 		tx.GasUsed = r.GasUsed
 		tx.CumulativeGasUsed = r.CumulativeGasUsed
 		tx.EffectiveGasPrice = r.EffectiveGasPrice
 	}
+}
+
+// requireConsensusTwins fails the tokens-mode fetch when the client could not assemble the
+// consensus forms the root check and the evidence build read: a header the node served but
+// go-ethereum's codec cannot parse, or a receipt without its consensus form. Without this guard
+// the checks would dereference nil. The failure is loud and permanent for a chain whose consensus
+// encodings the codec does not reach, so evidence is never fabricated for answers it cannot
+// verify.
+func requireConsensusTwins(height int64, block *Block, receipts []*TransactionReceipt) error {
+	if block.Header == nil {
+		return fmt.Errorf("block %d: the node's header did not decode into go-ethereum's consensus form", height)
+	}
+	for _, receipt := range receipts {
+		if receipt == nil || receipt.GethReceipt == nil {
+			hash := ""
+			if receipt != nil {
+				hash = receipt.TransactionHash
+			}
+			return fmt.Errorf("block %d: receipt for transaction %s has no consensus form", height, hash)
+		}
+	}
+	return nil
 }
 
 // errRootMismatch reports that the node's transactions or receipts for a block do not rebuild
