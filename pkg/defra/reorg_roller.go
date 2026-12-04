@@ -2,6 +2,7 @@ package defra
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -10,32 +11,34 @@ import (
 
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
-	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra/mutationgate"
-	"github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
+	shinzoerrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/node"
 )
 
-// rollbackDeleteRetries bounds how often one soft-delete chunk is retried on
-// a transaction conflict before the rollback fails closed. Four total
-// attempts cover the transient contention a concurrent maintenance path can
-// produce without masking a persistent problem.
+// rollbackDeleteRetries bounds how often one document soft-delete is
+// retried on a transaction conflict before the rollback fails closed. Four
+// total attempts cover the transient contention a concurrent maintenance
+// path can produce without masking a persistent problem.
 const rollbackDeleteRetries = 3
 
-// deleteWithFilterFn soft-deletes the documents matching filter in one
-// collection and returns how many were deleted. Injectable so tests can
-// script conflicts and failures deterministically.
-type deleteWithFilterFn func(ctx context.Context, col client.Collection, filter map[string]any) (int64, error)
+// deleteDocFn soft-deletes one document by its docID in one collection.
+// Injectable so tests can script conflicts and failures deterministically.
+type deleteDocFn func(ctx context.Context, col client.Collection, docID string) (bool, error)
 
-// defaultDeleteWithFilter adapts the collection's filter delete to the
-// injectable shape.
-func defaultDeleteWithFilter(ctx context.Context, col client.Collection, filter map[string]any) (int64, error) {
-	res, err := col.DeleteDocumentsWithFilter(ctx, filter)
+// defaultDeleteDoc adapts the collection's per-document delete to the
+// injectable shape. Each call runs in its own short transaction with
+// point reads, so the delete's read and write sets stay scoped to that
+// one document's keys instead of spanning a filter's selection scan.
+// A docID from our own store query that fails to parse is a hard error:
+// the rollback never guesses at what to delete.
+func defaultDeleteDoc(ctx context.Context, col client.Collection, docID string) (bool, error) {
+	parsed, err := client.NewDocIDFromString(docID)
 	if err != nil {
-		return 0, err
+		return false, fmt.Errorf("parse docID %s: %w", docID, err) //nolint:err113
 	}
-	return res.Count, nil
+	return col.DeleteDocument(ctx, parsed)
 }
 
 // ReorgHandler is the rollback primitive used when the chain reorgs.
@@ -68,19 +71,13 @@ type ReorgRoller struct {
 	defraNode *node.Node
 	converter chains.Converter
 
-	// gate, when set, excludes the pruner's purge cycles for the rollback's
-	// duration: overlapping rollback soft-deletes and purge transactions can
-	// conflict and stop indexing. Nil keeps the rollback ungated (tests,
-	// harnesses). Set through SetMutationGate.
-	gate *mutationgate.Gate
-
-	// deleteFn defaults to defaultDeleteWithFilter; tests replace it.
-	deleteFn deleteWithFilterFn
+	// deleteFn defaults to defaultDeleteDoc; tests replace it.
+	deleteFn deleteDocFn
 
 	// backoff spaces out conflict retries; tests replace it with a no-op.
 	backoff func(attempt int) time.Duration
 
-	// conflictRetries counts chunk soft-delete retries on transaction
+	// conflictRetries counts document soft-delete retries on transaction
 	// conflicts; conflictExhausted counts rollbacks that gave up after the
 	// retry budget. Both are observability counters.
 	conflictRetries   atomic.Int64
@@ -90,34 +87,13 @@ type ReorgRoller struct {
 // Compile-time guarantee that ReorgRoller implements ReorgHandler.
 var _ ReorgHandler = (*ReorgRoller)(nil)
 
-// SetMutationGate wires the shared mutation gate so a rollback excludes the
-// pruner's purge cycles for its duration. Nil (the default) keeps the
-// rollback ungated.
-func (r *ReorgRoller) SetMutationGate(g *mutationgate.Gate) {
-	r.gate = g
-}
-
-// ConflictRetries reports how many chunk soft-deletes were retried on a
+// ConflictRetries reports how many document soft-deletes were retried on a
 // transaction conflict so far.
 func (r *ReorgRoller) ConflictRetries() int64 { return r.conflictRetries.Load() }
 
 // ConflictExhausted reports how many rollbacks exhausted the conflict retry
 // budget so far.
 func (r *ReorgRoller) ConflictExhausted() int64 { return r.conflictExhausted.Load() }
-
-// acquireGate blocks until the gate frees or ctx is done, so a rollback
-// waits out the purge cycle that may still be running. Nil gate stays
-// ungated.
-func (r *ReorgRoller) acquireGate(ctx context.Context) (func(), error) {
-	if r.gate == nil {
-		return func() {}, nil
-	}
-	release, err := r.gate.Acquire(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("acquire mutation gate: %w", err)
-	}
-	return release, nil
-}
 
 // SetDocIDTracker is kept for call-site compatibility only and does
 // nothing: the rollback intentionally retains every prune-queue entry so
@@ -130,17 +106,17 @@ func (r *ReorgRoller) SetDocIDTracker(_ DocIDTrackerInterface) {}
 // using the converter for collection-name resolution and range docID queries.
 func NewReorgRoller(defraNode *node.Node, converter chains.Converter) (*ReorgRoller, error) {
 	if defraNode == nil {
-		return nil, errors.NewConfigurationError("defra", "NewReorgRoller",
+		return nil, shinzoerrors.NewConfigurationError("defra", "NewReorgRoller",
 			"defraNode is nil", "", nil)
 	}
 	if converter == nil {
-		return nil, errors.NewConfigurationError("defra", "NewReorgRoller",
+		return nil, shinzoerrors.NewConfigurationError("defra", "NewReorgRoller",
 			"converter is nil", "", nil)
 	}
 	return &ReorgRoller{
 		defraNode: defraNode,
 		converter: converter,
-		deleteFn:  defaultDeleteWithFilter,
+		deleteFn:  defaultDeleteDoc,
 		backoff:   retryBackoff,
 	}, nil
 }
@@ -216,18 +192,15 @@ func (r *ReorgRoller) deleteOrder(cols []string) []string {
 // pruner is the only mechanism that hard-purges the soft-deleted docIDs
 // locally.
 //
-// The whole rollback holds the mutation gate (SetMutationGate): the
-// pruner's purge cycles run as separate transactions over the same store,
-// and a purge entering mid-rollback can conflict with the soft-deletes and
-// stop indexing. Holding the gate for the whole range keeps the shared
-// collections single-writer for the rollback's duration.
+// The deletes run one short transaction per document (DeleteDocument),
+// so their read and write sets stay scoped to single documents' keys.
+// The pruner hard-purges disjoint doc sets - below-retention heights
+// versus the rollback's tip heights - so concurrent purge and rollback
+// transactions touch different keys and do not conflict. Residual
+// same-document overlap, say a parked purge retry of a height that
+// re-rolls, is absorbed by the conflict-only retry budget below, and
+// exhaustion still fails closed.
 func (r *ReorgRoller) RollbackBlocks(ctx context.Context, from, to int64, chainHashes map[int64]string) error {
-	release, err := r.acquireGate(ctx)
-	if err != nil {
-		return fmt.Errorf("rollback blocks [%d, %d]: %w", from, to, err)
-	}
-	defer release()
-
 	if from <= to && len(chainHashes) == 0 {
 		logger.Sugar.Warnf("Rollback [%d, %d]: no verified new-chain hashes provided; no height can be verified or deleted",
 			from, to)
@@ -272,13 +245,12 @@ func (r *ReorgRoller) RollbackBlocks(ctx context.Context, from, to int64, chainH
 	return nil
 }
 
-// softDeleteCollectionDocs soft-deletes the given documents of one collection,
-// chunked so no single delete filter carries more than chunkSize docIDs. The
-// filter targets only default-visible docs (soft-deleted ones are excluded
-// from selection), which keeps repeated rollbacks error-free rather than
-// failing on an already-deleted document.
+// softDeleteCollectionDocs soft-deletes the given documents of one
+// collection, one short transaction per document. The docIDs come from the
+// converter's range query, which selects only default-visible docs
+// (soft-deleted ones are excluded from selection), so the delete target set
+// never includes already-deleted documents in the normal path.
 func (r *ReorgRoller) softDeleteCollectionDocs(ctx context.Context, colName string, docIDs []string) error {
-	const chunkSize = 100
 	if len(docIDs) == 0 {
 		return nil
 	}
@@ -287,59 +259,65 @@ func (r *ReorgRoller) softDeleteCollectionDocs(ctx context.Context, colName stri
 		return fmt.Errorf("get collection %s: %w", colName, err) //nolint:err113
 	}
 
-	for chunkStart := 0; chunkStart < len(docIDs); chunkStart += chunkSize {
-		chunk := docIDs[chunkStart:min(chunkStart+chunkSize, len(docIDs))]
-
-		conditions := make([]any, len(chunk))
-		for i, id := range chunk {
-			conditions[i] = id
-		}
-		filter := map[string]any{
-			docIDFieldName: map[string]any{"_in": conditions},
-		}
-		if err := r.softDeleteChunk(ctx, col, colName, filter, len(chunk)); err != nil {
+	deleted, alreadyGone := 0, 0
+	for _, docID := range docIDs {
+		gone, err := r.softDeleteDoc(ctx, col, colName, docID)
+		if err != nil {
 			return err //nolint:err113
 		}
+		if gone {
+			alreadyGone++
+		} else {
+			deleted++
+		}
 	}
+	logger.Sugar.Infof("Rollback: soft-deleted %d, already gone %d, of %d documents from %s",
+		deleted, alreadyGone, len(docIDs), colName)
 	return nil
 }
 
-// softDeleteChunk soft-deletes one chunk, retrying transaction conflicts in
-// fresh delete transactions up to rollbackDeleteRetries before failing. The
-// filter targets only default-visible documents, so a chunk that partially
-// applied before a conflict re-selects only what is left and a retry never
-// re-deletes. Conflicts are the one transient condition expected under
-// concurrent maintenance; every other error fails the rollback immediately
-// so the caller keeps its fail-closed behavior.
-func (r *ReorgRoller) softDeleteChunk(ctx context.Context, col client.Collection, colName string, filter map[string]any, chunkLen int) error {
+// softDeleteDoc soft-deletes one document by its docID, retrying transaction
+// conflicts in fresh delete transactions up to rollbackDeleteRetries before
+// failing. A document that reports already deleted or not found is a no-op
+// success rather than an error: the range query that selected the docIDs
+// excludes soft-deleted documents, so these states only arise when another
+// actor soft-deleted or purged the document between selection and delete,
+// and the goal state already holds. Failing on them would instead stop a
+// resumed rollback on its own prior progress. Conflicts are the one
+// transient condition expected under concurrent maintenance; every other
+// error fails the rollback immediately so the caller keeps its fail-closed
+// behavior.
+func (r *ReorgRoller) softDeleteDoc(ctx context.Context, col client.Collection, colName, docID string) (bool, error) {
 	backoff := r.backoff
 	if backoff == nil {
 		backoff = retryBackoff
 	}
 
 	for attempt := 0; ; attempt++ {
-		count, err := r.deleteFn(ctx, col, filter)
-		if err == nil {
-			logger.Sugar.Infof("Rollback: soft-deleted %d/%d documents from %s", count, chunkLen, colName)
-			return nil
-		}
-		if !errors.IsErrTransactionConflict(err) {
-			return fmt.Errorf("soft-delete documents from %s: %w", colName, err) //nolint:err113
-		}
-		if attempt >= rollbackDeleteRetries {
+		_, err := r.deleteFn(ctx, col, docID)
+		switch {
+		case err == nil:
+			return false, nil
+		case shinzoerrors.IsErrDocumentDeleted(err) ||
+			errors.Is(err, client.ErrDocumentNotFoundOrNotAuthorized):
+			return true, nil
+		case !shinzoerrors.IsErrTransactionConflict(err):
+			return false, fmt.Errorf("soft-delete document %s from %s: %w", docID, colName, err) //nolint:err113
+		case attempt >= rollbackDeleteRetries:
 			r.conflictExhausted.Add(1)
-			return fmt.Errorf("soft-delete documents from %s: %w (transaction conflict persisted through %d retries)", //nolint:err113
-				colName, err, rollbackDeleteRetries)
+			return false, fmt.Errorf("soft-delete document %s from %s: %w (transaction conflict persisted through %d retries)", //nolint:err113
+				docID, colName, err, rollbackDeleteRetries)
 		}
+
 		r.conflictRetries.Add(1)
-		logger.Sugar.Warnf("Rollback: %s soft-delete conflict, retrying (attempt %d/%d)",
-			colName, attempt+1, rollbackDeleteRetries)
+		logger.Sugar.Warnf("Rollback: %s document %s soft-delete conflict, retrying (attempt %d/%d)",
+			colName, docID, attempt+1, rollbackDeleteRetries)
 		timer := time.NewTimer(backoff(attempt))
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
 			timer.Stop()
-			return fmt.Errorf("soft-delete documents from %s: %w", colName, ctx.Err()) //nolint:err113
+			return false, fmt.Errorf("soft-delete document %s from %s: %w", docID, colName, ctx.Err()) //nolint:err113
 		}
 	}
 }
