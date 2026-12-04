@@ -9,11 +9,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -305,6 +308,147 @@ func TestGetFinalizedBlockNumber_BothTagsFail(t *testing.T) {
 	_, err = client.GetFinalizedBlockNumber(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "finalized block number unavailable")
+}
+
+// A failed request's error quotes the endpoint URL, which can carry the provider's key.
+func TestHeaderLookups_RedactEndpoint(t *testing.T) {
+	t.Parallel()
+	server := simpleRPCServer()
+	endpoint := server.URL + "/s3cr3t-key"
+	server.Close()
+
+	client, err := NewEthereumClient(t.Context(), endpoint, "", "", "X-Api-Key", 0)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	for _, tc := range []struct {
+		name   string
+		lookup func() error
+	}{
+		{"header by hash", func() error {
+			_, err := client.GetHeaderByHash(context.Background(), fakeHash("any"))
+			return err
+		}},
+		{"finalized height", func() error {
+			_, err := client.GetFinalizedBlockNumber(context.Background())
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.lookup()
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "s3cr3t-key")
+		})
+	}
+}
+
+func TestGetFinalizedHeight_NoSafeFallback(t *testing.T) {
+	t.Parallel()
+	var tagMu sync.Mutex
+	var servedTags []string
+	server := newMockRPCServer(func(method string, params json.RawMessage) (any, error) {
+		if method != ethGetBlockByNumber {
+			return "0x1", nil
+		}
+		tag, ok := requestedBlockTag(params)
+		if !ok {
+			return nil, fmt.Errorf("bad params")
+		}
+		tagMu.Lock()
+		servedTags = append(servedTags, tag)
+		tagMu.Unlock()
+		if tag == ethGetBlockTagSafe {
+			return fullBlockResponse("0x8", nil), nil
+		}
+		return nil, fmt.Errorf("%s header not found", tag)
+	})
+	defer server.Close()
+
+	client, err := NewEthereumClient(t.Context(), server.URL, "", "", "X-Api-Key", 0)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	_, err = client.GetFinalizedHeight(context.Background())
+	require.Error(t, err)
+	tagMu.Lock()
+	defer tagMu.Unlock()
+	assert.Equal(t, []string{ethGetBlockTagFinalized}, servedTags)
+}
+
+// GetProof names the block by hash with requireCanonical set, so a node that no longer holds the
+// block on its canonical chain refuses instead of answering for another block at that height.
+func TestGetProof_RequestPinsCanonicalBlockHash(t *testing.T) {
+	t.Parallel()
+	var proofParams json.RawMessage
+	server := newMockRPCServer(func(method string, params json.RawMessage) (any, error) {
+		if method != "eth_getProof" {
+			return "0x1", nil
+		}
+		proofParams = params
+		return map[string]any{
+			"accountProof": []string{"0x01"},
+			"storageProof": []any{map[string]any{"key": "0x35", "proof": []string{"0x02"}}},
+		}, nil
+	})
+	defer server.Close()
+
+	client, err := NewEthereumClient(t.Context(), server.URL, "", "", "X-Api-Key", 0)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	blockHash := fakeHash("capture")
+	account := common.HexToAddress("0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d")
+	proof, err := client.GetProof(context.Background(), account, []string{"0x35"}, blockHash)
+	require.NoError(t, err)
+	require.Len(t, proof.StorageProof, 1)
+	assert.Equal(t, []byte{0x02}, []byte(proof.StorageProof[0].Proof[0]))
+
+	var params []json.RawMessage
+	require.NoError(t, json.Unmarshal(proofParams, &params))
+	require.Len(t, params, 3)
+	assert.JSONEq(t, `"0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d"`, string(params[0]))
+	assert.JSONEq(t, `["0x35"]`, string(params[1]))
+	assert.JSONEq(t, fmt.Sprintf(`{"blockHash": %q, "requireCanonical": true}`, blockHash), string(params[2]))
+}
+
+// A read of the account alone sends an empty storage key list, since go-ethereum refuses null.
+func TestGetProof_NoSlotsSendsEmptyList(t *testing.T) {
+	t.Parallel()
+	var proofParams json.RawMessage
+	server := newMockRPCServer(func(method string, params json.RawMessage) (any, error) {
+		if method != "eth_getProof" {
+			return "0x1", nil
+		}
+		proofParams = params
+		return map[string]any{"accountProof": []string{"0x01"}, "storageProof": []any{}}, nil
+	})
+	defer server.Close()
+
+	client, err := NewEthereumClient(t.Context(), server.URL, "", "", "X-Api-Key", 0)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	_, err = client.GetProof(context.Background(), common.HexToAddress("0xc6cde7c39eb2f0f0095f41570af89efc2c1ea828"), nil, fakeHash("account"))
+	require.NoError(t, err)
+	var params []json.RawMessage
+	require.NoError(t, json.Unmarshal(proofParams, &params))
+	require.Len(t, params, 3)
+	assert.JSONEq(t, `[]`, string(params[1]))
+}
+
+// A GetProof transport error does not carry the credentials in the node endpoint's URL.
+func TestGetProof_RedactsTheEndpoint(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.NotFoundHandler())
+	endpoint := server.URL + "/secret-token"
+	server.Close()
+	client, err := NewEthereumClient(context.Background(), endpoint, "", "", "X-Api-Key", 0)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	_, err = client.GetProof(context.Background(), common.Address{}, []string{"0x35"}, fakeHash("capture"))
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "secret-token")
 }
 
 // --- GetTransactionReceipt with mock server ---

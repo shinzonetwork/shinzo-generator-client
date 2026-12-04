@@ -1,23 +1,27 @@
 package evm
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/rlp"
+	codecevm "github.com/shinzonetwork/shinzo-evidence-codec/evm"
+	"github.com/shinzonetwork/shinzo-evidence-codec/merkle"
+	"github.com/shinzonetwork/shinzo-evidence-codec/statement"
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
-	"github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/utils"
 	"github.com/sourcenetwork/defradb/node"
 )
-
-// highestBlockQueryLimit keeps the tip query at a single row: corruption
-// at the highest block indicates a writer bug, not purge residue.
-const highestBlockQueryLimit = 1
 
 // chainPrefixFromConfig derives the collection prefix (e.g. "Ethereum__Mainnet")
 // from the chain name and network. It returns config.ErrChainUnset when cfg is
@@ -49,22 +53,41 @@ func chainPrefixFromConfig(cfg *config.Config) (string, error) {
 type Converter struct {
 	collections *CollectionNames
 	cfg         *config.Config
+
+	// chain, tokens and extractor are set in tokens mode. chain is the CAIP-2 chain ID, which decides
+	// how a block's time is read. tokens are the listed token addresses as 40 lower-case hex digits,
+	// in byte order. extractor is the generator version each statement names.
+	chain     string
+	tokens    []string
+	extractor string
 }
 
 // Compile-time guarantee that Converter implements chains.Converter.
 var _ chains.Converter = (*Converter)(nil)
 
-// NewConverter creates a Converter for the chain cfg names. It returns
-// config.ErrChainUnset when cfg is nil or has no chain name or network.
+// NewConverter creates a Converter for the chain and mode cfg names. It
+// returns config.ErrChainUnset when cfg is nil or has no chain name or network,
+// and config.ErrInvalidContractAddress for a token address that is not 20 bytes
+// of hex.
 func NewConverter(cfg *config.Config) (*Converter, error) {
-	prefix, err := chainPrefixFromConfig(cfg)
+	collections, err := collectionNamesFromConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &Converter{
-		collections: NewCollectionNames(prefix),
-		cfg:         cfg,
-	}, nil
+	c := &Converter{collections: collections, cfg: cfg}
+	if collections.tokenMode() {
+		c.chain = fmt.Sprintf("eip155:%d", cfg.Chain.ChainID)
+		c.extractor = config.Version
+		for _, t := range cfg.Chain.Tokens {
+			addr, err := config.ContractAddress(t.Address)
+			if err != nil {
+				return nil, err
+			}
+			c.tokens = append(c.tokens, addr)
+		}
+		slices.Sort(c.tokens)
+	}
+	return c, nil
 }
 
 // Convert implements chains.Converter. It type-asserts rawBlock to *BlockBundle
@@ -79,6 +102,9 @@ func NewConverter(cfg *config.Config) (*Converter, error) {
 // field name holding the block number in each doc map). The signature
 // collection name is returned inside the ConversionResult; the signature
 // document itself is built later by BlockHandler during signing.
+//
+// In tokens mode it builds the header and the listed tokens' evidence instead
+// (convertTokens).
 func (c *Converter) Convert(
 	_ context.Context,
 	rawBlock any,
@@ -94,6 +120,9 @@ func (c *Converter) Convert(
 	blockInt, err := utils.HexToInt(bundle.Block.Number)
 	if err != nil {
 		return chains.ConversionResult{}, fmt.Errorf("converter: parse block number: %w", err)
+	}
+	if c.collections.tokenMode() {
+		return c.convertTokens(bundle, blockInt)
 	}
 
 	blockData := c.buildBlockData(bundle.Block, blockInt)
@@ -146,6 +175,186 @@ func (c *Converter) Convert(
 		SignatureCollection: c.collections.BlockSignature,
 		LinkStamper:         stamper,
 	}, nil
+}
+
+// convertTokens builds the tokens-mode groups, Header, Evidence and
+// StateCapture in that order, and the block's statement. The Evidence and
+// StateCapture groups are present even when empty, so a store can purge what a
+// failed attempt left in their tables at the height.
+func (c *Converter) convertTokens(bundle *BlockBundle, blockInt int64) (chains.ConversionResult, error) {
+	if bundle.Block.Header == nil {
+		return chains.ConversionResult{}, fmt.Errorf("converter: block %d has no decoded header", blockInt)
+	}
+	raw, header, timestamp, err := c.readHeader(bundle.Block.Header)
+	if err != nil {
+		return chains.ConversionResult{}, fmt.Errorf("converter: block %d header: %w", blockInt, err)
+	}
+	blockHash := header.Hash.Hex()
+
+	defaultBatch := c.maxDocsPerTxn()
+	groups := []chains.DocumentGroup{{
+		Collection:      c.collections.Header,
+		Docs:            []map[string]any{headerDoc(blockInt, raw, header, timestamp)},
+		BatchSize:       defaultBatch,
+		BlockNumField:   constants.NumberFieldName,
+		BlockHashField:  constants.HashFieldName,
+		ParentHashField: ParentHashFieldName,
+	}}
+
+	evidence, claims, err := c.buildEvidence(bundle, blockInt, blockHash)
+	if err != nil {
+		return chains.ConversionResult{}, fmt.Errorf("converter: block %d evidence: %w", blockInt, err)
+	}
+	groups = append(groups,
+		chains.DocumentGroup{
+			Collection:    c.collections.Evidence,
+			Docs:          evidence,
+			BatchSize:     defaultBatch,
+			BlockNumField: constants.BlockNumberFieldName,
+		},
+		chains.DocumentGroup{
+			Collection:    c.collections.StateCapture,
+			Docs:          buildStateCaptureDocs(bundle.StateCaptures, blockInt, blockHash),
+			BatchSize:     defaultBatch,
+			BlockNumField: constants.BlockNumberFieldName,
+		},
+	)
+
+	captures := make([]statement.Capture, len(bundle.StateCaptures))
+	for i, capture := range bundle.StateCaptures {
+		captures[i] = statement.Capture{Asset: capture.Asset, Value: capture.Value.String(), ProofHash: sha256.Sum256(capture.Proof)}
+	}
+	encoded, err := statement.Statement{
+		Chain:        c.chain,
+		Number:       header.Number,
+		Hash:         blockHash,
+		ParentHash:   header.ParentHash.Hex(),
+		ParentNumber: header.Number - 1,
+		Timestamp:    timestamp,
+		Status:       statement.StatusFinalized,
+		Extractor:    c.extractor,
+		Filter:       statement.FilterContractLog,
+		HeaderHash:   sha256.Sum256(raw),
+		Items:        uint64(len(bundle.Receipts)),
+		Claims:       claims,
+		Captures:     captures,
+	}.Encode()
+	if err != nil {
+		return chains.ConversionResult{}, fmt.Errorf("converter: block %d statement: %w", blockInt, err)
+	}
+
+	return chains.ConversionResult{
+		Groups:              groups,
+		SignatureCollection: c.collections.BlockAttestation,
+		BlockLast:           true,
+		Statement:           encoded,
+	}, nil
+}
+
+// readHeader returns the RLP-encoded header, the header as the evidence codec
+// reads it from those bytes, and the block time in milliseconds as the codec
+// reads it for the chain.
+func (c *Converter) readHeader(h *ethtypes.Header) ([]byte, codecevm.Header, uint64, error) {
+	raw, err := rlp.EncodeToBytes(h)
+	if err != nil {
+		return nil, codecevm.Header{}, 0, err
+	}
+	header, err := codecevm.HeaderFromRaw(raw)
+	if err != nil {
+		return nil, codecevm.Header{}, 0, err
+	}
+	timestamp, err := codecevm.BlockTime(c.chain, header)
+	if err != nil {
+		return nil, codecevm.Header{}, 0, err
+	}
+	return raw, header, timestamp, nil
+}
+
+// headerDoc builds the Header document. raw is the RLP-encoded header, so
+// keccak256(raw) is hash, and timestamp is in milliseconds.
+func headerDoc(blockInt int64, raw []byte, header codecevm.Header, timestamp uint64) map[string]any {
+	return map[string]any{
+		constants.NumberFieldName: blockInt,
+		constants.HashFieldName:   header.Hash.Hex(),
+		ParentHashFieldName:       header.ParentHash.Hex(),
+		TimestampFieldName:        int64(timestamp), //nolint:gosec // a Unix time in milliseconds
+		RawFieldName:              hex.EncodeToString(raw),
+	}
+}
+
+// buildEvidence returns, in token order, an Evidence document for each listed
+// token that emitted a log in the block and a statement claim for every listed
+// token. A record's index is its receipt's position in the block, which the
+// fetcher's check against the receipts root makes its trie index.
+func (c *Converter) buildEvidence(bundle *BlockBundle, blockInt int64, blockHash string) ([]map[string]any, []statement.Claim, error) {
+	receipts := gethReceipts(bundle.Receipts)
+	transactions := bundle.Block.GethTransactions
+
+	// positions holds, per log address, the positions of the transactions that emitted a log from it.
+	positions := make(map[string][]uint64)
+	for i, receipt := range receipts {
+		for _, l := range receipt.Logs {
+			address := hex.EncodeToString(l.Address[:])
+			if p := positions[address]; len(p) == 0 || p[len(p)-1] != uint64(i) {
+				positions[address] = append(p, uint64(i))
+			}
+		}
+	}
+
+	var docs []map[string]any
+	claims := make([]statement.Claim, len(c.tokens))
+	for k, token := range c.tokens {
+		indices := positions[token]
+		claims[k] = statement.Claim{Asset: token, Count: uint64(len(indices)), Root: merkle.Root(nil)}
+		if len(indices) == 0 {
+			continue
+		}
+		records := make([]codecevm.Record, len(indices))
+		for j, i := range indices {
+			records[j] = codecevm.Record{Index: i, Receipt: encodedItem(receipts, i), Transaction: encodedItem(transactions, i)}
+		}
+		encoded, root, err := codecevm.EncodeRecords(records)
+		if err != nil {
+			return nil, nil, fmt.Errorf("token %s records: %w", token, err)
+		}
+		proof, err := codecevm.BuildProof(receipts, transactions, indices)
+		if err != nil {
+			return nil, nil, fmt.Errorf("token %s proof: %w", token, err)
+		}
+		claims[k].Root = root
+		docs = append(docs, map[string]any{
+			constants.BlockNumberFieldName: blockInt,
+			constants.BlockHashFieldName:   blockHash,
+			AssetFieldName:                 token,
+			RecordsFieldName:               hex.EncodeToString(encoded),
+			ProofFieldName:                 hex.EncodeToString(proof),
+		})
+	}
+	return docs, claims, nil
+}
+
+// buildStateCaptureDocs returns one StateCapture document per capture, with the
+// supply in decimal base units.
+func buildStateCaptureDocs(captures []StateCapture, blockInt int64, blockHash string) []map[string]any {
+	docs := make([]map[string]any, len(captures))
+	for i, capture := range captures {
+		docs[i] = map[string]any{
+			constants.BlockNumberFieldName: blockInt,
+			constants.BlockHashFieldName:   blockHash,
+			AssetFieldName:                 capture.Asset,
+			ValueFieldName:                 capture.Value.String(),
+			ProofFieldName:                 hex.EncodeToString(capture.Proof),
+		}
+	}
+	return docs
+}
+
+// encodedItem returns the consensus encoding of list's item at index i, which is
+// the value the list's trie holds at that index.
+func encodedItem(list ethtypes.DerivableList, i uint64) []byte {
+	var buf bytes.Buffer
+	list.EncodeIndex(int(i), &buf) //nolint:gosec // i is a position in list
+	return buf.Bytes()
 }
 
 // maxDocsPerTxn returns the configured default batch size for BlockHandler.
@@ -295,34 +504,49 @@ func (c *Converter) Collections() chains.Collections {
 	return c.collections
 }
 
-// GetHighestStoredBlockNumber implements chains.Converter.
+// GetHighestStoredBlockNumber implements chains.Converter. The shared
+// block-number query keeps the tip query at a single row (corruption at the
+// highest block indicates a writer bug, not purge residue).
 func (c *Converter) GetHighestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error) {
-	return c.queryBlockNumber(ctx, n, "DESC", "GetHighestStoredBlockNumber", highestBlockQueryLimit)
+	return chains.QueryBlockNumber(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName, "DESC", "GetHighestStoredBlockNumber", chains.HighestBlockQueryLimit)
 }
 
 // GetLowestStoredBlockNumber implements chains.Converter.
 func (c *Converter) GetLowestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error) {
-	return c.queryBlockNumber(ctx, n, "ASC", "GetLowestStoredBlockNumber", c.lowestBlockQueryLimit())
+	return chains.QueryBlockNumber(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName, "ASC", "GetLowestStoredBlockNumber", c.lowestBlockQueryLimit())
+}
+
+// GetStoredBlockNumbers implements chains.Converter.
+func (c *Converter) GetStoredBlockNumbers(ctx context.Context, n *node.Node, from int64) ([]int64, error) {
+	return chains.QueryStoredBlockNumbers(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName, from)
 }
 
 // GetDocIDsByBlockRange implements chains.Converter. It returns document IDs
 // for every relevant collection whose block-number field falls in [from, to]
 // inclusive. SnapshotSignature is excluded; BlockSignature is included.
 func (c *Converter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error) {
-	cols := []struct {
+	type rangeCollection struct {
 		name  string
 		field string
-	}{
+	}
+	cols := []rangeCollection{
 		{c.collections.Block, constants.NumberFieldName},
 		{c.collections.Transaction, constants.BlockNumberFieldName},
 		{c.collections.Log, constants.BlockNumberFieldName},
 		{c.collections.AccessListEntry, constants.BlockNumberFieldName},
-		{c.collections.BlockSignature, constants.BlockNumberFieldName},
 	}
+	if c.collections.tokenMode() {
+		cols = []rangeCollection{
+			{c.collections.Header, constants.NumberFieldName},
+			{c.collections.Evidence, constants.BlockNumberFieldName},
+			{c.collections.StateCapture, constants.BlockNumberFieldName},
+		}
+	}
+	cols = append(cols, rangeCollection{c.collections.BlockSignatureCollection(), constants.BlockNumberFieldName})
 
 	result := make(map[string][]string)
 	for _, col := range cols {
-		docIDs, err := c.queryCollectionDocIDs(ctx, n, col.name, col.field, from, to)
+		docIDs, err := chains.QueryCollectionDocIDs(ctx, n, col.name, col.field, from, to)
 		if err != nil {
 			return nil, fmt.Errorf("query docIDs for %s: %w", col.name, err)
 		}
@@ -420,185 +644,4 @@ func (c *Converter) buildALEData(ale *AccessListEntry, blockNumber int64) map[st
 		constants.BlockNumberFieldName: blockNumber,
 		StorageKeysFieldName:           ale.StorageKeys,
 	}
-}
-
-// --- Progress query helpers ---
-
-// queryBlockNumber runs the block-number query with the given ordering
-// ("DESC" or "ASC") and row limit, returning the first row whose number
-// field is parseable. The `_geq: 0` filter excludes rows whose number is
-// missing or null (purge residue): block numbers are non-negative, so every
-// real block including genesis is admitted, while numberless rows — which
-// sort ahead of real numbers under ASC — can never fill the query window.
-// Rows that still arrive unparseable are skipped and reported; all errors
-// are tagged with opName.
-func (c *Converter) queryBlockNumber(ctx context.Context, n *node.Node, order, opName string, queryLimit int) (int64, error) {
-	blockCol := c.collections.Block
-	field := constants.NumberFieldName
-	query := `query {` + blockCol + ` (filter: {` + field + `: {_geq: 0}}, order: {` + field + `: ` + order + `}, limit: ` + strconv.Itoa(queryLimit) + `) { ` + field + ` _docID }}`
-
-	result := n.DB.ExecRequest(ctx, query)
-	if len(result.GQL.Errors) > 0 {
-		return 0, errors.NewQueryFailed("defra", opName, query, result.GQL.Errors[0])
-	}
-
-	data, ok := result.GQL.Data.(map[string]any)
-	if !ok {
-		return 0, errors.NewDocumentNotFound("defra", opName, blockCol, "no data")
-	}
-
-	var rows []any
-	switch arr := data[blockCol].(type) {
-	case []any:
-		rows = arr
-	case []map[string]any:
-		rows = make([]any, len(arr))
-		for i, m := range arr {
-			rows[i] = m
-		}
-	default:
-		return 0, errors.NewDocumentNotFound("defra", opName, blockCol, "no blocks")
-	}
-
-	if len(rows) == 0 {
-		// The number filter hides rows without a number, so an empty result
-		// does not by itself mean the collection is empty. Distinguish the two
-		// cases: no documents at all is benign ("not found"), while documents
-		// without any usable number are corruption and must hard-fail so the
-		// pruner maps them to ErrNoValidBlocks instead of skipping pruning.
-		present, err := c.hasAnyBlockDocs(ctx, n, blockCol, opName)
-		if err != nil {
-			return 0, err
-		}
-		if present {
-			return 0, fmt.Errorf("%s: %w (no rows have a usable number field)", opName, chains.ErrBlockNumberCorrupt)
-		}
-		return 0, errors.NewDocumentNotFound("defra", opName, blockCol, "no blocks")
-	}
-
-	return firstUsableRow(rows, opName)
-}
-
-// firstUsableRow returns the block number of the first parseable row,
-// skipping and summarizing unparseable ones. It reports
-// chains.ErrBlockNumberCorrupt when no row in the window is usable.
-func firstUsableRow(rows []any, opName string) (int64, error) {
-	var skipped []string
-	for _, r := range rows {
-		block, ok := r.(map[string]any)
-		if !ok {
-			skipped = append(skipped, fmt.Sprintf("row=%#v", r))
-			continue
-		}
-		num, ok := parseBlockNumberRow(block)
-		if ok {
-			if len(skipped) > 0 {
-				logger.Sugar.Warnf("%s: skipped %d corrupt block row(s): %s",
-					opName, len(skipped), strings.Join(skipped, "; "))
-			}
-			return num, nil
-		}
-		docID, _ := block["_docID"].(string)
-		raw := block[constants.NumberFieldName]
-		skipped = append(skipped, fmt.Sprintf("docID=%s number=%T(%v)", docID, raw, raw))
-	}
-
-	return 0, fmt.Errorf("%s: %w (all %d rows corrupt: %s)",
-		opName, chains.ErrBlockNumberCorrupt, len(rows), strings.Join(skipped, "; "))
-}
-
-// hasAnyBlockDocs reports whether the collection holds any document,
-// including rows whose number field is missing.
-func (c *Converter) hasAnyBlockDocs(ctx context.Context, n *node.Node, blockCol, opName string) (bool, error) {
-	query := `query {` + blockCol + ` (limit: 1) { _docID }}`
-
-	result := n.DB.ExecRequest(ctx, query)
-	if len(result.GQL.Errors) > 0 {
-		return false, errors.NewQueryFailed("defra", opName, query, result.GQL.Errors[0])
-	}
-
-	data, ok := result.GQL.Data.(map[string]any)
-	if !ok {
-		return false, nil
-	}
-	switch rows := data[blockCol].(type) {
-	case []any:
-		return len(rows) > 0, nil
-	case []map[string]any:
-		return len(rows) > 0, nil
-	}
-	return false, nil
-}
-
-// parseBlockNumberRow extracts the block number from a block query row. It
-// reports false when the number field is missing or has an unparseable type.
-func parseBlockNumberRow(block map[string]any) (int64, bool) {
-	switch v := block[constants.NumberFieldName].(type) {
-	case float64:
-		return int64(v), true
-	case int64:
-		return v, true
-	case int:
-		return int64(v), true
-	default:
-		return 0, false
-	}
-}
-
-// queryCollectionDocIDs queries a single collection for all document IDs
-// whose block-number field falls in [from, to] inclusive. It uses chunked
-// _geq/_leq GraphQL range filters.
-func (c *Converter) queryCollectionDocIDs(ctx context.Context, n *node.Node, colName, field string, from, to int64) ([]string, error) {
-	var allDocIDs []string
-	const chunkSize = 100
-
-	for chunkStart := from; chunkStart <= to; chunkStart += chunkSize {
-		chunkEnd := chunkStart + chunkSize - 1
-		chunkEnd = min(chunkEnd, to)
-
-		query := fmt.Sprintf(
-			`query { %s(filter: {%s: {_geq: %d, _leq: %d}}) { _docID } }`,
-			colName, field, chunkStart, chunkEnd,
-		)
-
-		result := n.DB.ExecRequest(ctx, query)
-		if len(result.GQL.Errors) > 0 {
-			return nil, fmt.Errorf("query %s [%d-%d]: %w", colName, chunkStart, chunkEnd, result.GQL.Errors[0])
-		}
-
-		data, ok := result.GQL.Data.(map[string]any)
-		if !ok {
-			continue
-		}
-
-		raw := data[colName]
-		if raw == nil {
-			continue
-		}
-
-		var docs []any
-		switch typed := raw.(type) {
-		case []any:
-			docs = typed
-		case []map[string]any:
-			docs = make([]any, len(typed))
-			for i, d := range typed {
-				docs[i] = d
-			}
-		default:
-			continue
-		}
-
-		for _, doc := range docs {
-			m, ok := doc.(map[string]any)
-			if !ok {
-				continue
-			}
-			if docID, ok := m["_docID"].(string); ok {
-				allDocIDs = append(allDocIDs, docID)
-			}
-		}
-	}
-
-	return allDocIDs, nil
 }

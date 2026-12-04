@@ -2,9 +2,11 @@
 
 ## Prerequisites
 
-- Go 1.27.3+
-- Make
+- mise (https://mise.jdx.dev)
 - A blockchain node with JSON-RPC and WebSocket access.
+
+Go and the other toolchain versions are pinned in `mise.toml`; `mise install`
+sets them up, so no separate Go installation is needed.
 
 ## Steps
 
@@ -12,28 +14,48 @@
 git clone git@github.com:shinzonetwork/shinzo-generator-client.git
 cd shinzo-generator-client
 cp .env.sample .env   # fill in your node credentials
-go mod download
-make build
+mise install
+mise run build-all
 ```
 
-The compiled binary goes into `./bin`. The generator ships one binary per chain adapter: `make build` produces `bin/block_poster_evm` (the evm adapter, used for Ethereum, BSC, and any EVM-compatible chain) plus `bin/fetch_blocks`.
+The compiled binary goes into `./bin`. The generator ships one binary per chain adapter: 
+- `mise run evm-build` produces `bin/block_poster_evm` (the evm adapter, used for Ethereum, BSC, and any EVM-compatible chain).
+- `mise run tron-build` produces `bin/block_poster_tron` (the tron adapter, configured via `config/config_tron.yml`).
+- `mise run bitcoin-build` produces `bin/block_poster_bitcoin` (the bitcoin adapter, configured via `config/config_bitcoin.yaml`).
+- `mise run build-all` builds all adapter binaries + `bin/fetch_blocks` and `bin/build_schema`.
 
 ## Useful commands
 
 | Command | What it does |
 | --- | --- |
-| `make build` | Build all binaries (evm generator + fetch_blocks). |
-| `make evm-build` | Build only `bin/block_poster_evm`. |
-| `make ethereum-start` | Run `bin/block_poster_evm` with the Ethereum config. |
-| `make bsc-start` | Run `bin/block_poster_evm` with the BSC config. |
-| `make test` | Run all tests with a summary. |
-| `make integration-test` | Run the fast mock integration suite (embedded DefraDB, synthetic data, no chain endpoint). |
-| `make ethereum-live-test` | Run live integration tests for Ethereum |
-| `make bsc-live-test` | Run live integration tests for BSC |
-| `make bsc-bench-fetch` | Captures replay fixture for BSC acceptance test from BSC RPC |
-| `make bsc-acceptance-test` | Run replay acceptance test for BSC |
-| `make coverage` | Generate an HTML coverage report. |
-| `make node-status` | Check connectivity and current block number for a blockchain node. Probes Ethereum-compatible JSON-RPC endpoints via `eth_blockNumber`; the Generator itself is chain-agnostic and accepts any compatible JSON-RPC/WebSocket endpoint. |
-| `make clean` | Remove build artifacts. |
-| `make stop` | Stop running generator and DefraDB processes. |
-| `make help` | Show all available targets. |
+| `mise run evm-build` | Build the EVM generator binary (`bin/block_poster_evm`). |
+| `mise run tron-build`| Build the Tron generator binary (`bin/block_poster_tron`). |
+| `mise run build` | Build all generator binaries. |
+| `mise run build-all` | Build all `block_poster` binaries, `fetch_blocks`, and `build_schema`. |
+| `mise run ethereum-start` | Run `bin/block_poster_evm` with the Ethereum config. |
+| `mise run bsc-start` | Run `bin/block_poster_evm` with the BSC config. |
+| `mise run tron-start` | Run `bin/block_poster_tron` with the Tron config. |
+| `mise run bitcoin-start` | Run `bin/block_poster_bitcoin` with the Bitcoin config. |
+| `mise run test-unit` | Run unit tests with coverage |
+| `mise run evm-integration` | Run the fast mock integration suite for EVM (embedded DefraDB, synthetic data, no chain endpoint). |
+| `mise run tron-integration` | Run the fast mock integration suite for Tron (embedded DefraDB, synthetic data, no chain endpoint). |
+| `mise run bitcoin-integration` | Run the fast mock integration suite for Bitcoin (embedded DefraDB, synthetic data, no chain endpoint). |
+| `mise run ethereum-golden` | Run the Ethereum golden tests. |
+| `mise run tron-golden` | Run the Tron golden tests. |
+| `mise run bitcoin-golden` | Run the Bitcoin golden tests. |
+| `mise run ethereum-live-test` | Run live integration tests for Ethereum |
+| `mise run bsc-live-test` | Run live integration tests for BSC |
+| `mise run tron-live-test` | Run live integration tests for Tron |
+| `mise run bitcoin-live-test` | Run live integration tests for Bitcoin |
+| `mise run test` | Run all unit + integration + live + golden test suites. |
+| `mise run replay-fetch` | Capture a replay fixture for the acceptance tests (100 blocks ending at the current tip by default; `--from`/`--to` for an explicit range, `--chain` to select the chain). |
+| `mise run ethereum-replay` | Run replay acceptance test for Ethereum |
+| `mise run bsc-replay` | Run replay acceptance test for BSC |
+| `mise run tron-replay` | Run replay acceptance test for Tron |
+| `mise run bitcoin-replay` | Run replay acceptance test for Bitcoin |
+| `mise run lint` | Run golangci-lint. |
+| `mise run format` | Format code with gofmt and goimports. |
+| `mise run node-status` | Check connectivity and current block number for a blockchain node. Probes Ethereum-compatible JSON-RPC endpoints via `eth_blockNumber`; the Generator itself is chain-agnostic and accepts any compatible JSON-RPC/WebSocket endpoint. |
+| `mise run clean` | Remove build artifacts. |
+| `mise run stop` | Stop running generator and DefraDB processes. |
+| `mise tasks --extended` | Show all available tasks and their aliases. |

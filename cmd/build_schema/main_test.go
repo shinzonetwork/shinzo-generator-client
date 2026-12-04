@@ -7,6 +7,7 @@ import (
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/tron"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -74,14 +75,64 @@ func TestRun_ExplicitEVMAdapter(t *testing.T) {
 	assert.Contains(t, buf.String(), "Ethereum__Mainnet__Block")
 }
 
+func TestRun_ExplicitTronAdapter(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	require.NoError(t, run([]string{"build_schema", "--chain", "Tron", "--network", "Mainnet", "--adapter", config.TronChainAdapter}, &buf))
+	assert.Contains(t, buf.String(), "Tron__Mainnet__Block")
+}
+
+func TestRun_TronMainnetSchema(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	require.NoError(t, run([]string{"build_schema", "--chain", "Tron", "--network", "Mainnet", "--adapter", config.TronChainAdapter}, &buf))
+	sdl := buf.String()
+	expected, err := tron.NewCollectionNames(tron.DefaultCollectionPrefix).MergedSDL()
+	require.NoError(t, err)
+	assert.Equal(t, expected, sdl)
+	for _, typeName := range tron.DefaultCollections() {
+		assert.Contains(t, sdl, typeName)
+	}
+}
+
+func TestRun_Mode(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	require.NoError(t, run([]string{"build_schema", "--chain", "Bsc", "--network", "Mainnet", "--mode", "tokens"}, &buf))
+	expected, err := evm.NewTokenCollectionNames("Bsc__Mainnet").MergedSDL()
+	require.NoError(t, err)
+	assert.Equal(t, expected, buf.String())
+
+	err = run([]string{"build_schema", "--chain", "Bsc", "--network", "Mainnet", "--mode", "logs"}, &buf)
+	require.ErrorIs(t, err, config.ErrInvalidChainMode)
+
+	err = run([]string{"build_schema", "--chain", "Tron", "--network", "Mainnet", "--adapter", config.TronChainAdapter, "--mode", "tokens"}, &buf)
+	require.ErrorIs(t, err, config.ErrInvalidChainMode)
+}
+
 func TestRun_UnknownAdapterFails(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
-	err := run([]string{"build_schema", "--chain", "Ethereum", "--network", "Mainnet", "--adapter", "cosmos"}, &buf)
+	err := run([]string{"build_schema", "--chain", "Ethereum", "--network", "Mainnet", "--adapter", "litecoin"}, &buf)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `chain adapter "cosmos" not yet implemented`)
-	assert.Contains(t, err.Error(), "only \"evm\" is supported")
+	assert.Contains(t, err.Error(), `chain adapter "litecoin" not supported`)
+	assert.Contains(t, err.Error(), "evm, tron, bitcoin")
 	assert.Empty(t, buf.String())
+}
+
+func TestRun_ExplicitBitcoinAdapter(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	require.NoError(t, run([]string{"build_schema", "--chain", "Bitcoin", "--network", "Signet", "--adapter", config.BitcoinAdapter}, &buf))
+	sdl := buf.String()
+	assert.NotEmpty(t, sdl)
+	assert.Contains(t, sdl, "Bitcoin__Signet__Block")
+	assert.Contains(t, sdl, "Bitcoin__Signet__TxInput")
+	assert.NotContains(t, sdl, evm.DefaultCollectionPrefix, "no EVM leak in the bitcoin schema")
+
+	var bufFiles bytes.Buffer
+	require.NoError(t, run([]string{"build_schema", "--chain", "Bitcoin", "--network", "Mainnet", "--adapter", config.BitcoinAdapter, "--list-files"}, &bufFiles))
+	assert.Contains(t, bufFiles.String(), "txInput.graphql", "bitcoin adapter must list its own collection files")
 }
 
 func TestRun_SingleFile(t *testing.T) {

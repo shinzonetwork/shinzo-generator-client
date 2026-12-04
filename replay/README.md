@@ -4,10 +4,11 @@ Answers the question **"can we index a chain's blocks at the tip"** with a hard,
 repeatable verdict: capture real blocks once, replay them through the
 production pipeline and orchestration on any machine, and assert the
 effective per-block interval stays within the chain's block time (12 seconds on Ethereum;
-450 ms on BSC mainnet since the Fermi hardfork in January 2026).
+450 ms on BSC mainnet since the Fermi hardfork in January 2026;
+3 seconds on Tron mainnet; 10 minutes on Bitcoin mainnet).
 
 ```
-capture (one-time, needs a real endpoint)          acceptance (make ethereum-acceptance-test)
+capture (one-time, needs a real endpoint)          acceptance (mise run ethereum-replay)
 ┌─────────────┐  eth_getBlockByNumber + receipts   ┌──────────────────────────────────┐
 │             │ ─────────────────────────────────► │ fixture JSON                     │
 │ cmd/        │                                    │ replay/testdata/                 │
@@ -38,14 +39,93 @@ export GETH_RPC_URL=https://your-node-archival-node:8545   # GETH_* names are hi
 export GETH_API_KEY=...                          # optional
 export GETH_API_KEY_TYPE=x-api-key               # optional header name
 
-make build                              # produces ./bin/block_poster_evm and ./bin/fetch_blocks (loads .env itself)
+mise run build-all                     # produces ./bin/block_poster, ./bin/fetch_blocks, ./bin/build_schema (mise loads .env itself)
 ./bin/fetch_blocks --chain ethereum --network mainnet --from 24001000 --to 24001150
 
-make replay-fetch                    # same, via go run (100 blocks ending at the current tip)
-make replay-fetch FROM=1000 TO=1099  # explicit range
+mise run replay-fetch                  # same, via go run (100 blocks ending at the current tip)
+mise run replay-fetch --from 1000 --to 1099  # explicit range
 go run ./cmd/fetch_blocks --chain ethereum --network mainnet --out my_fixture.json  # custom path
 go run ./cmd/fetch_blocks --chain arbitrum --network mainnet  # any EVM-compatible chain
 ```
+
+### Tron (wallet API capture)
+
+```sh
+export TRON_RPC_URL=https://api.trongrid.io           # java-tron FullNode wallet-API base URL (TronGrid serves full history by height)
+export TRON_API_KEY=...                               # optional, recommended to avoid TronGrid rate limits
+export TRON_API_KEY_TYPE=tron-pro-api-key             # optional header name override
+
+mise run replay-fetch --chain tron --adapter tron     # 100 blocks ending at the current tip
+mise run replay-fetch --chain tron --adapter tron --from 52700000 --to 52700099                               
+go run ./cmd/fetch_blocks --chain tron --network mainnet --adapter tron --out my_fixture.json
+```
+
+The Tron capture backend (`--adapter tron`) speaks the java-tron wallet API:
+tip via `/wallet/getnowblock`, blocks via `/wallet/getblockbynum`, receipts via
+`/wallet/gettransactioninfobyblocknum` (recorded as `receipt_mode: "block"` -
+the wallet API has a single per-block receipts endpoint and no batch/per-tx
+duality). Retries, backoff, interrupt handling, partial fixtures, atomic
+writes, and redaction are shared with the EVM path unchanged.
+
+- **No archival-node caveat**: TronGrid serves full block and receipt history
+  by height, so arbitrary historical ranges capture fine on a public endpoint.
+- **Block numbers are decimal**: the wallet API has no hex encoding, so
+  `number` holds a decimal height (`"52700235"`) where the EVM modes hold a
+  hex quantity; the on-disk envelope is identical and the chain label
+  distinguishes the encoding.
+- **Receipt-count validation**: the capture accepts a block only when the
+  node returns one receipt per transaction, so the replay never times a block
+  without its receipt work.
+- **Near-tip lag retries**: a capture ending at the tip can race a load
+  balancer that answers from a node which has not indexed the newest height
+  yet (an empty block object, or zero receipts for a block that has
+  transactions). Those answers retry up to 3 times with backoff (about one
+  Tron block interval) before the block fails.
+- **Failed captures keep their work**: a hard failure mid-capture salvages
+  the blocks captured before it into a partial fixture (as `capture_partial:
+  true`) and still exits non-zero, the same way an interrupt does.
+
+### Bitcoin (Core JSON-RPC capture)
+
+```sh
+export BITCOIN_RPC_URL=http://your-node:8332            # Bitcoin Core JSON-RPC endpoint (HTTP POST)
+export BITCOIN_RPC_USER=...                             # basic-auth pair, or BITCOIN_API_KEY below
+export BITCOIN_RPC_PASSWORD=...
+export BITCOIN_API_KEY=...                              # hosted providers only (Core itself has no key header)
+export BITCOIN_API_KEY_TYPE=x-api-key                   # optional header name override
+
+mise run replay-fetch --chain bitcoin --adapter bitcoin               # 100 blocks ending at the current tip
+mise run replay-fetch --chain bitcoin --adapter bitcoin --from 900000 --to 900049
+go run ./cmd/fetch_blocks --chain bitcoin --network mainnet --adapter bitcoin --out my_fixture.json
+```
+
+The Bitcoin capture backend (`--adapter bitcoin`) speaks Bitcoin Core's JSON-RPC
+1.0 dialect: the tip via `getblockcount`, the height-to-hash index via
+`getblockhash`, and the block body via `getblock` verbosity 3 (the parsed shape
+the production adapter indexes: per-input prevout undo data and
+per-transaction fees). Retries, backoff, interrupt handling, partial fixtures,
+atomic writes, and redaction are shared with the EVM path unchanged.
+
+- **No receipts exist**: Bitcoin has no receipt pass, so each fixture block
+  records `receipt_mode: "none"` with empty receipts; the fixture envelope
+  stays identical across adapters.
+- **Block numbers are decimal**, like the Tron mode.
+- **Verbatim and echo-checked**: the capture stores the verbosity-3 result
+  bytes verbatim and verifies the body's `hash`/`height` echo the requested
+  pair, so a fixture can never pair a height with the wrong block.
+- **Near-tip lag retries**: a load balancer can answer `getblockhash` with
+  Core's -8 "Block height out of range" for a height another backend node has
+  not indexed yet; that shape retries a bounded few times with backoff
+  (seconds, not one 10-minute block interval). Any other answer fails the
+  block, and the partial-fixture salvage keeps the earlier ones.
+- **Deep ranges need prune=0**: tip-adjacent captures work on any node, but a
+  pruned node answers "Block not available (pruned data)" for undo data below
+  its prune height, so an explicit historical range needs a full (prune=0)
+  node.
+- **Fixture weight**: a verbosity-3 mainnet block serializes to megabytes
+  (thousands of transactions with inputs and outputs), so the 100-block
+  default capture is a large file and a long replay; explicit 20-50 block
+  ranges are a sensible first capture.
 
 Semantics:
 
@@ -65,8 +145,9 @@ Semantics:
 - Retries transport errors and HTTP 429/5xx with `Retry-After`/exponential
   backoff (500 ms doubling, capped at 8 s); 250 ms between requests by default
   (`--delay`).
-- **Interrupt-aware**: SIGINT/SIGTERM saves what was captured so far as a
-  partial fixture (`capture_partial: true` in the meta).
+- **Interrupt- and failure-aware**: SIGINT/SIGTERM saves what was captured so
+  far as a partial fixture (`capture_partial: true` in the meta); a hard
+  capture failure salvages the same way and still exits non-zero.
 - Saves atomically (temp file + rename).
 - Fixtures land in the shared `replay/testdata/` directory named
   `<chain>_blocks_<from>_<to>.json` (`ethereum_blocks_4901_5000.json`), so fixtures
@@ -79,16 +160,24 @@ Semantics:
 ## 2. Run the acceptance suite
 
 ```sh
-make ethereum-acceptance-test   # Ethereum suite (ETHEREUM_* env vars)
-make bsc-acceptance-test        # BSC suite (BSC_* env vars)
+mise run ethereum-replay      # Ethereum suite (ETHEREUM_* env vars)
+mise run bsc-replay           # BSC suite (BSC_* env vars)
+mise run tron-replay          # Tron suite (TEST_TRON_* env vars)
+mise run bitcoin-replay       # Bitcoin suite (TEST_BITCOIN_* env vars)
 ```
 
-Both suites share one implementation. The chain-agnostic harness (timing
+The suites share one implementation. The chain-agnostic harness (timing
 collection, report format, verdicts, background services, config
 bootstrapping) lives in `replay/harness_helpers.go` behind the `acceptance`
 build tag and is imported only by tests. `replay/evm/` carries the EVM mock
 JSON-RPC node, the fixture handling, and the per-chain specs and test entry
-points (`ethereum_replay_test.go`, `bsc_replay_test.go`).
+points (`ethereum_replay_test.go`, `bsc_replay_test.go`); `replay/tron/`
+carries the same shape for the Tron wallet API (mock serving
+`/wallet/*` and `/walletsolidity/*` fixture bytes verbatim, decimal
+block numbers, and the `TestTronReplayAcceptance` entry point); `replay/bitcoin/`
+carries the same shape for Bitcoin Core (a mock serving `getblock*` fixture
+bytes verbatim in Core's JSON-RPC 1.0 dialect, decimal block numbers, and the
+`TestBitcoinReplayAcceptance` entry point).
 
 - Build tag `acceptance`: excluded from `go test ./...` and CI, like the live
   suites.
@@ -115,6 +204,41 @@ fixture), `BSC_REPLAY_PRUNER`, `BSC_REPLAY_PRUNER_INTERVAL_SECONDS`,
 (same defaults as Ethereum), and boots from the shipped
 `config/config_bsc.yaml`.
 
+The Tron suite mirrors every knob with the `TEST_TRON_*` prefix:
+`TEST_TRON_REPLAY_FIXTURE`, `TEST_TRON_REPLAY_MAX_BLOCKS`,
+`TEST_TRON_TARGET_BLOCK_TIME` (default `3s`, Tron mainnet's block interval),
+`TEST_TRON_REPLAY_PRUNER`, `TEST_TRON_REPLAY_PRUNER_INTERVAL_SECONDS`,
+`TEST_TRON_REPLAY_PRUNER_MAX_BLOCKS`, `TEST_TRON_REPLAY_SNAPSHOT`,
+`TEST_TRON_REPLAY_SNAPSHOT_INTERVAL_SECONDS`,
+`TEST_TRON_REPLAY_SNAPSHOT_BLOCKS_PER_FILE`
+(same defaults as Ethereum), and boots from the shipped
+`config/config_tron.yml`. Unlike `ETHEREUM_*`/`BSC_*`, the Tron knobs
+deliberately live outside the chain's config namespace: `TRON_*` is reserved
+for the connection vars the config loader reads, and the env scrub unsets
+every `TRON_*` var like `GETH_*` so a developer `.env` cannot leak into the
+measurement. The `TEST_TRON_*` namespace sits beyond that scrub, so
+`ResolveReplayServices` reads the suite's kill-switches and tuning knobs as
+intended. The endpoint hook zeroes the Tron section (`tron.node_url` points
+at the mock, `solidity_url` empty resolves `/walletsolidity/*` to the same
+host, which the mock serves).
+
+The Bitcoin suite mirrors every knob with the `TEST_BITCOIN_*` prefix:
+`TEST_BITCOIN_REPLAY_FIXTURE`, `TEST_BITCOIN_REPLAY_MAX_BLOCKS`,
+`TEST_BITCOIN_TARGET_BLOCK_TIME` (default `10m`, Bitcoin mainnet's block
+interval), `TEST_BITCOIN_REPLAY_PRUNER`, `TEST_BITCOIN_REPLAY_PRUNER_INTERVAL_SECONDS`,
+`TEST_BITCOIN_REPLAY_PRUNER_MAX_BLOCKS`, `TEST_BITCOIN_REPLAY_SNAPSHOT`,
+`TEST_BITCOIN_REPLAY_SNAPSHOT_INTERVAL_SECONDS`,
+`TEST_BITCOIN_REPLAY_SNAPSHOT_BLOCKS_PER_FILE`
+(same defaults as Ethereum), and boots from the shipped
+`config/config_bitcoin.yaml`. Like `TEST_TRON_*`, the knobs deliberately live
+outside the chain's config namespace: `BITCOIN_*` is reserved for the
+connection vars the config loader reads, and the env scrub unsets every
+`BITCOIN_*` var so a developer `.env` cannot leak into the measurement. The
+endpoint hook points the bitcoin adapter at the mock and blanks the archive
+endpoint and auth material; the replay client is built directly against the
+mock with throwaway basic auth, so the loader's placeholder values never
+reach the wire.
+
 The loop runs through the generator's **`ConcurrentBlockProcessor`** — the real
 production orchestration (worker pool, retry classification, in-order commit,
 per-block `Committed block N` info logs). The worker count comes from the
@@ -127,15 +251,18 @@ processor's rate limiter) because it measures raw pipeline capacity against
 the chain's BPS.
 
 The config boots from the suite's shipped yaml (`config/config.yaml` for
-Ethereum, `config/config_bsc.yaml` for BSC), the same files production runs
+Ethereum, `config/config_bsc.yaml` for BSC, `config/config_tron.yml` for
+Tron, `config/config_bitcoin.yaml` for Bitcoin), the same files production
+runs
 (`block_poster_evm -config ...`), so chain
 identity, batch sizes, badger caches, `prune_history: true` and the per-cycle
 prune cap are production values, not bench approximations. Only what the
 bench cannot take from it is overridden: the mock endpoint, the temp store and
 snapshot dir, P2P off, no health server, open schema auth, a throwaway keyring,
-and the forced-fast cadence below. Env overrides (`CHAIN_*`, `GETH_*`,
-`DEFRADB_*`, `INDEXER_*`, `PRUNER_*`, `SNAPSHOT_*`, `SCHEMA_*`, `CONVERTER_*`,
-`LOGGER_*`, `SHINZOHUB_*` — what a developer `.env` carries) are scrubbed for
+and the forced-fast cadence below. Env overrides (`CHAIN_*`, `BITCOIN_*`,
+`GETH_*`, `TRON_*`, `DEFRADB_*`, `INDEXER_*`, `PRUNER_*`, `SNAPSHOT_*`,
+`SCHEMA_*`, `CONVERTER_*`, `LOGGER_*`, `SHINZOHUB_*` — what a developer `.env`
+carries) are scrubbed for
 the load, so the shipped yaml is the only input and the measurement reproduces.
 
 The embedded DefraDB node (real badger on disk, loopback bind) runs with the
@@ -189,7 +316,7 @@ harness bug.
 
 So live per-block time ≈ acceptance average + (real RPC time − loopback time)
 + those residuals. This suite answers the
-*"is the pipeline fast enough"* question, the live suite (`make integration-test`)
+*"is the pipeline fast enough"* question, the live suite (`mise run evm-live-test`)
 answers *"does it hold with the network in the loop"*.
 
 ## 3. The report
