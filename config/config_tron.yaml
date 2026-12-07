@@ -1,4 +1,4 @@
-# Tron (Mainnet) configuration - run with: block_poster -config config/config_tron.yml
+# Tron (Mainnet) configuration - run with: block_poster -config config/config_tron.yaml
 # Environment variables will override these values.
 
 # Chain configuration - identifies which chain to index.

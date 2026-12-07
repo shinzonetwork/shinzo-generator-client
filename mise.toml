@@ -80,7 +80,7 @@ vars = { chain = "bitcoin" }
 [tasks.test-integration]
 description = "Running all mock integration tests."
 run = [
-    { task = "ethereum-integration" },
+    { task = "evm-integration" },
     { task = "tron-integration" },
     { task = "bitcoin-integration" }
 ]
@@ -278,7 +278,7 @@ vars = { config = "./config/config_bsc.yaml" }
 [tasks.tron-start]
 description = "Starting Tron generator binary."
 extends = "generator:start"
-vars = { adapter = "tron", config = "./config/config_tron.yml" }
+vars = { adapter = "tron", config = "./config/config_tron.yaml" }
 
 [tasks.bitcoin-start]
 description = "Starting Bitcoin generator binary."
