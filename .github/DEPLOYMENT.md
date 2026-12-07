@@ -45,8 +45,8 @@ The workflow then:
 1. Compiles all generator binaries as a smoke check.
 2. Validates the tag and fails fast with all reasons listed at once.
 3. Builds `block_poster_<adapter>` with `VERSION=<tag>` injected via ldflags (the shallow CI checkout cannot resolve the pushed tag with `git describe`), then greps the binary for the tag to assert the injection end to end.
-4. Builds the image with `--build-arg VERSION` and `--build-arg ADAPTER`. The Dockerfile compiles `./cmd/block_poster/<adapter>` and stages the adapter's default config as `config/config.yaml`, so the container command stays adapter-agnostic.
-5. Pushes `:<tag>` and `:<adapter>-latest` to GHCR.
+4. Logs in to GHCR with the built-in `GITHUB_TOKEN`, then runs `mise run release:build-and-publish-image --image <registry path> --tag <tag> --adapter <adapter>` in the same step.
+5. The task builds the image with `--build-arg VERSION` and `--build-arg ADAPTER` (the Dockerfile compiles `./cmd/block_poster/<adapter>` and stages the adapter's default config as `config/config.yaml`, so the container command stays adapter-agnostic), then pushes `:<tag>` and `:<adapter>-latest` to GHCR.
 6. Creates the GitHub Release with the `block_poster_<adapter>` binary attached.
 
 ### Image tags

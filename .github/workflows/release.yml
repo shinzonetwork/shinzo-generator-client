@@ -61,13 +61,11 @@ jobs:
 
       - name: Build and push Docker image
         run: |
-          docker build -t ghcr.io/${{ github.repository }}:${{ github.ref_name }} \
-                       -t ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.adapter }}-latest \
-                       --build-arg VERSION=${{ github.ref_name }} \
-                       --build-arg ADAPTER=${{ steps.meta.outputs.adapter }} .
           echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-          docker push ghcr.io/${{ github.repository }}:${{ github.ref_name }}
-          docker push ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.adapter }}-latest
+          mise run release:build-and-publish-image \
+            --registry "ghcr.io/${{ github.repository }}" \
+            --tag "${{ github.ref_name }}" \
+            --adapter "${{ steps.meta.outputs.adapter }}"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
