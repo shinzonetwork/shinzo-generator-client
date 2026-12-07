@@ -276,9 +276,10 @@ var solanaGoldenCollections = []goldenCollectionSpec{
 		name:   "transaction",
 		column: func(c chains.Collections) string { return c.(*solana.CollectionNames).Transaction },
 		fields: []string{
-			"signature", "blockHash", "blockNumber", "version", "err", "fee",
-			"computeUnitsConsumed", "logMessages", "preBalances", "postBalances",
-			"recentBlockhash", "accountKeys", "loadedAddresses",
+			"signature", "blockHash", "blockNumber", "transactionIndex",
+			"version", "err", "fee", "computeUnitsConsumed", "logMessages",
+			"preBalances", "postBalances", "recentBlockhash", "accountKeys",
+			"loadedAddresses",
 		},
 	},
 	{
