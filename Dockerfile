@@ -11,10 +11,12 @@
 # Stage 1: build
 FROM golang:1.27.3-bookworm AS builder
 
-# Release builds pass --build-arg VERSION=<tag> and --build-arg ADAPTER=<name>;
-# local builds report "dev" and default to the evm adapter.
+# Release builds pass --build-arg VERSION=<tag>, --build-arg ADAPTER=<name>
+# and --build-arg CONFIG=<path to the adapter's default config>; local builds
+# report "dev" and default to the evm adapter with its default config.
 ARG VERSION=dev
 ARG ADAPTER=evm
+ARG CONFIG=config/config.yaml
 ARG BUILD_TAGS
 
 WORKDIR /app
@@ -28,23 +30,29 @@ COPY . .
 # gcc and git already ship in the golang image; wasmtime links statically.
 # The image keeps the internal binary name /app/block_poster so docker-compose,
 # healthchecks, and prod scripts are untouched; only the build path changes.
-# The adapter's default config is also staged at a fixed name so the runtime
-# stage can COPY it without knowing the adapter, keeping CMD adapter-agnostic.
+# The adapter's default config is passed as CONFIG (the release validator
+# looks it up per adapter) and staged at a fixed name so the runtime stage
+# can COPY it without knowing the adapter, keeping CMD adapter-agnostic.
+# Both inputs are checked before the compile so a bad value fails in
+# seconds, and the adapter field on the config keeps a binary from being
+# paired with another adapter's config when CONFIG is left at its default.
 RUN test -d "cmd/block_poster/${ADAPTER}" || { \
         echo "no source dir for adapter '${ADAPTER}' under cmd/block_poster" >&2; \
+        exit 1; \
+    } && \
+    test -f "${CONFIG}" || { \
+        echo "default config '${CONFIG}' not found in the build context" >&2; \
+        exit 1; \
+    } && \
+    grep -Eq "adapter:[[:space:]]*[\"']?${ADAPTER}[\"']?" "${CONFIG}" || { \
+        echo "default config '${CONFIG}' is not for adapter '${ADAPTER}'" >&2; \
         exit 1; \
     } && \
     CGO_ENABLED=1 go build \
         -ldflags="-w -s -X github.com/shinzonetwork/shinzo-generator-client/config.Version=${VERSION}" \
         ${BUILD_TAGS:+-tags="${BUILD_TAGS}"} \
         -o /out/block_poster ./cmd/block_poster/${ADAPTER} && \
-    case "${ADAPTER}" in \
-        evm) adapter_config=config/config.yaml ;; \
-        tron) adapter_config=config/config_tron.yml ;; \
-        bitcoin) adapter_config=config/config_bitcoin.yaml ;; \
-        *) echo "no default config for adapter '${ADAPTER}'" >&2; exit 1 ;; \
-    esac && \
-    cp "$adapter_config" /out/config.yaml
+    cp "${CONFIG}" /out/config.yaml
 
 # Stage 2: runtime
 # bookworm-slim matches the builder's glibc exactly, which a cgo binary needs.
@@ -59,7 +67,7 @@ ARG ADAPTER=evm
 
 LABEL maintainer="Shinzo Network <team@shinzo.network>" \
       org.opencontainers.image.title="Shinzo Network Generator" \
-      org.opencontainers.image.description="${ADAPTER} blockchain generator for Shinzo Network" \
+      org.opencontainers.image.description="Blockchain generator for Shinzo Network (${ADAPTER})" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.revision="${VCS_REF}" \

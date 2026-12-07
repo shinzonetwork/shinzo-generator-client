@@ -38,7 +38,7 @@ jobs:
 
       # Runs before any compile so a malformed tag or a tag naming an
       # untracked adapter fails in seconds instead of after a full build.
-      # Emits adapter= and version= to the step outputs for the steps below.
+      # Emits adapter=, version= and config= to the step outputs below.
       - name: Validate tag and extract adapter and version
         id: meta
         run: mise run release:validate-tag "${{ github.ref_name }}"
@@ -65,7 +65,8 @@ jobs:
           mise run release:build-and-publish-image \
             --registry "ghcr.io/${{ github.repository }}" \
             --tag "${{ github.ref_name }}" \
-            --adapter "${{ steps.meta.outputs.adapter }}"
+            --adapter "${{ steps.meta.outputs.adapter }}" \
+            --config "${{ steps.meta.outputs.config }}"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

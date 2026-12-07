@@ -16,9 +16,14 @@
 #     zeros). Prerelease identifiers are allowed so release candidates keep
 #     one version line; build metadata is rejected because it would leak into
 #     image tags and git describe output.
+#   - The adapter must have a tracked default config, looked up by naming
+#     convention (config/config_<adapter>.yaml) rather than a hardcoded
+#     table, so the Dockerfile needs no per-adapter mapping. evm predates
+#     the convention and keeps its unsuffixed config/config.yaml, which is
+#     also the binary's default -config value.
 #   - Every violation is reported at once so a bad tag needs only one run to
-#     fix. Success additionally emits adapter=/version= to $GITHUB_OUTPUT when
-#     present, ready for CI steps that consume parsed values.
+#     fix. Success additionally emits adapter=/version=/config= to
+#     $GITHUB_OUTPUT when present, ready for CI steps that consume them.
 set -euo pipefail
 
 TAG="${1:-}"
@@ -56,6 +61,26 @@ else
 	fi
 fi
 
+# Default config, looked up by naming convention instead of a hardcoded
+# table so a new adapter needs nothing here: config/config_<adapter>.yaml,
+# tracked by git because that is what the CI checkout contains. evm predates
+# the convention and keeps its unsuffixed file, which is also the binary's
+# default -config value.
+config_candidates=("config/config_${ADAPTER}.yaml")
+if [ "$ADAPTER" = "evm" ]; then
+	config_candidates+=("config/config.yaml")
+fi
+config_path=""
+for candidate in "${config_candidates[@]}"; do
+	if git ls-files --error-unmatch -- "$candidate" >/dev/null 2>&1; then
+		config_path="$candidate"
+		break
+	fi
+done
+if [ -z "$config_path" ]; then
+	reasons+=("no tracked default config for adapter '$ADAPTER' (expected one of: ${config_candidates[*]})")
+fi
+
 # v-prefixed semver.org regex with an optional prerelease; the build-metadata
 # group is dropped so +build.1 fails. Written as POSIX ERE for [[ =~ ]].
 SEMVER_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$'
@@ -74,8 +99,8 @@ if [ "${#reasons[@]}" -gt 0 ]; then
 	exit 1
 fi
 
-echo "ok: $TAG (adapter=$ADAPTER, version=$REST)"
+echo "ok: $TAG (adapter=$ADAPTER, version=$REST, config=$config_path)"
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
-	printf 'adapter=%s\nversion=%s\n' "$ADAPTER" "$REST" >> "$GITHUB_OUTPUT"
+	printf 'adapter=%s\nversion=%s\nconfig=%s\n' "$ADAPTER" "$REST" "$config_path" >> "$GITHUB_OUTPUT"
 fi
