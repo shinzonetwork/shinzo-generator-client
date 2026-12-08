@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+#MISE description="List all adapters that a unified v<semver> tag releases, as JSON"
+# A unified release tag, v<semver>[-prerelease], releases every adapter at
+# once. This task decides which adapters that means: every adapter whose
+# source dir and default config are tracked. Each candidate is checked by
+# running the existing release:validate-tag gate on the composed
+# per-adapter tag, so the tag format keeps a single enforcement point and
+# nothing is duplicated here.
+#
+# Usage: mise run release:list-adapters <v<semver>>
+# Prints the adapters as a JSON array for local runs, and writes
+# adapters=<JSON array> to $GITHUB_OUTPUT when present, ready for a
+# workflow matrix built with fromJSON.
+set -euo pipefail
+
+VERSION="${1:?usage: mise run release:list-adapters v1.2.3}"
+
+# Same query as release:validate-tag: tracked source dirs under
+# cmd/block_poster, shared internal packages excluded. Guarded because BSD
+# xargs runs dirname even with no input, and a broken git state must
+# surface as an explicit error, not tool noise.
+adapter_dirs="$(git ls-files -- ./cmd/block_poster ':(exclude)cmd/block_poster/internal/' | xargs -n1 dirname | sort -u || true)"
+if [ -z "$adapter_dirs" ]; then
+	echo "ERROR: no adapters found under cmd/block_poster; nothing to release" >&2
+	exit 1
+fi
+
+adapters=()
+failed=0
+# The validator script is invoked directly instead of through `mise run`,
+# which replaces a child failure with a generic "task failed". Its error
+# report goes to stdout, so the call captures the output and re-prints it
+# only on failure: a successful adapter contributes nothing but the task's
+# own summary at the end. dirname($0) covers running the script outside of
+# mise, where MISE_TASK_DIR is unset.
+validate="${MISE_TASK_DIR:-$(dirname "$0")}/validate-tag"
+while IFS= read -r dir; do
+	adapter="${dir#cmd/block_poster/}"
+	if out=$("$validate" "$adapter-$VERSION" 2>&1); then
+		adapters+=("$adapter")
+	else
+		printf '%s\n' "$out" >&2
+		failed=1
+	fi
+done <<< "$adapter_dirs"
+
+if [ "$failed" -eq 1 ]; then
+	echo "ERROR: not every adapter can be released at $VERSION; see the validation errors above" >&2
+	exit 1
+fi
+
+# Adapter names come from Go package dirs, so plain double quotes are
+# enough; no JSON escaping is needed.
+json="["
+for i in "${!adapters[@]}"; do
+	[ "$i" -eq 0 ] || json+=","
+	json+="\"${adapters[$i]}\""
+done
+json+="]"
+
+echo "adapters: $json"
+
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+	printf 'adapters=%s\n' "$json" >> "$GITHUB_OUTPUT"
+fi
