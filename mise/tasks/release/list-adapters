@@ -37,7 +37,12 @@ failed=0
 validate="${MISE_TASK_DIR:-$(dirname "$0")}/validate-tag"
 while IFS= read -r dir; do
 	adapter="${dir#cmd/block_poster/}"
-	if out=$("$validate" "$adapter-$VERSION" 2>&1); then
+	# GITHUB_OUTPUT is emptied for the call: on success the validator writes
+	# adapter=/version=/config= into it whenever it is present, and here it
+	# is inherited from the CI step that runs this task, so three adapters
+	# would each add a copy. The only output this step should publish is
+	# adapters=, written below.
+	if out=$(GITHUB_OUTPUT= "$validate" "$adapter-$VERSION" 2>&1); then
 		adapters+=("$adapter")
 	else
 		printf '%s\n' "$out" >&2
