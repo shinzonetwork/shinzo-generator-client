@@ -39,7 +39,7 @@ jobs:
       # Runs before any compile so a malformed tag or a tag naming an
       # untracked adapter fails in seconds instead of after a full build.
       # Emits adapter=, version= and config= to the step outputs below.
-      - name: Validate tag and extract adapter and version
+      - name: Validate tag and extract adapter, version, and config
         id: meta
         run: mise run release:validate-tag "${{ github.ref_name }}"
 
