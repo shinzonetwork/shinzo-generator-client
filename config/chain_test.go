@@ -226,6 +226,12 @@ func TestApplyChainEnvOverrides_Mode(t *testing.T) {
 	require.Error(t, applyChainEnvOverrides(cfg))
 }
 
+func TestApplyChainEnvOverrides_FileWallets(t *testing.T) {
+	t.Setenv("CHAIN_TOKENS", "0xaa:")
+	cfg := &Config{Chain: ChainConfig{Adapter: TronChainAdapter, Tokens: []Token{{Address: "0xaa", Wallets: []string{"0xcc"}}}}}
+	require.ErrorIs(t, applyChainEnvOverrides(cfg), ErrChainTokensEnvDropsWallets)
+}
+
 // The container image runs with the shipped config, so it must name a chain the generator accepts.
 func TestLoadConfig_ShippedConfig(t *testing.T) {
 	t.Setenv("SCHEMA_AUTH_MODE", "none")

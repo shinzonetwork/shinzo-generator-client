@@ -60,6 +60,10 @@ var (
 	// ErrInvalidChainTokensEnv is returned for a CHAIN_TOKENS entry that is not address:supply_slot.
 	ErrInvalidChainTokensEnv = errors.New("CHAIN_TOKENS entries must be address:supply_slot")
 
+	// ErrChainTokensEnvDropsWallets is returned when CHAIN_TOKENS is set and the config file's chain.tokens list
+	// wallets, which CHAIN_TOKENS cannot express.
+	ErrChainTokensEnvDropsWallets = errors.New("CHAIN_TOKENS cannot list wallets, so it cannot replace chain.tokens that list some")
+
 	// ErrSnapshotsInTokensMode is returned when snapshots are enabled in tokens mode, whose schema has
 	// no SnapshotSignature table to sign them in.
 	ErrSnapshotsInTokensMode = errors.New("snapshot.enabled must be false in tokens mode")
@@ -850,6 +854,11 @@ func applyTokensEnvOverrides(cfg *Config) error {
 		cfg.Chain.Mode = mode
 	}
 	if raw := os.Getenv("CHAIN_TOKENS"); raw != "" {
+		for _, t := range cfg.Chain.Tokens {
+			if len(t.Wallets) > 0 {
+				return fmt.Errorf("%w: token %q", ErrChainTokensEnvDropsWallets, t.Address)
+			}
+		}
 		var tokens []Token
 		for entry := range strings.SplitSeq(raw, ",") {
 			address, slot, ok := strings.Cut(entry, ":")
