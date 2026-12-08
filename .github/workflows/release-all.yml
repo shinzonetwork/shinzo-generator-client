@@ -1,0 +1,116 @@
+name: Release All Binaries
+
+on:
+  push:
+    tags:
+      # Unified version: v<semver>[-prerelease] (e.g. v1.2.3 or v0.4.1-rc.1).
+      # Every adapter is released under its own <adapter>-v<semver> tag, the
+      # format release.yml validates for single-adapter releases.
+      - 'v*'
+
+jobs:
+  # Derives the adapter set from git instead of hardcoding it, so a new
+  # adapter joins the unified release as soon as its source dir and config
+  # are tracked, with no workflow edit.
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      adapters: ${{ steps.adapters.outputs.adapters }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up mise
+        uses: jdx/mise-action@v5
+
+      - name: List adapters to release
+        id: adapters
+        run: mise run release:list-adapters "${{ github.ref_name }}"
+
+  release:
+    needs: meta
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    strategy:
+      # One broken adapter must not cancel the others; its cell can be
+      # rerun from the Actions UI without rebuilding the rest.
+      fail-fast: false
+      matrix:
+        adapter: ${{ fromJSON(needs.meta.outputs.adapters) }}
+    env:
+      # The unified tag becomes the per-adapter release tag, e.g. v1.2.3
+      # pushed releases evm-v1.2.3, the exact format release.yml validates
+      # for single-adapter releases.
+      TAG: ${{ matrix.adapter }}-${{ github.ref_name }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up mise
+        uses: jdx/mise-action@v5
+
+      # Validates the composed tag with the same gate release.yml uses and
+      # yields the adapter's default config for the image build.
+      - name: Validate tag and extract config
+        id: validate
+        run: mise run release:validate-tag "$TAG"
+
+      - name: Build generator binary
+        run: mise run ${{ matrix.adapter }}-build
+        env:
+          # git describe does not resolve the pushed tag in the shallow CI
+          # checkout, so the version is pinned to the per-adapter tag. The
+          # export wins over the mise vars default, and the grep gate below
+          # asserts the injection end to end.
+          VERSION: ${{ env.TAG }}
+
+      - name: Verify version injection
+        run: |
+          grep -aFq "$TAG" "bin/block_poster_${{ matrix.adapter }}" || {
+            echo "version injection failed: binary lacks $TAG; refusing to publish"
+            exit 1
+          }
+
+      - name: Build and push Docker image
+        run: |
+          echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          mise run release:build-and-publish-image \
+            --registry "ghcr.io/${{ github.repository }}" \
+            --tag "$TAG" \
+            --adapter "${{ matrix.adapter }}" \
+            --config "${{ steps.validate.outputs.config }}"
+
+      # The publish job collects the binaries across matrix cells and
+      # creates the single v<semver> GitHub Release.
+      - name: Upload binary for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: block_poster_${{ matrix.adapter }}
+          path: bin/block_poster_${{ matrix.adapter }}
+
+  publish:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: block_poster_*
+          path: bin
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: bin/block_poster_*
+          generate_release_notes: true
+          tag_name: ${{ github.ref_name }}
+          # A prerelease suffix in the unified tag (v0.4.1-rc.1) marks the
+          # release as a prerelease; a bare v<semver> is a full release.
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          draft: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
