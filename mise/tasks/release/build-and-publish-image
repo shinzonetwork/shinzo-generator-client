@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Building the release image and push to the registry."
+#MISE description="Building a release image and pushing it to a specified registry."
 #USAGE flag "--registry <registry>" help="Registry path without a tag, e.g. ghcr.io/<owner>/<repo>" required=#true
 #USAGE flag "--tag <tag>" help="Full release tag, e.g. evm-v1.2.3; also baked in as VERSION" required=#true
 #USAGE flag "--adapter <adapter>" help="Adapter name, e.g. evm; names the floating <adapter>-latest tag" required=#true
