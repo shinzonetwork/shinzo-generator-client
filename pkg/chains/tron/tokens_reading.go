@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -70,14 +71,17 @@ type tokenReader struct {
 	readings metric.Int64Counter
 	missed   metric.Int64Counter
 
-	// outcomes are the readings at the capture heights whose blocks are not fetched yet, without tokens when
-	// one was missed. A fetch that fails is repeated, and the read cannot be repeated then.
+	// outcomes are the readings at recent capture heights, without tokens when one was missed. A height whose
+	// fetch or convert fails is fetched again, and the read cannot be repeated then. An outcome is kept until a
+	// height window or more above it is read: only a height not yet stored is fetched again, and none is that far
+	// below the newest one fetched.
 	mu       sync.Mutex
 	outcomes map[int64]blockReading
+	window   int64
 }
 
-func newTokenReader(chain config.ChainConfig) (*tokenReader, error) {
-	r := &tokenReader{interval: chain.StateCaptureInterval, retryDelay: time.Second, outcomes: make(map[int64]blockReading)}
+func newTokenReader(chain config.ChainConfig, window int64) (*tokenReader, error) {
+	r := &tokenReader{interval: chain.StateCaptureInterval, retryDelay: time.Second, outcomes: make(map[int64]blockReading), window: window}
 	for _, t := range chain.Tokens {
 		asset, err := config.ContractAddress(t.Address)
 		if err != nil {
@@ -126,8 +130,8 @@ type blockReading struct {
 
 // readAt reads the tokens at height, which must be the node's newest final
 // block. The reading has no tokens when height is not a capture height or no
-// attempt succeeded. Until forget is called for height, every call returns the
-// same reading. readAt fails only when ctx ends, so a stopping generator does not
+// attempt succeeded. While its outcome is kept, every call for height returns
+// the same reading. readAt fails only when ctx ends, so a stopping generator does not
 // return a block missing captures it could have made.
 func (r *tokenReader) readAt(ctx context.Context, height int64) (blockReading, error) {
 	if height%r.interval != 0 {
@@ -171,18 +175,13 @@ func (r *tokenReader) readAt(ctx context.Context, height int64) (blockReading, e
 	return blockReading{}, nil
 }
 
-// keep makes reading the outcome at height until forget is called for it.
+// keep makes reading the outcome at height, and drops the outcomes window or
+// more heights below it.
 func (r *tokenReader) keep(height int64, reading blockReading) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	maps.DeleteFunc(r.outcomes, func(h int64, _ blockReading) bool { return h <= height-r.window })
 	r.outcomes[height] = reading
-}
-
-// forget drops the outcome at height, once its block is fetched.
-func (r *tokenReader) forget(height int64) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.outcomes, height)
 }
 
 // miss records that the block at height has no captures.

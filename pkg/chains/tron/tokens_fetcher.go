@@ -79,8 +79,9 @@ func (f *Fetcher) fetchFinalBlock(ctx context.Context, height int64) (*TokensBun
 		}
 		return nil, err
 	}
-	f.reader.forget(height)
 	if len(reading.tokens) > 0 && reading.parent != bundle.Header.ParentID {
+		// Keeping the outcome without tokens stops a later fetch of the block from counting the miss again.
+		f.reader.keep(height, blockReading{})
 		f.reader.miss(ctx, height, fmt.Errorf("%w: its parent is %s", errOtherBlock, reading.parent))
 		return &bundle, nil
 	}

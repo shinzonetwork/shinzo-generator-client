@@ -134,7 +134,7 @@ func TestFetchFinalBlock_Readings(t *testing.T) {
 	}
 }
 
-// A block whose download fails after its reading is fetched again with the same reading, or with none when it was missed,
+// A block fetched again, after its download or its conversion failed, gets the same reading, or none when it was missed,
 // since the node may be past the block by then. The next block is read in between. A miss is counted once.
 func TestFetchFinalBlock_KeepsTheReading(t *testing.T) {
 	t.Parallel()
@@ -161,12 +161,13 @@ func TestFetchFinalBlock_KeepsTheReading(t *testing.T) {
 			require.NoError(t, err)
 
 			f.final = fakeFinalClient{block: block.raw, receipts: block.receipts}
-			bundle, err := f.fetchFinalBlock(t.Context(), finalBlockNumber)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, bundle.Readings)
+			for range 2 {
+				bundle, err := f.fetchFinalBlock(t.Context(), finalBlockNumber)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, bundle.Readings)
+			}
 			assert.Equal(t, tc.missed, counts()["missed"])
 			assert.Equal(t, 2, client.calls)
-			assert.NotContains(t, reader.outcomes, int64(finalBlockNumber), "a fetched block's reading must not be kept")
 		})
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math/big"
 	"net/http"
 	"slices"
@@ -104,7 +105,7 @@ func testReader(t *testing.T, client constantCaller) (*tokenReader, func() map[s
 	r, err := newTokenReader(config.ChainConfig{
 		StateCaptureInterval: 10,
 		Tokens:               []config.Token{{Address: usdt, Wallets: []string{testWallet}}, {Address: usd1, Wallets: []string{testWallet}}},
-	})
+	}, 2)
 	require.NoError(t, err)
 	r.client, r.retryDelay = client, 0
 
@@ -180,7 +181,7 @@ func TestTokenReader_ReadAt(t *testing.T) {
 func TestTokenReader_Order(t *testing.T) {
 	t.Parallel()
 	low, high := common.HexToAddress("0x05"), common.HexToAddress(testWallet)
-	r, err := newTokenReader(config.ChainConfig{StateCaptureInterval: 10, Tokens: []config.Token{{Address: usdt, Wallets: []string{high.Hex(), low.Hex()}}, {Address: usd1}}})
+	r, err := newTokenReader(config.ChainConfig{StateCaptureInterval: 10, Tokens: []config.Token{{Address: usdt, Wallets: []string{high.Hex(), low.Hex()}}, {Address: usd1}}}, 2)
 	require.NoError(t, err)
 	r.client = &answerCaller{answers: []any{wordsOf(big.NewInt(20), big.NewInt(1), big.NewInt(10), big.NewInt(94), big.NewInt(1), big.NewInt(2))}}
 	got, err := r.read(t.Context())
@@ -219,6 +220,16 @@ func TestTokenReader_ReadAt_Stopping(t *testing.T) {
 	assert.Empty(t, counts())
 }
 
+// A reading is kept until a height window or more above it is read.
+func TestTokenReader_Keep(t *testing.T) {
+	t.Parallel()
+	r := &tokenReader{outcomes: map[int64]blockReading{}, window: 2}
+	for _, height := range []int64{10, 11, 12} {
+		r.keep(height, blockReading{})
+	}
+	assert.Equal(t, []int64{11, 12}, slices.Sorted(maps.Keys(r.outcomes)))
+}
+
 // The client simulates a contract creation from the zero address, and a call without a result fails with the node's
 // message.
 func TestClient_CallFinalState(t *testing.T) {
@@ -231,6 +242,8 @@ func TestClient_CallFinalState(t *testing.T) {
 		"a result": {`{"result":{"result":true},"constant_result":["0a0b"]}`, []byte{0x0a, 0x0b}, ""},
 		"a revert": {`{"result":{"result":true,"message":"` + hex.EncodeToString([]byte("REVERT opcode executed")) + `"},"constant_result":[""]}`, nil, "REVERT opcode executed"},
 		"no list":  {`{"result":{"code":"CONTRACT_VALIDATE_ERROR"}}`, nil, "returned nothing"},
+		"failed":   {`{"result":{"result":false},"constant_result":["0a0b"]}`, nil, "reports it failed"},
+		"not hex":  {`{"result":{"result":true},"constant_result":["0x0a"]}`, nil, "invalid byte"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

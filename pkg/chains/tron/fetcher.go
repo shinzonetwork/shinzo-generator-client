@@ -93,7 +93,10 @@ func NewFetcherFromConfig(cfg *config.Config) (*Fetcher, error) {
 	}
 	if f.tokensMode {
 		var err error
-		if f.reader, err = newTokenReader(cfg.Chain); err != nil {
+		// In tokens mode the indexer never dispatches a height twice indexer.concurrent_blocks or
+		// more past the lowest one not yet stored.
+		window := 2 * int64(cfg.Indexer.ConcurrentBlocks) //nolint:mnd // indexer.DefaultWorkersAhead
+		if f.reader, err = newTokenReader(cfg.Chain, window); err != nil {
 			return nil, err
 		}
 	}

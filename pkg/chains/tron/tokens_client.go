@@ -167,6 +167,7 @@ func (c *Client) CallFinalState(ctx context.Context, code []byte) ([]byte, error
 	}
 	var answer struct {
 		Result struct {
+			Result  bool   `json:"result"`
 			Message string `json:"message"`
 		} `json:"result"`
 		ConstantResult []string `json:"constant_result"`
@@ -174,9 +175,16 @@ func (c *Client) CallFinalState(ctx context.Context, code []byte) ([]byte, error
 	if err := c.decodeResponse(ctx, methodSolidityTriggerConstant, endpointSolidityTriggerConstant, data, &answer); err != nil {
 		return nil, err
 	}
+	message, _ := hex.DecodeString(answer.Result.Message)
 	if len(answer.ConstantResult) != 1 || answer.ConstantResult[0] == "" {
-		message, _ := hex.DecodeString(answer.Result.Message)
 		return nil, fmt.Errorf("%w: it returned nothing %s", errCallFailed, message)
 	}
-	return hex.DecodeString(answer.ConstantResult[0])
+	if !answer.Result.Result {
+		return nil, fmt.Errorf("%w: the node reports it failed %s", errCallFailed, message)
+	}
+	values, err := hex.DecodeString(answer.ConstantResult[0])
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errCallFailed, err)
+	}
+	return values, nil
 }
