@@ -36,6 +36,9 @@ COPY . .
 # Both inputs are checked before the compile so a bad value fails in
 # seconds, and the adapter field on the config keeps a binary from being
 # paired with another adapter's config when CONFIG is left at its default.
+# The field match is anchored to the key and the end of the value so a
+# commented-out line or an adapter whose name merely extends another's
+# ("evmx" vs "evm") cannot satisfy the check.
 RUN test -d "cmd/block_poster/${ADAPTER}" || { \
         echo "no source dir for adapter '${ADAPTER}' under cmd/block_poster" >&2; \
         exit 1; \
@@ -44,7 +47,7 @@ RUN test -d "cmd/block_poster/${ADAPTER}" || { \
         echo "default config '${CONFIG}' not found in the build context" >&2; \
         exit 1; \
     } && \
-    grep -Eq "adapter:[[:space:]]*[\"']?${ADAPTER}[\"']?" "${CONFIG}" || { \
+    grep -Eq "^[[:space:]]*adapter:[[:space:]]*[\"']?${ADAPTER}[\"']?([[:space:]]|#|\$)" "${CONFIG}" || { \
         echo "default config '${CONFIG}' is not for adapter '${ADAPTER}'" >&2; \
         exit 1; \
     } && \
