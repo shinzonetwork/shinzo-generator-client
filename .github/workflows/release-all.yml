@@ -3,9 +3,14 @@ name: Release All Binaries
 on:
   push:
     tags:
-      # Unified version: v<semver>[-prerelease] (e.g. v1.2.3 or v0.4.1-rc.1).
-      # Every adapter is released under its own <adapter>-v<semver> tag, the
-      # format release.yml validates for single-adapter releases.
+      # Unified version: v<semver> with an optional staged suffix
+      # (-alpha, -beta, -gamma, -prerelease or -rc, each with an optional
+      # .<N>; e.g. v1.2.3 or v0.4.1-rc.1). Every adapter is released under
+      # its own <adapter>-v<semver> tag, the format release.yml validates
+      # for single-adapter releases. The filter stays v* because tag
+      # filters cannot exclude the retired v<semver>-<chain> tags (a chain
+      # name is a valid semver prerelease); release:unified-tag-check
+      # rejects them in the meta job before anything is built.
       - 'v*'
 
 jobs:
@@ -23,6 +28,11 @@ jobs:
       - name: Set up mise
         uses: jdx/mise-action@v5
 
+      # Fails before anything is built when the tag is not a unified
+      # release tag, including the retired v<semver>-<chain> style.
+      - name: Check unified tag shape
+        run: mise run release:unified-tag-check "${{ github.ref_name }}"
+
       - name: List adapters to release
         id: adapters
         run: mise run release:list-adapters "${{ github.ref_name }}"
@@ -32,6 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       packages: write
+      contents: read
     strategy:
       # One broken adapter must not cancel the others; its cell can be
       # rerun from the Actions UI without rebuilding the rest.

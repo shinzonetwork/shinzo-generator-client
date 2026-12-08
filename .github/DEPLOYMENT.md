@@ -19,19 +19,24 @@ Releases publish only from version tags. Pushes to `main` run the CI test workfl
 Two tag shapes trigger a release, both carrying one version line:
 
 ```
-<adapter>-v<MAJOR.MINOR.PATCH>[-prerelease]   releases one adapter  (release.yml)
-v<MAJOR.MINOR.PATCH>[-prerelease]             releases every adapter (release-all.yml)
+<adapter>-v<MAJOR.MINOR.PATCH>[-prerelease]     releases one adapter  (release.yml)
+v<MAJOR.MINOR.PATCH>[-<stage>[.<N>]]            releases every adapter (release-all.yml)
 ```
+
+`<stage>` is one of `alpha`, `beta`, `gamma`, `prerelease` or `rc`, and the `.<N>` sequence is optional for each, so `v1.0.0-beta` and `v1.0.0-rc.2` are both unified tags.
 
 Examples: `evm-v1.2.3` and `tron-v0.4.1-rc.1` release a single adapter; `v1.2.3` releases all of them, each under its own `<adapter>-v<semver>` tag, with one GitHub Release named `v1.2.3` holding every binary.
 
 - The adapter must have a tracked source dir under `cmd/block_poster/` and a tracked default config at `config/config_<adapter>.yaml` (`config/config.yaml` for `evm`). The validator derives both from git, so a new adapter becomes valid as soon as its source dir and config land, with no edit to the Dockerfile or the workflow; the unified release picks it up because its adapter matrix is derived at run time by `mise run release:list-adapters`.
 - The version must be semver with an optional prerelease suffix. Build metadata (`+build.1`) is rejected because it would leak into image tags. A prerelease suffix also marks the unified GitHub Release as a prerelease.
+- A unified tag allows only the five staged suffixes above. The trigger filter is `v*`, which also matches the retired `v<semver>-<chain>` style (`v0.7.2-ethereum-mainnet`), and a chain name is a valid semver prerelease, so `release:unified-tag-check` rejects any other suffix in the `meta` job before anything is built. Single-adapter tags keep the free-form prerelease because their adapter is already in the name.
 - Validate before pushing:
 
 ```bash
 mise run release:validate-tag evm-v1.2.3
 # no argument validates the tag pointing at HEAD
+mise run release:unified-tag-check v1.2.3
+# checks the unified tag shape and its allowed suffixes
 mise run release:list-adapters v1.2.3
 # shows which adapters a unified tag would release
 ```

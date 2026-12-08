@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="List all adapters that a unified v<semver> tag releases, as JSON"
-# A unified release tag, v<semver>[-prerelease], releases every adapter at
+# A unified release tag, v<semver> with an optional staged prerelease (the
+# shape is owned by release:unified-tag-check), releases every adapter at
 # once. This task decides which adapters that means: every adapter whose
 # source dir and default config are tracked. Each candidate is checked by
 # running the existing release:validate-tag gate on the composed
