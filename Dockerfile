@@ -13,10 +13,11 @@ FROM golang:1.27.3-bookworm AS builder
 
 # Release builds pass --build-arg VERSION=<tag>, --build-arg ADAPTER=<name>
 # and --build-arg CONFIG=<path to the adapter's default config>; local builds
-# report "dev" and default to the evm adapter with its default config.
+# report "dev" and default to the evm adapter, whose config is derived below
+# when CONFIG is left empty.
 ARG VERSION=dev
 ARG ADAPTER=evm
-ARG CONFIG=config/config.yaml
+ARG CONFIG=
 ARG BUILD_TAGS
 
 WORKDIR /app
@@ -27,35 +28,42 @@ RUN go mod download
 
 COPY . .
 
-# gcc and git already ship in the golang image; wasmtime links statically.
-# The image keeps the internal binary name /app/block_poster so docker-compose,
-# healthchecks, and prod scripts are untouched; only the build path changes.
-# The adapter's default config is passed as CONFIG (the release validator
-# looks it up per adapter) and staged at a fixed name so the runtime stage
-# can COPY it without knowing the adapter, keeping CMD adapter-agnostic.
-# Both inputs are checked before the compile so a bad value fails in
-# seconds, and the adapter field on the config keeps a binary from being
-# paired with another adapter's config when CONFIG is left at its default.
-# The field match is anchored to the key and the end of the value so a
-# commented-out line or an adapter whose name merely extends another's
-# ("evmx" vs "evm") cannot satisfy the check.
+# gcc and git ship in the golang image; wasmtime links statically. The
+# binary stays /app/block_poster so compose, healthchecks, and prod scripts
+# are untouched. The config comes from CONFIG (release pipeline) or falls
+# back to the validator's convention (config/config_<adapter>.yaml,
+# config/config.yaml for evm), and is staged at a fixed name so the runtime
+# stage and CMD stay adapter-agnostic. Both inputs are checked before the
+# compile, and the adapter-field match is anchored key-to-value-end so a
+# commented-out line or a name that merely extends another's ("evmx" vs
+# "evm") cannot pair a binary with another adapter's config. The fallback
+# lives in the shell variable `config` because Docker replaces ${CONFIG}
+# while parsing, before the shell runs.
 RUN test -d "cmd/block_poster/${ADAPTER}" || { \
         echo "no source dir for adapter '${ADAPTER}' under cmd/block_poster" >&2; \
         exit 1; \
     } && \
-    test -f "${CONFIG}" || { \
-        echo "default config '${CONFIG}' not found in the build context" >&2; \
+    config="${CONFIG}" && \
+    if [ -z "$config" ]; then \
+        if [ "${ADAPTER}" = "evm" ]; then \
+            config="config/config.yaml"; \
+        else \
+            config="config/config_${ADAPTER}.yaml"; \
+        fi; \
+    fi && \
+    test -f "$config" || { \
+        echo "default config '$config' not found in the build context" >&2; \
         exit 1; \
     } && \
-    grep -Eq "^[[:space:]]*adapter:[[:space:]]*[\"']?${ADAPTER}[\"']?([[:space:]]|#|\$)" "${CONFIG}" || { \
-        echo "default config '${CONFIG}' is not for adapter '${ADAPTER}'" >&2; \
+    grep -Eq "^[[:space:]]*adapter:[[:space:]]*[\"']?${ADAPTER}[\"']?([[:space:]]|#|\$)" "$config" || { \
+        echo "default config '$config' is not for adapter '${ADAPTER}'" >&2; \
         exit 1; \
     } && \
     CGO_ENABLED=1 go build \
         -ldflags="-w -s -X github.com/shinzonetwork/shinzo-generator-client/config.Version=${VERSION}" \
         ${BUILD_TAGS:+-tags="${BUILD_TAGS}"} \
         -o /out/block_poster ./cmd/block_poster/${ADAPTER} && \
-    cp "${CONFIG}" /out/config.yaml
+    cp "$config" /out/config.yaml
 
 # Stage 2: runtime
 # bookworm-slim matches the builder's glibc exactly, which a cgo binary needs.
