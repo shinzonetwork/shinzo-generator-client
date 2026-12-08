@@ -162,7 +162,8 @@ func buildEvidence(bundle *TokensBundle, tokens []string) ([]map[string]any, []s
 }
 
 // tokenRecords returns the records of the transactions that emitted a log from
-// token, and their positions in the block.
+// token, and their positions in the block. A failed transaction gets no record:
+// it moved no tokens, and the verifier refuses a record of one.
 func tokenRecords(bundle *TokensBundle, token string) (records []codectron.Record, indices []uint64, err error) {
 	for i, receipt := range bundle.Receipts {
 		var logs []codectron.Log
@@ -179,6 +180,13 @@ func tokenRecords(bundle *TokensBundle, token string) (records []codectron.Recor
 		}
 		if len(logs) == 0 {
 			continue
+		}
+		err := codectron.CheckSucceeded(bundle.Transactions[i])
+		if errors.Is(err, codectron.ErrFailed) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("transaction %d: %w", i, err)
 		}
 		id, err := codectron.TransactionID(bundle.Transactions[i])
 		if err != nil {

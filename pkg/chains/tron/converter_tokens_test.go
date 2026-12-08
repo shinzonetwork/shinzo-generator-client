@@ -1,6 +1,7 @@
 package tron
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -150,6 +151,26 @@ func TestConvert_TokenMode_Rejects(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A transaction whose contract result is not SUCCESS gets no record, even when the node serves logs for it.
+func TestConvert_TokenMode_FailedTransaction(t *testing.T) {
+	t.Parallel()
+	bundle := finalBundle(t)
+	i := slices.IndexFunc(bundle.Receipts, func(r *TransactionInfo) bool { return len(r.Log) > 0 && r.Log[0].Address == usdt })
+	// 0x18 is the tag of contractRet, field 3 of Transaction.Result: 1 is SUCCESS, 2 is REVERT.
+	at := bytes.LastIndex(bundle.Transactions[i], []byte{0x18, 0x01})
+	bundle.Transactions[i] = slices.Concat(bundle.Transactions[i][:at], []byte{0x18, 0x02}, bundle.Transactions[i][at+2:])
+	require.ErrorIs(t, codectron.CheckSucceeded(bundle.Transactions[i]), codectron.ErrFailed)
+
+	result, err := tokensConverter().Convert(context.Background(), bundle)
+	require.NoError(t, err)
+	st, err := statement.Decode(result.Statement)
+	require.NoError(t, err)
+	assert.Equal(t, uint64(28), st.Claims[1].Count)
+	records, _, err := codectron.DecodeRecords(decodeHexField(t, result.Groups[1].Docs[0], RecordsFieldName))
+	require.NoError(t, err)
+	assert.False(t, slices.ContainsFunc(records, func(r codectron.Record) bool { return r.Index == uint64(i) }))
 }
 
 // The chain ID is the one TIP-474 lists for each network.
