@@ -43,6 +43,9 @@ jobs:
         id: meta
         run: mise run release:validate-tag "${{ github.ref_name }}"
 
+      - name: Check that the release tag version is latest and unreleased
+        run: mise run release:validate-unreleased "${{ github.ref_name }}"
+      
       - name: Build generator binary
         run: mise run ${{ steps.meta.outputs.adapter }}-build
         env:

@@ -31,11 +31,14 @@ jobs:
       # Fails before anything is built when the tag is not a unified
       # release tag, including the retired v<semver>-<chain> style.
       - name: Check unified tag shape
-        run: mise run release:unified-tag-check "${{ github.ref_name }}"
+        run: mise run release:validate-unified-tag "${{ github.ref_name }}"
 
       - name: List adapters to release
         id: adapters
         run: mise run release:list-adapters "${{ github.ref_name }}"
+
+      - name: Check that the release tag version is latest and unreleased
+        run: mise run release:validate-unreleased "${{ github.ref_name }}"
 
   release:
     needs: meta
@@ -50,9 +53,10 @@ jobs:
       matrix:
         adapter: ${{ fromJSON(needs.meta.outputs.adapters) }}
     env:
-      # The unified tag becomes the per-adapter release tag, e.g. v1.2.3
-      # pushed releases evm-v1.2.3, the exact format release.yml validates
-      # for single-adapter releases.
+      # The unified tag names each adapter's release: the image tag
+      # <adapter>-v<semver> and the version baked into its binary. The git
+      # tag stays v<semver>; the per-adapter name exists as an image tag
+      # and a version string only.
       TAG: ${{ matrix.adapter }}-${{ github.ref_name }}
     steps:
       - name: Check out code
@@ -90,6 +94,7 @@ jobs:
             --registry "ghcr.io/${{ github.repository }}" \
             --tag "$TAG" \
             --adapter "${{ matrix.adapter }}" \
+            ${{ github.run_attempt > 1 && '--allow-republish' || '' }} \
             --config "${{ steps.validate.outputs.config }}"
 
       # The publish job collects the binaries across matrix cells and
