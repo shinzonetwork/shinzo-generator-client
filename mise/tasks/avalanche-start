@@ -2,15 +2,15 @@
 #MISE description = "Run the EVM generator against Avalanche C-Chain"
 # Run the generator against Avalanche C-Chain mainnet using config/config_avalanche.yaml.
 # The endpoint is pinned explicitly so an Ethereum-oriented .env can neither
-# redirect this generator nor leak its API key. Override it with AVAX_RPC_URL;
+# redirect this generator nor leak its API key. Set it with AVAX_RPC_URL (required);
 # the HTTP endpoint must serve eth_getBlockReceipts.
 set -euo pipefail
 
 cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
-export GETH_RPC_URL="${AVAX_RPC_URL:-https://avalanche-c-chain-rpc.publicnode.com}"
+export GETH_RPC_URL="${AVAX_RPC_URL:?set AVAX_RPC_URL to a Avalanche C-Chain JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)}"
 export GETH_WS_URL=""
-export GETH_API_KEY="" GETH_API_KEY_TYPE="" START_HEIGHT=""
+export GETH_API_KEY="" GETH_API_KEY_TYPE="" INDEXER_START_HEIGHT=""
 
 if [ ! -x bin/block_poster_evm ] || [ "${REBUILD:-1}" = "1" ]; then
   mise run evm-build

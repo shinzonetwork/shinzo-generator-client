@@ -2,15 +2,15 @@
 #MISE description = "Run the EVM generator against Celo mainnet"
 # Run the generator against Celo mainnet using config/config_celo.yaml.
 # The endpoint is pinned explicitly so an Ethereum-oriented .env can neither
-# redirect this generator nor leak its API key. Override it with CELO_RPC_URL;
+# redirect this generator nor leak its API key. Set it with CELO_RPC_URL (required);
 # the HTTP endpoint must serve eth_getBlockReceipts.
 set -euo pipefail
 
 cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
-export GETH_RPC_URL="${CELO_RPC_URL:-https://forno.celo.org}"
+export GETH_RPC_URL="${CELO_RPC_URL:?set CELO_RPC_URL to a Celo JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)}"
 export GETH_WS_URL=""
-export GETH_API_KEY="" GETH_API_KEY_TYPE="" START_HEIGHT=""
+export GETH_API_KEY="" GETH_API_KEY_TYPE="" INDEXER_START_HEIGHT=""
 
 if [ ! -x bin/block_poster_evm ] || [ "${REBUILD:-1}" = "1" ]; then
   mise run evm-build

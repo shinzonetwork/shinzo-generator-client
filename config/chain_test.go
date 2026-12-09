@@ -218,6 +218,7 @@ func TestApplyChainEnvOverrides_Mode(t *testing.T) {
 // The container image runs with the shipped config, so it must name a chain the generator accepts.
 func TestLoadConfig_ShippedConfig(t *testing.T) {
 	t.Setenv("SCHEMA_AUTH_MODE", "none")
+	t.Setenv("GETH_RPC_URL", "") // empty counts as unset: the shipped placeholder must survive
 	cfg, err := LoadConfig("config.yaml")
 	require.NoError(t, err)
 	require.Equal(t, uint64(1), cfg.Chain.ChainID)
@@ -254,7 +255,8 @@ func TestLoadConfig_ShippedChainConfigs(t *testing.T) {
 		assert.Equal(t, DefaultChainAdapter, cfg.Chain.Adapter, tc.file)
 		assert.Equal(t, tc.store, cfg.DefraDB.Store.Path, tc.file)
 		assert.Equal(t, tc.store+"/snapshots", cfg.Snapshot.Dir, "%s: snapshots live inside the chain's own store", tc.file)
-		assert.NotEmpty(t, cfg.Geth.NodeURL, tc.file)
+		assert.Equal(t, "${GETH_RPC_URL}", cfg.Geth.NodeURL,
+			"%s: the endpoint comes from GETH_RPC_URL, so an image started without it fails instead of using a public node", tc.file)
 		assert.GreaterOrEqual(t, int64(cfg.Snapshot.MaxSnapshots)*cfg.Snapshot.BlocksPerFile, cfg.Pruner.MaxBlocks,
 			"%s: snapshots must cover the pruner's retention window", tc.file)
 		prev, dup := stores[tc.store]

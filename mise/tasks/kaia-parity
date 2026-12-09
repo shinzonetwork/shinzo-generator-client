@@ -4,9 +4,9 @@
 # the Kaia endpoint and collection prefix. Kaia-native txs are served as type 0x0 and compared as served.
 #
 # Usage: GQL=http://<lan-ip>:9181/api/graphql mise run kaia-parity FROM TO
-#   Override the endpoint with KAIA_RPC_URL.
+#   Set the endpoint with KAIA_RPC_URL (required).
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
-export EVM_RPC_URL=${KAIA_RPC_URL:-https://public-en.node.kaia.io} PREFIX=${PREFIX:-Kaia__Mainnet}
+export EVM_RPC_URL=${KAIA_RPC_URL:?set KAIA_RPC_URL to a Kaia JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)} PREFIX=${PREFIX:-Kaia__Mainnet}
 exec mise/tasks/evm-parity "$@"

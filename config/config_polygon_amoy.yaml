@@ -64,8 +64,8 @@ defradb:
     value_log_file_size_mb: 128      # Size of each vlog file (smaller = more effective GC)
 # The geth section name is historical. The Generator is chain-agnostic and accepts any compatible JSON-RPC and WebSocket endpoint, not just Geth.
 geth:
-  node_url: "https://polygon-amoy.drpc.org"  # Serves eth_getBlockReceipts; free plan returns occasional transient 500s (env: GETH_RPC_URL)
-  ws_url: "wss://polygon-amoy.drpc.org"  # newHeads verified; empty = HTTP polling (env: GETH_WS_URL)
+  node_url: "${GETH_RPC_URL}"  # Required (env: GETH_RPC_URL); a missing URL fails at startup. NETWORK=amoy mise run polygon-start needs POLYGON_RPC_URL. Must serve eth_getBlockReceipts
+  ws_url: ""  # Optional; empty = HTTP polling. set POLYGON_WS_URL for mise run polygon-start (env: GETH_WS_URL)
   api_key: ""  # Unauthenticated default. A non-empty GETH_API_KEY (incl. from .env) overrides this; the run script clears it
   api_key_type: ""
   dial_timeout_seconds: 10     # Positive: bounds the startup WebSocket dial (seconds); WS timeout with HTTP connected starts HTTP-only. 0 or negative = unbounded (env: GETH_DIAL_TIMEOUT_SECONDS)
