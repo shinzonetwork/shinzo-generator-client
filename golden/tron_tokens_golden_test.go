@@ -106,6 +106,7 @@ func (s tronTokensSpec) server(t *testing.T, fixtures []chainFixture, _ receiptM
 		}
 		writeTronJSON(w, summary)
 	})
+	mux.HandleFunc("/walletsolidity/getblock", func(w http.ResponseWriter, _ *http.Request) { writeTronJSON(w, summary) })
 	mux.HandleFunc("/walletsolidity/gettransactioninfobyblocknum", func(w http.ResponseWriter, _ *http.Request) { writeTronJSON(w, fixture.receiptsRaw) })
 	mux.HandleFunc("/walletsolidity/triggerconstantcontract", func(w http.ResponseWriter, _ *http.Request) { writeTronJSON(w, fixture.proofRaw) })
 
