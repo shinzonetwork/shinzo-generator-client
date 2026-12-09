@@ -4,9 +4,9 @@
 # the Celo endpoint and collection prefix. Fee-currency (0x7b) gas prices are in the fee currency, so they are compared as served.
 #
 # Usage: GQL=http://<lan-ip>:9181/api/graphql mise run celo-parity FROM TO
-#   Override the endpoint with CELO_RPC_URL.
+#   Set the endpoint with CELO_RPC_URL (required).
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
-export EVM_RPC_URL=${CELO_RPC_URL:-https://forno.celo.org} PREFIX=${PREFIX:-Celo__Mainnet}
+export EVM_RPC_URL=${CELO_RPC_URL:?set CELO_RPC_URL to a Celo JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)} PREFIX=${PREFIX:-Celo__Mainnet}
 exec mise/tasks/evm-parity "$@"

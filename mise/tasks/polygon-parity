@@ -4,13 +4,13 @@
 # the Polygon endpoint and collection prefix. State-sync blocks (0x7f) are included: their tx and logs must be stored too.
 #
 # Usage: GQL=http://<lan-ip>:9181/api/graphql [NETWORK=amoy] mise run polygon-parity FROM TO
-#   Override the endpoint with POLYGON_RPC_URL.
+#   Set the endpoint with POLYGON_RPC_URL (required).
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
 if [ "${NETWORK:-mainnet}" = "amoy" ]; then
-  export EVM_RPC_URL=${POLYGON_RPC_URL:-https://polygon-amoy.drpc.org} PREFIX=${PREFIX:-Polygon__Amoy}
+  export EVM_RPC_URL=${POLYGON_RPC_URL:?set POLYGON_RPC_URL to a Polygon JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)} PREFIX=${PREFIX:-Polygon__Amoy}
 else
-  export EVM_RPC_URL=${POLYGON_RPC_URL:-https://polygon.drpc.org} PREFIX=${PREFIX:-Polygon__Mainnet}
+  export EVM_RPC_URL=${POLYGON_RPC_URL:?set POLYGON_RPC_URL to a Polygon JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)} PREFIX=${PREFIX:-Polygon__Mainnet}
 fi
 exec mise/tasks/evm-parity "$@"

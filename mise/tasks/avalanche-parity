@@ -4,9 +4,9 @@
 # the Avalanche C-Chain endpoint and collection prefix. It must serve eth_getBlockReceipts (api.avax.network does not).
 #
 # Usage: GQL=http://<lan-ip>:9181/api/graphql mise run avalanche-parity FROM TO
-#   Override the endpoint with AVAX_RPC_URL.
+#   Set the endpoint with AVAX_RPC_URL (required).
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
-export EVM_RPC_URL=${AVAX_RPC_URL:-https://avalanche-c-chain-rpc.publicnode.com} PREFIX=${PREFIX:-Avalanche__Mainnet}
+export EVM_RPC_URL=${AVAX_RPC_URL:?set AVAX_RPC_URL to a Avalanche C-Chain JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)} PREFIX=${PREFIX:-Avalanche__Mainnet}
 exec mise/tasks/evm-parity "$@"

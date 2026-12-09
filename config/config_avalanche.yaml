@@ -64,7 +64,7 @@ defradb:
     value_log_file_size_mb: 128      # Size of each vlog file (smaller = more effective GC)
 # The geth section name is historical. The Generator is chain-agnostic and accepts any compatible JSON-RPC and WebSocket endpoint, not just Geth.
 geth:
-  node_url: "https://avalanche-c-chain-rpc.publicnode.com"  # api.avax.network lacks eth_getBlockReceipts (one receipt call per tx) (env: GETH_RPC_URL)
+  node_url: "${GETH_RPC_URL}"  # Required (env: GETH_RPC_URL); a missing URL fails at startup. mise run avalanche-start needs AVAX_RPC_URL. Must serve eth_getBlockReceipts (api.avax.network does not)
   ws_url: ""  # Optional; HTTP polling keeps up with this block time (env: GETH_WS_URL)
   api_key: ""  # Unauthenticated default. A non-empty GETH_API_KEY (incl. from .env) overrides this; the run script clears it
   api_key_type: ""
