@@ -293,11 +293,13 @@ func convertRawTransaction(rawTx json.RawMessage, blockHash, blockNumber string,
 	}, nil
 }
 
-// txGasPrice is the one fee rule. Txs that carry a gasPrice field store its
-// value; txs of types 0x2/0x3 without one keep today's stored semantic,
-// gasPrice = maxFeePerGas; unknown types passthrough whatever fee fields
-// the raw tx carries and stay empty where it omits them. The receipt
-// merge's effectiveGasPrice is the authoritative fee value for every chain.
+// txGasPrice is the one fee rule. A tx that carries a gasPrice field
+// stores it as served: the signed price on legacy txs, the node's effective
+// price min(maxFeePerGas, maxPriorityFeePerGas + baseFee) on 0x2/0x3/0x4,
+// so mined dynamic-fee rows no longer store the typed pipeline's fee cap.
+// Without a gasPrice, types 0x2/0x3 fall back to maxFeePerGas; unknown
+// types stay empty where the raw tx omits the fee fields.
+// effectiveGasPrice from the receipt merge is the authoritative fee value.
 func txGasPrice(raw *rawTxObject) string {
 	if raw.GasPrice != nil {
 		return raw.GasPrice.String()
