@@ -114,10 +114,10 @@ type Fetcher struct {
 	dialTimeout time.Duration
 	// chainID is the chain ID Connect requires the endpoint to report.
 	chainID uint64
-	// tokensMode is set for a tokens-mode chain. FetchBlock checks the block's wire hash with the
-	// node, the block's transactions and receipts against the header's roots, and captures listed
-	// tokens' supplies; FetchFinalizedBlockNumber reports the finalized tag only, without the safe
-	// fallback.
+	// tokensMode is set for a tokens-mode chain. FetchBlock requires the block's header to hash to
+	// the node's wire hash (verified where the consensus forms are decoded), checks the block's
+	// transactions and receipts against the header's roots, and captures listed tokens' supplies;
+	// FetchFinalizedBlockNumber reports the finalized tag only, without the safe fallback.
 	tokensMode bool
 	// supplySlots and captureInterval are set in tokens mode: FetchBlock asks for a proof of each
 	// token's total supply at every block whose number is a multiple of captureInterval. supplyProofs
@@ -263,7 +263,7 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 	return nil
 }
 
-// errUnknownBlockHash reports that the node has no header with the hash of the block as decoded.
+// errUnknownBlockHash reports that the node has no header with the block's hash.
 var errUnknownBlockHash = errors.New("node has no header with the block's hash")
 
 // FetchBlock implements chains.Fetcher. It retrieves the block at the given
@@ -285,9 +285,11 @@ func (f *Fetcher) FetchBlock(ctx context.Context, height int64) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch block %d receipts: %w", height, err)
 	}
-	// block.Hash is the node's own wire hash. The receipt fetch verifies it for a block with
-	// transactions (every receipt carries it); tokens mode verifies one without by fetching the
-	// header by that exact hash.
+	// block.Hash is the node's own wire hash. The consensus decode verifies the header hashes to
+	// it, and the receipt fetch binds the receipts to it for a block with transactions (every
+	// receipt carries it). An empty block has no receipts, so tokens mode re-reads the header by
+	// that exact hash: a block the node no longer serves, for example one a reorg moved away from
+	// between the two reads, fails loudly instead of attesting to a vanished block.
 	if f.tokensMode && len(block.Transactions) == 0 {
 		_, err := f.client.GetHeaderByHash(ctx, block.Hash)
 		if errors.Is(err, ethereum.NotFound) {

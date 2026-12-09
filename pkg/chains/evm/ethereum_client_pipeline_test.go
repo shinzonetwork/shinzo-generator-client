@@ -9,6 +9,7 @@ package evm
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math/big"
 	"strconv"
 	"strings"
@@ -270,9 +271,14 @@ func TestFetchBlockMergesReceiptOutcome(t *testing.T) {
 // unset, so custom envelopes never reach the strict codec.
 func TestGetBlockByNumber_ConsensusTwinsFollowTheMode(t *testing.T) {
 	t.Parallel()
+	// The fixture is served the way an honest node does: the hash field is
+	// the keccak of the header the other fields describe, so the consensus
+	// decode can verify identity against it. Built before the server starts,
+	// so the handler goroutine never calls the test helpers.
+	served := withTrueHeaderHash(t, fullBlockResponse(testBlockNumberHex, nil))
 	server := newMockRPCServer(func(method string, _ json.RawMessage) (any, error) {
 		if method == ethGetBlockByNumber {
-			return fullBlockResponse(testBlockNumberHex, nil), nil
+			return served, nil
 		}
 		return "0x1", nil
 	})
@@ -287,12 +293,48 @@ func TestGetBlockByNumber_ConsensusTwinsFollowTheMode(t *testing.T) {
 	assert.Empty(t, block.GethTransactions, "an empty block's transaction list is assembled, not nil")
 	assert.Equal(t, block.TransactionsRoot, block.Header.TxHash.Hex(),
 		"the header decodes from the same bytes and carries the served root")
+	assert.Equal(t, block.Hash, block.Header.Hash().Hex(),
+		"the consensus header hashes to the node's own block hash")
 
 	fullClient := newSinglePathClient(t, server.URL)
 	block, err = fullClient.GetBlockByNumber(context.Background(), big.NewInt(testBlockNumber))
 	require.NoError(t, err)
 	assert.Nil(t, block.Header, "full mode never assembles the twins")
 	assert.Nil(t, block.GethTransactions)
+}
+
+// TestGetBlockByNumber_TamperedHeaderRefusedInTokensMode pins the tamper
+// refusal: a node serves a block whose header content differs from what its
+// claimed hash commits to. Tokens mode refuses the block instead of building
+// evidence from the wrong header; full mode stores what the node serves, its
+// documented trust posture.
+func TestGetBlockByNumber_TamperedHeaderRefusedInTokensMode(t *testing.T) {
+	t.Parallel()
+	served := withTrueHeaderHash(t, fullBlockResponse(testBlockNumberHex, nil))
+	tampered := make(map[string]any, len(served))
+	maps.Copy(tampered, served)
+	tampered["extraData"] = "0xdeadbeef" // changed after the hash was claimed
+
+	server := newMockRPCServer(func(method string, _ json.RawMessage) (any, error) {
+		if method == ethGetBlockByNumber {
+			return tampered, nil
+		}
+		return "0x1", nil
+	})
+	defer server.Close()
+
+	tokensClient := newSinglePathClient(t, server.URL)
+	tokensClient.consensusTwins = true
+	_, err := tokensClient.GetBlockByNumber(context.Background(), big.NewInt(testBlockNumber))
+	require.Error(t, err, "a header that does not hash to the claimed hash must not produce evidence")
+	assert.Contains(t, err.Error(), "consensus header hashes to")
+
+	fullClient := newSinglePathClient(t, server.URL)
+	block, err := fullClient.GetBlockByNumber(context.Background(), big.NewInt(testBlockNumber))
+	require.NoError(t, err)
+	assert.Equal(t, served["hash"].(string), block.Hash, "full mode keeps the node's claimed hash")
+	assert.Equal(t, "deadbeef", block.ExtraData, "full mode stores what the node served")
+	assert.Nil(t, block.Header, "full mode never assembles the twins")
 }
 
 // TestGetTransactionReceipt_ConsensusTwinFollowsTheMode pins the receipt side

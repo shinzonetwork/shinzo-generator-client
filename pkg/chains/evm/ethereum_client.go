@@ -48,9 +48,10 @@ type EthereumClient struct {
 	// consensusTwins enables the consensus decode of the block and receipt
 	// answers (attachBlockConsensus, attachReceiptConsensus) alongside the
 	// tolerant conversion. The fetcher sets it in tokens mode, whose root
-	// checks and evidence build read go-ethereum's consensus forms. Full
-	// mode leaves it false, so custom envelopes never reach the strict
-	// codec.
+	// checks and evidence build read go-ethereum's consensus forms; the
+	// block decode additionally requires the header to hash to the node's
+	// own block hash. Full mode leaves it false, so custom envelopes never
+	// reach the strict codec.
 	consensusTwins bool
 	nodeURL        string
 	wsURL          string

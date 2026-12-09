@@ -612,10 +612,25 @@ func TestConvertRawReceipt_LogsInheritMissingFieldsFromReceipt(t *testing.T) {
 
 // --- consensus verification layer (tokens mode) ---
 
+// withTrueHeaderHash sets the block fixture's hash field to the true hash of
+// the header its other fields describe, the way an honest node serves it: the
+// claimed hash is the keccak of the served header, so the consensus decode's
+// identity check can verify against it.
+func withTrueHeaderHash(t *testing.T, block map[string]any) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(block)
+	require.NoError(t, err)
+	var head ethtypes.Header
+	require.NoError(t, json.Unmarshal(raw, &head))
+	block["hash"] = head.Hash().Hex()
+	return block
+}
+
 // TestAttachBlockConsensus pins the consensus decode: the same bytes the
 // tolerant conversion consumed decode into go-ethereum's header and
 // transactions, the decoded transactions rebuild the transactions root the
-// response carried, and the stored form stays wire-sourced throughout.
+// response carried, the decoded header hashes to the node's own block hash,
+// and the stored form stays wire-sourced throughout.
 func TestAttachBlockConsensus(t *testing.T) {
 	t.Parallel()
 	to := common.Address{1}
@@ -634,6 +649,8 @@ func TestAttachBlockConsensus(t *testing.T) {
 	txRoot := ethtypes.DeriveSha(ethtypes.Transactions{tx}, trie.NewStackTrie(nil))
 	block := conversionBlock([]any{wireTx}, nil)
 	block["transactionsRoot"] = txRoot.Hex()
+	withTrueHeaderHash(t, block)
+	genuineHash := block["hash"].(string)
 	raw, err := json.Marshal(block)
 	require.NoError(t, err)
 
@@ -652,7 +669,32 @@ func TestAttachBlockConsensus(t *testing.T) {
 	// The stored form is untouched: identity stays wire-sourced.
 	assert.Equal(t, tx.Hash().Hex(), stored.Transactions[0].Hash)
 	assert.Equal(t, "0x1111111111111111111111111111111111111111", stored.Transactions[0].From)
-	assert.Equal(t, rawBlockHash, stored.Hash)
+	assert.Equal(t, genuineHash, stored.Hash, "the claimed hash is the wire value")
+	assert.Equal(t, stored.Header.Hash().Hex(), stored.Hash,
+		"the consensus header hashes to the node's own block hash")
+}
+
+// TestAttachBlockConsensus_HeaderHashMismatchFails pins the identity
+// requirement: a node answer whose header does not hash to the hash it claims
+// is refused, so the tokens-mode evidence is never built from bytes the
+// block's hash does not commit to. The stored form is unaffected, and full
+// mode never runs this decode.
+func TestAttachBlockConsensus_HeaderHashMismatchFails(t *testing.T) {
+	t.Parallel()
+	block := conversionBlock([]any{}, nil)
+	withTrueHeaderHash(t, block)
+	block["extraData"] = "0xdeadbeef" // changed after the hash was claimed
+	raw, err := json.Marshal(block)
+	require.NoError(t, err)
+
+	stored, err := ConvertRawBlock(raw)
+	require.NoError(t, err)
+
+	err = attachBlockConsensus(raw, stored)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "consensus header hashes to")
+	assert.Nil(t, stored.Header, "the twins stay unset when identity fails")
+	assert.Nil(t, stored.GethTransactions)
 }
 
 // TestAttachBlockConsensus_UnknownEnvelopeFails pins the strictness that

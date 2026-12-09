@@ -457,6 +457,14 @@ func receiptContractAddress(address *common.Address) string {
 // go-ethereum's codec cannot parse fails here, so tokens mode cannot produce
 // evidence it cannot bind to the header's roots. Full mode never calls this,
 // so custom envelopes keep passing through untouched.
+//
+// The decoded header must also hash to the node's own block hash, the
+// guarantee the typed pipeline held by construction (its block hash was the
+// recomputed header hash). An answer whose header does not hash to the hash
+// it claims is refused, because the root checks and the evidence build would
+// otherwise commit to bytes the hash does not cover. This is what keeps
+// chains whose consensus header does not hash to the RPC hash failing loudly
+// in tokens mode instead of producing unverifiable evidence.
 func attachBlockConsensus(rawBlock json.RawMessage, block *Block) error {
 	var head ethtypes.Header
 	if err := json.Unmarshal(rawBlock, &head); err != nil {
@@ -475,6 +483,9 @@ func attachBlockConsensus(rawBlock json.RawMessage, block *Block) error {
 			return fmt.Errorf("consensus transaction %d: %w", i, err)
 		}
 		txs = append(txs, tx)
+	}
+	if head.Hash() != common.HexToHash(block.Hash) {
+		return fmt.Errorf("consensus header hashes to %s, not the block's hash %s", head.Hash().Hex(), block.Hash)
 	}
 	block.Header = &head
 	block.GethTransactions = txs
