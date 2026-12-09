@@ -436,7 +436,9 @@ func TestConvertRawReceipt_Success(t *testing.T) {
 // (an unseen outcome must not default to success); a pre-Byzantium receipt
 // carries a post-state root instead of a status field and indexes as
 // successful, matching how explorers report pre-Byzantium transactions;
-// and an omitted effectiveGasPrice (pre-London nodes) stores empty.
+// an omitted effectiveGasPrice (pre-London nodes) stores empty; and the
+// empty root "0x" that go-ethereum marshals post-Byzantium (the field has
+// no omitempty) must not read as pre-Byzantium.
 func TestConvertRawReceipt_StatusAndFeeRules(t *testing.T) {
 	t.Parallel()
 
@@ -455,6 +457,19 @@ func TestConvertRawReceipt_StatusAndFeeRules(t *testing.T) {
 			name:       "absent status stays failed",
 			mutate:     func(receipt map[string]any) { delete(receipt, "status") },
 			wantStatus: "0", wantEffectiveGasPrice: "20000000000",
+		},
+		{
+			name: "geth's empty root with a failed status",
+			mutate: func(receipt map[string]any) {
+				receipt["status"] = "0x0"
+				receipt["root"] = "0x"
+			},
+			wantStatus: "0", wantEffectiveGasPrice: "20000000000",
+		},
+		{
+			name:       "geth's empty root with a success status",
+			mutate:     func(receipt map[string]any) { receipt["root"] = "0x" },
+			wantStatus: "1", wantEffectiveGasPrice: "20000000000",
 		},
 		{
 			name: "pre-Byzantium root indexes success",

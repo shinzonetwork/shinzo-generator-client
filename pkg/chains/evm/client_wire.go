@@ -158,8 +158,10 @@ type rawTxObject struct {
 
 // rawReceiptObject mirrors an eth_getTransactionReceipt / eth_getBlockReceipts
 // response object tolerantly. Pointer fields distinguish "absent" from zero,
-// and the pre-Byzantium post-state root is carried so a root receipt still
-// indexes as successful (getReceiptStatus's semantic).
+// and the post-state root is hex-decoded so only a non-empty value reads as
+// pre-Byzantium success: go-ethereum marshals the field without omitempty, so
+// a post-Byzantium receipt arrives with "root":"0x" (getReceiptStatus's
+// semantic, gated on length).
 type rawReceiptObject struct {
 	TransactionHash   *common.Hash      `json:"transactionHash"`
 	TransactionIndex  *rawQuantity      `json:"transactionIndex"`
@@ -170,7 +172,7 @@ type rawReceiptObject struct {
 	EffectiveGasPrice *rawBig           `json:"effectiveGasPrice"`
 	ContractAddress   *common.Address   `json:"contractAddress"`
 	Status            *rawQuantity      `json:"status"`
-	Root              string            `json:"root"`
+	Root              hexutil.Bytes     `json:"root"`
 	Logs              []json.RawMessage `json:"logs"`
 }
 
@@ -421,12 +423,14 @@ func convertRawLog(rawLog json.RawMessage) (*Log, error) {
 const receiptStatusSuccess = 1
 
 // receiptStatus maps the receipt's execution outcome to the converted
-// decimal "1"/"0" format. A pre-Byzantium receipt carries a post-state root
-// instead of a status field and is indexed as successful, matching how
-// explorers report pre-Byzantium transactions; the check comes first, the
-// way getReceiptStatus ordered it.
-func receiptStatus(status *rawQuantity, root string) string {
-	if root != "" {
+// decimal "1"/"0" format. A pre-Byzantium receipt carries a non-empty
+// post-state root instead of a status field and is indexed as successful,
+// matching how explorers report pre-Byzantium transactions. go-ethereum
+// marshals the root field without omitempty, so a post-Byzantium receipt
+// arrives with "root":"0x": that is empty and falls through to the status
+// check, which comes second, the way getReceiptStatus ordered it.
+func receiptStatus(status *rawQuantity, root hexutil.Bytes) string {
+	if len(root) > 0 {
 		return "1"
 	}
 	if status != nil && *status == receiptStatusSuccess {

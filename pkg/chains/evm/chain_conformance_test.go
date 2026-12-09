@@ -270,7 +270,8 @@ func assertBlockConforms(t *testing.T, tc chainConformance, height string) (map[
 	for _, tx := range txs {
 		wr, ok := byHash[strings.ToLower(tx.Hash)]
 		require.True(t, ok, "tx %s has a receipt", tx.Hash)
-		wantStatus := wr.Root != "" || wireDecimal(t, wr.Status) == "1"
+		// go-ethereum marshals the root field without omitempty, so "0x" means absent.
+		wantStatus := (wr.Root != "" && wr.Root != "0x") || wireDecimal(t, wr.Status) == "1"
 		assert.Equal(t, wantStatus, tx.Status, "tx %s status", tx.Hash)
 		assert.Equal(t, wireDecimal(t, wr.GasUsed), tx.GasUsed, "tx %s gasUsed", tx.Hash)
 	}
