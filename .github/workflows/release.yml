@@ -69,6 +69,7 @@ jobs:
             --registry "ghcr.io/${{ github.repository }}" \
             --tag "${{ github.ref_name }}" \
             --adapter "${{ steps.meta.outputs.adapter }}" \
+            ${{ github.run_attempt > 1 && '--allow-republish' || '' }} \
             --config "${{ steps.meta.outputs.config }}"
 
       - name: Create GitHub Release
