@@ -79,7 +79,7 @@ vars = { chain = "bitcoin" }
 
 [task_templates."test:golden"]
 vars = { test = "TestGoldenTypedPath/ethereum" } 
-run = "go test -tags=integration ./golden/... -run {{ vars.test }} -count=1 -v"
+run = "go test -tags=integration ./golden/... -run '{{ vars.test }}' -count=1 -v"
 
 [tasks.ethereum-golden]
 description = "Running Ethereum golden tests."
@@ -116,6 +116,11 @@ run = "go test -tags=integration ./golden/... -run {{ vars.test }} -golden-updat
 [tasks.ethereum-golden-update]
 description = "Updating Ethereum golden fixture."
 extends = "test:golden-update"
+
+[tasks.bsc-golden-update]
+description = "Updating BSC golden fixture."
+extends = "test:golden-update"
+vars = { test = "TestGoldenTypedPath/bsc" }
 
 [tasks.tron-golden-update]
 description = "Updating Tron golden fixture."
