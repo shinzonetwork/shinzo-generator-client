@@ -62,15 +62,15 @@ defradb:
     value_log_file_size_mb: 128      # Size of each vlog file (smaller = more effective GC)
 # The geth section name is historical. The Generator is chain-agnostic and accepts any compatible JSON-RPC and WebSocket endpoint, not just Geth.
 geth:
-  node_url: "https://kava-evm-rpc.publicnode.com"  # evm.kava.io load-balances onto nodes without a tx index (null receipts) (env: GETH_RPC_URL)
+  node_url: ""                 # Required (env: GETH_RPC_URL); empty fails at startup. mise run kava-start needs KAVA_EVM_URL. Use a node with a tx index: evm.kava.io load-balances onto nodes without one (null receipts)
   ws_url: ""                   # Optional; HTTP-only is enough for Kava's ~6s blocks (env: GETH_WS_URL)
-  api_key: ""                 # Public RPC is unauthenticated. A non-empty GETH_API_KEY (incl. from .env) still overrides this: run with GETH_API_KEY= set empty
+  api_key: ""                 # A non-empty GETH_API_KEY (incl. from .env) overrides this; kava-start clears it
   api_key_type: ""
   dial_timeout_seconds: 10     # Positive: bounds the startup WebSocket dial (seconds); WS timeout with HTTP connected starts HTTP-only. 0 or negative = unbounded (env: GETH_DIAL_TIMEOUT_SECONDS)
 cosmos:
   host: ""                        # Kava providers serve each API on its own host, so all URLs are explicit (env: COSMOS_HOST)
-  rpc_url: "https://kava-rpc.publicnode.com"   # CometBFT RPC (env: COSMOS_RPC_URL)
-  lcd_url: "https://kava-rest.publicnode.com"  # Cosmos REST (env: COSMOS_LCD_URL)
+  rpc_url: ""                     # CometBFT RPC; required (env: COSMOS_RPC_URL; kava-start: KAVA_RPC_URL)
+  lcd_url: ""                     # Cosmos REST; required (env: COSMOS_LCD_URL; kava-start: KAVA_LCD_URL)
   request_timeout_seconds: 30    # Per-request bound for CometBFT/REST calls
 indexer:
   start_height: 0           # 0 = chain tip - start_buffer on an empty store
