@@ -173,6 +173,51 @@ func TestConvertRawBlock_TxIdentityFromResponse(t *testing.T) {
 	assert.True(t, tx.Status, "signed payloads default to success; the receipt merge overwrites it")
 }
 
+// TestConvertRawBlock_YParityRules pins the parity passthrough: the node's
+// yParity is stored in the wire's own hex format, and a tx whose node omits
+// it (legacy rows on geth) stores empty.
+func TestConvertRawBlock_YParityRules(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		mutate      func(tx map[string]any)
+		wantYParity string
+	}{
+		{
+			name:        "0x0 passthrough",
+			mutate:      func(tx map[string]any) { tx["yParity"] = "0x0" },
+			wantYParity: "0x0",
+		},
+		{
+			name:        "0x1 passthrough",
+			mutate:      func(tx map[string]any) { tx["yParity"] = "0x1" },
+			wantYParity: "0x1",
+		},
+		{
+			name:        "absent stays empty",
+			mutate:      func(tx map[string]any) { delete(tx, "yParity") },
+			wantYParity: "",
+		},
+		{
+			name:        "null stays empty",
+			mutate:      func(tx map[string]any) { tx["yParity"] = nil },
+			wantYParity: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tx := rawTx(nil)
+			tc.mutate(tx)
+			block := convertFixtureBlock(t, conversionBlock([]any{tx}, nil))
+
+			require.Len(t, block.Transactions, 1)
+			assert.Equal(t, tc.wantYParity, block.Transactions[0].YParity)
+		})
+	}
+}
+
 func TestConvertRawBlock_TransactionIndexesArePositional(t *testing.T) {
 	t.Parallel()
 	block := convertFixtureBlock(t, conversionBlock([]any{rawTx(nil), rawTx(nil)}, nil))

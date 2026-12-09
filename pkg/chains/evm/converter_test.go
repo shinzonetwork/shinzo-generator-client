@@ -225,6 +225,7 @@ func TestConvert_BlockBundleToDocumentGroups(t *testing.T) {
 	// The receipt merge runs upstream in the fetcher, so converter-level
 	// fixtures carry the outcome fields hand-set to the post-merge state.
 	tx.GasUsed = "21000"
+	tx.YParity = "0x1"
 	block := fakeBlockWithTxs(42, tx)
 	receipt := fakeReceipt(txHash, 42)
 	receipt.Logs = []Log{
@@ -259,6 +260,8 @@ func TestConvert_BlockBundleToDocumentGroups(t *testing.T) {
 	txData := result.Groups[1].Docs[0]
 	assert.Equal(t, txHash, txData[constants.HashFieldName])
 	assert.Equal(t, "21000", txData[GasUsedFieldName])
+	assert.Equal(t, "0x1", txData["yParity"],
+		"the tx document carries the tx's stored yParity value")
 	assert.Empty(t, result.Groups[1].BlockHashField,
 		"non-block groups should have empty BlockHashField")
 

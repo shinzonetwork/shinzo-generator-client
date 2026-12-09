@@ -154,9 +154,9 @@ func TestLogJSONMarshaling(t *testing.T) {
 	}
 }
 
-// TestTransactionJSONOmitsEmptyYParity pins the JSON contract: a tx without
-// a yParity from the RPC omits the field, so the JSON output stays
-// byte-identical, and a yParity the wire carries is present verbatim.
+// TestTransactionJSONOmitsEmptyYParity pins the JSON contract: a tx whose
+// node omits yParity leaves the field out of the marshalled form, and a
+// stored parity value is present verbatim in the wire's own format.
 func TestTransactionJSONOmitsEmptyYParity(t *testing.T) {
 	t.Parallel()
 
@@ -175,6 +175,6 @@ func TestTransactionJSONOmitsEmptyYParity(t *testing.T) {
 		t.Fatalf("Failed to marshal Transaction: %v", err)
 	}
 	if !strings.Contains(string(data), `"yParity":"0x1"`) {
-		t.Errorf("a yParity the wire carries must be present verbatim, got: %s", data)
+		t.Errorf("a stored yParity must be present verbatim, got: %s", data)
 	}
 }

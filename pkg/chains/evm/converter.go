@@ -609,6 +609,7 @@ func (c *Converter) buildTransactionData(tx *Transaction) map[string]any {
 		"v":                            tx.V,
 		"r":                            tx.R,
 		"s":                            tx.S,
+		"yParity":                      tx.YParity,
 		GasUsedFieldName:               tx.GasUsed,
 		CumulativeGasUsedFieldName:     tx.CumulativeGasUsed,
 		EffectiveGasPriceFieldName:     tx.EffectiveGasPrice,

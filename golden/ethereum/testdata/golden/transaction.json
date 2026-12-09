@@ -21,7 +21,8 @@
     "transactionIndex": 6,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -45,7 +46,8 @@
     "transactionIndex": 7,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -69,7 +71,8 @@
     "transactionIndex": 8,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -93,7 +96,8 @@
     "transactionIndex": 9,
     "type": "0",
     "v": "38",
-    "value": "10980970000000000"
+    "value": "10980970000000000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -117,7 +121,8 @@
     "transactionIndex": 10,
     "type": "0",
     "v": "37",
-    "value": "8404588000777086"
+    "value": "8404588000777086",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -141,7 +146,8 @@
     "transactionIndex": 11,
     "type": "0",
     "v": "37",
-    "value": "3947230000000000"
+    "value": "3947230000000000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -165,7 +171,8 @@
     "transactionIndex": 12,
     "type": "0",
     "v": "37",
-    "value": "22002330000000000"
+    "value": "22002330000000000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -189,7 +196,8 @@
     "transactionIndex": 13,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -213,7 +221,8 @@
     "transactionIndex": 120,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -237,7 +246,8 @@
     "transactionIndex": 121,
     "type": "2",
     "v": "0",
-    "value": "126580000000000"
+    "value": "126580000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -261,7 +271,8 @@
     "transactionIndex": 122,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -285,7 +296,8 @@
     "transactionIndex": 123,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -309,7 +321,8 @@
     "transactionIndex": 124,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -333,7 +346,8 @@
     "transactionIndex": 125,
     "type": "2",
     "v": "1",
-    "value": "80000000000000"
+    "value": "80000000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -357,7 +371,8 @@
     "transactionIndex": 126,
     "type": "2",
     "v": "1",
-    "value": "999918957837988000"
+    "value": "999918957837988000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -381,7 +396,8 @@
     "transactionIndex": 127,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -405,7 +421,8 @@
     "transactionIndex": 128,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -429,7 +446,8 @@
     "transactionIndex": 129,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -453,7 +471,8 @@
     "transactionIndex": 130,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -477,7 +496,8 @@
     "transactionIndex": 131,
     "type": "2",
     "v": "1",
-    "value": "111206014400000000"
+    "value": "111206014400000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -501,7 +521,8 @@
     "transactionIndex": 132,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -525,7 +546,8 @@
     "transactionIndex": 133,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -549,7 +571,8 @@
     "transactionIndex": 134,
     "type": "2",
     "v": "1",
-    "value": "318694361905832957"
+    "value": "318694361905832957",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -573,7 +596,8 @@
     "transactionIndex": 135,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -597,7 +621,8 @@
     "transactionIndex": 136,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -621,7 +646,8 @@
     "transactionIndex": 14,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -645,7 +671,8 @@
     "transactionIndex": 137,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -669,7 +696,8 @@
     "transactionIndex": 138,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -693,7 +721,8 @@
     "transactionIndex": 139,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -717,7 +746,8 @@
     "transactionIndex": 140,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -741,7 +771,8 @@
     "transactionIndex": 141,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -765,7 +796,8 @@
     "transactionIndex": 142,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -789,7 +821,8 @@
     "transactionIndex": 143,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -813,7 +846,8 @@
     "transactionIndex": 144,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -837,7 +871,8 @@
     "transactionIndex": 145,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -861,7 +896,8 @@
     "transactionIndex": 146,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -885,7 +921,8 @@
     "transactionIndex": 147,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -909,7 +946,8 @@
     "transactionIndex": 148,
     "type": "0",
     "v": "37",
-    "value": "110000000000000"
+    "value": "110000000000000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -933,7 +971,8 @@
     "transactionIndex": 149,
     "type": "0",
     "v": "38",
-    "value": "74490000000000"
+    "value": "74490000000000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -957,7 +996,8 @@
     "transactionIndex": 150,
     "type": "0",
     "v": "38",
-    "value": "74620000000000"
+    "value": "74620000000000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -981,7 +1021,8 @@
     "transactionIndex": 151,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1005,7 +1046,8 @@
     "transactionIndex": 152,
     "type": "0",
     "v": "37",
-    "value": "62160000000000"
+    "value": "62160000000000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1029,7 +1071,8 @@
     "transactionIndex": 153,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1053,7 +1096,8 @@
     "transactionIndex": 154,
     "type": "0",
     "v": "37",
-    "value": "0"
+    "value": "0",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1077,7 +1121,8 @@
     "transactionIndex": 155,
     "type": "3",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1101,7 +1146,8 @@
     "transactionIndex": 156,
     "type": "3",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1125,7 +1171,8 @@
     "transactionIndex": 157,
     "type": "2",
     "v": "0",
-    "value": "6731152383"
+    "value": "6731152383",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1149,7 +1196,8 @@
     "transactionIndex": 158,
     "type": "2",
     "v": "0",
-    "value": "26293563"
+    "value": "26293563",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1173,7 +1221,8 @@
     "transactionIndex": 159,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1197,7 +1246,8 @@
     "transactionIndex": 160,
     "type": "2",
     "v": "0",
-    "value": "429000000000000000"
+    "value": "429000000000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1221,7 +1271,8 @@
     "transactionIndex": 15,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1245,7 +1296,8 @@
     "transactionIndex": 161,
     "type": "2",
     "v": "1",
-    "value": "80000000000000000"
+    "value": "80000000000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1269,7 +1321,8 @@
     "transactionIndex": 16,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1293,7 +1346,8 @@
     "transactionIndex": 17,
     "type": "2",
     "v": "1",
-    "value": "7392860000000000"
+    "value": "7392860000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1317,7 +1371,8 @@
     "transactionIndex": 18,
     "type": "2",
     "v": "0",
-    "value": "4944900000000000"
+    "value": "4944900000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1341,7 +1396,8 @@
     "transactionIndex": 162,
     "type": "2",
     "v": "1",
-    "value": "697314803560601"
+    "value": "697314803560601",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1365,7 +1421,8 @@
     "transactionIndex": 163,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1389,7 +1446,8 @@
     "transactionIndex": 164,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1413,7 +1471,8 @@
     "transactionIndex": 19,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1437,7 +1496,8 @@
     "transactionIndex": 165,
     "type": "2",
     "v": "0",
-    "value": "4806000000000000000"
+    "value": "4806000000000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1461,7 +1521,8 @@
     "transactionIndex": 166,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1485,7 +1546,8 @@
     "transactionIndex": 20,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1509,7 +1571,8 @@
     "transactionIndex": 167,
     "type": "4",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1533,7 +1596,8 @@
     "transactionIndex": 168,
     "type": "0",
     "v": "37",
-    "value": "662537282764930982"
+    "value": "662537282764930982",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1557,7 +1621,8 @@
     "transactionIndex": 169,
     "type": "3",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1581,7 +1646,8 @@
     "transactionIndex": 170,
     "type": "0",
     "v": "37",
-    "value": "21613714252092152"
+    "value": "21613714252092152",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1605,7 +1671,8 @@
     "transactionIndex": 171,
     "type": "2",
     "v": "0",
-    "value": "119083555827097779"
+    "value": "119083555827097779",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1629,7 +1696,8 @@
     "transactionIndex": 172,
     "type": "2",
     "v": "1",
-    "value": "143071860906745966"
+    "value": "143071860906745966",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1653,7 +1721,8 @@
     "transactionIndex": 173,
     "type": "2",
     "v": "1",
-    "value": "102384322908408000"
+    "value": "102384322908408000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1677,7 +1746,8 @@
     "transactionIndex": 174,
     "type": "2",
     "v": "1",
-    "value": "145765452090793000"
+    "value": "145765452090793000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1701,7 +1771,8 @@
     "transactionIndex": 21,
     "type": "0",
     "v": "37",
-    "value": "0"
+    "value": "0",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1725,7 +1796,8 @@
     "transactionIndex": 175,
     "type": "2",
     "v": "1",
-    "value": "165016459744309435"
+    "value": "165016459744309435",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1749,7 +1821,8 @@
     "transactionIndex": 176,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1773,7 +1846,8 @@
     "transactionIndex": 22,
     "type": "2",
     "v": "1",
-    "value": "39261530000000000"
+    "value": "39261530000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1797,7 +1871,8 @@
     "transactionIndex": 177,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1821,7 +1896,8 @@
     "transactionIndex": 23,
     "type": "2",
     "v": "0",
-    "value": "50131820000000000"
+    "value": "50131820000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1845,7 +1921,8 @@
     "transactionIndex": 178,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1869,7 +1946,8 @@
     "transactionIndex": 179,
     "type": "2",
     "v": "1",
-    "value": "199992583613666000"
+    "value": "199992583613666000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1893,7 +1971,8 @@
     "transactionIndex": 180,
     "type": "2",
     "v": "1",
-    "value": "199971413613666000"
+    "value": "199971413613666000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1917,7 +1996,8 @@
     "transactionIndex": 24,
     "type": "0",
     "v": "37",
-    "value": "0"
+    "value": "0",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1941,7 +2021,8 @@
     "transactionIndex": 181,
     "type": "4",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1965,7 +2046,8 @@
     "transactionIndex": 182,
     "type": "2",
     "v": "1",
-    "value": "14954135942565"
+    "value": "14954135942565",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -1989,7 +2071,8 @@
     "transactionIndex": 25,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2013,7 +2096,8 @@
     "transactionIndex": 183,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2037,7 +2121,8 @@
     "transactionIndex": 184,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2061,7 +2146,8 @@
     "transactionIndex": 26,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2085,7 +2171,8 @@
     "transactionIndex": 185,
     "type": "2",
     "v": "0",
-    "value": "239632447208222421"
+    "value": "239632447208222421",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2109,7 +2196,8 @@
     "transactionIndex": 186,
     "type": "2",
     "v": "0",
-    "value": "467512757606012038"
+    "value": "467512757606012038",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2133,7 +2221,8 @@
     "transactionIndex": 187,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2157,7 +2246,8 @@
     "transactionIndex": 188,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2181,7 +2271,8 @@
     "transactionIndex": 189,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2205,7 +2296,8 @@
     "transactionIndex": 190,
     "type": "2",
     "v": "0",
-    "value": "361650000000000"
+    "value": "361650000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2229,7 +2321,8 @@
     "transactionIndex": 191,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2253,7 +2346,8 @@
     "transactionIndex": 27,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2277,7 +2371,8 @@
     "transactionIndex": 192,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2301,7 +2396,8 @@
     "transactionIndex": 193,
     "type": "2",
     "v": "0",
-    "value": "934677797437541880"
+    "value": "934677797437541880",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2325,7 +2421,8 @@
     "transactionIndex": 194,
     "type": "2",
     "v": "1",
-    "value": "4165882846547930"
+    "value": "4165882846547930",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2349,7 +2446,8 @@
     "transactionIndex": 195,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2373,7 +2471,8 @@
     "transactionIndex": 28,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2397,7 +2496,8 @@
     "transactionIndex": 196,
     "type": "2",
     "v": "0",
-    "value": "2200000000000000"
+    "value": "2200000000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2421,7 +2521,8 @@
     "transactionIndex": 197,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2445,7 +2546,8 @@
     "transactionIndex": 198,
     "type": "4",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2469,7 +2571,8 @@
     "transactionIndex": 199,
     "type": "2",
     "v": "0",
-    "value": "17725707310041672"
+    "value": "17725707310041672",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2493,7 +2596,8 @@
     "transactionIndex": 200,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2517,7 +2621,8 @@
     "transactionIndex": 201,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2541,7 +2646,8 @@
     "transactionIndex": 29,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2565,7 +2671,8 @@
     "transactionIndex": 30,
     "type": "2",
     "v": "0",
-    "value": "8231900000000000"
+    "value": "8231900000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2589,7 +2696,8 @@
     "transactionIndex": 202,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2613,7 +2721,8 @@
     "transactionIndex": 203,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2637,7 +2746,8 @@
     "transactionIndex": 204,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2661,7 +2771,8 @@
     "transactionIndex": 205,
     "type": "2",
     "v": "0",
-    "value": "37761385000000000"
+    "value": "37761385000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2685,7 +2796,8 @@
     "transactionIndex": 206,
     "type": "0",
     "v": "37",
-    "value": "302000000000000"
+    "value": "302000000000000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2709,7 +2821,8 @@
     "transactionIndex": 207,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2733,7 +2846,8 @@
     "transactionIndex": 0,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2757,7 +2871,8 @@
     "transactionIndex": 31,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2781,7 +2896,8 @@
     "transactionIndex": 32,
     "type": "0",
     "v": "38",
-    "value": "1262000000000000"
+    "value": "1262000000000000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2805,7 +2921,8 @@
     "transactionIndex": 208,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2829,7 +2946,8 @@
     "transactionIndex": 209,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2853,7 +2971,8 @@
     "transactionIndex": 33,
     "type": "2",
     "v": "0",
-    "value": "163476824839821"
+    "value": "163476824839821",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2877,7 +2996,8 @@
     "transactionIndex": 210,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2901,7 +3021,8 @@
     "transactionIndex": 211,
     "type": "2",
     "v": "0",
-    "value": "130000000000000"
+    "value": "130000000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2925,7 +3046,8 @@
     "transactionIndex": 212,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2949,7 +3071,8 @@
     "transactionIndex": 213,
     "type": "2",
     "v": "1",
-    "value": "2200000000000000"
+    "value": "2200000000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2973,7 +3096,8 @@
     "transactionIndex": 214,
     "type": "2",
     "v": "0",
-    "value": "285412900616657760"
+    "value": "285412900616657760",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -2997,7 +3121,8 @@
     "transactionIndex": 215,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3021,7 +3146,8 @@
     "transactionIndex": 216,
     "type": "2",
     "v": "0",
-    "value": "330940250000000000"
+    "value": "330940250000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3045,7 +3171,8 @@
     "transactionIndex": 217,
     "type": "2",
     "v": "0",
-    "value": "3000000000000000"
+    "value": "3000000000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3069,7 +3196,8 @@
     "transactionIndex": 218,
     "type": "2",
     "v": "1",
-    "value": "31824427587118576"
+    "value": "31824427587118576",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3093,7 +3221,8 @@
     "transactionIndex": 219,
     "type": "2",
     "v": "0",
-    "value": "6187241881523541"
+    "value": "6187241881523541",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3117,7 +3246,8 @@
     "transactionIndex": 1,
     "type": "0",
     "v": "38",
-    "value": "8541530510365000"
+    "value": "8541530510365000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3141,7 +3271,8 @@
     "transactionIndex": 34,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3165,7 +3296,8 @@
     "transactionIndex": 35,
     "type": "0",
     "v": "38",
-    "value": "383919721171561"
+    "value": "383919721171561",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3189,7 +3321,8 @@
     "transactionIndex": 36,
     "type": "0",
     "v": "37",
-    "value": "0"
+    "value": "0",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3213,7 +3346,8 @@
     "transactionIndex": 37,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3237,7 +3371,8 @@
     "transactionIndex": 2,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3261,7 +3396,8 @@
     "transactionIndex": 38,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3285,7 +3421,8 @@
     "transactionIndex": 39,
     "type": "2",
     "v": "1",
-    "value": "23200229600000"
+    "value": "23200229600000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3309,7 +3446,8 @@
     "transactionIndex": 40,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3333,7 +3471,8 @@
     "transactionIndex": 41,
     "type": "2",
     "v": "0",
-    "value": "38158955905360"
+    "value": "38158955905360",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3357,7 +3496,8 @@
     "transactionIndex": 42,
     "type": "0",
     "v": "37",
-    "value": "23900000000000"
+    "value": "23900000000000",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3381,7 +3521,8 @@
     "transactionIndex": 43,
     "type": "2",
     "v": "0",
-    "value": "2749411838284558"
+    "value": "2749411838284558",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3405,7 +3546,8 @@
     "transactionIndex": 44,
     "type": "0",
     "v": "38",
-    "value": "21983526289479"
+    "value": "21983526289479",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3429,7 +3571,8 @@
     "transactionIndex": 45,
     "type": "2",
     "v": "0",
-    "value": "1200000000000000"
+    "value": "1200000000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3453,7 +3596,8 @@
     "transactionIndex": 46,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3477,7 +3621,8 @@
     "transactionIndex": 47,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3501,7 +3646,8 @@
     "transactionIndex": 48,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3525,7 +3671,8 @@
     "transactionIndex": 49,
     "type": "4",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3549,7 +3696,8 @@
     "transactionIndex": 3,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3573,7 +3721,8 @@
     "transactionIndex": 50,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3597,7 +3746,8 @@
     "transactionIndex": 51,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3621,7 +3771,8 @@
     "transactionIndex": 52,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3645,7 +3796,8 @@
     "transactionIndex": 53,
     "type": "2",
     "v": "0",
-    "value": "4523101774214000"
+    "value": "4523101774214000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3669,7 +3821,8 @@
     "transactionIndex": 54,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3693,7 +3846,8 @@
     "transactionIndex": 55,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3717,7 +3871,8 @@
     "transactionIndex": 56,
     "type": "2",
     "v": "0",
-    "value": "450802965826481500"
+    "value": "450802965826481500",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3741,7 +3896,8 @@
     "transactionIndex": 57,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3765,7 +3921,8 @@
     "transactionIndex": 58,
     "type": "2",
     "v": "0",
-    "value": "22927319580660"
+    "value": "22927319580660",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3789,7 +3946,8 @@
     "transactionIndex": 4,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3813,7 +3971,8 @@
     "transactionIndex": 59,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3837,7 +3996,8 @@
     "transactionIndex": 60,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3861,7 +4021,8 @@
     "transactionIndex": 61,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3885,7 +4046,8 @@
     "transactionIndex": 62,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3909,7 +4071,8 @@
     "transactionIndex": 63,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3933,7 +4096,8 @@
     "transactionIndex": 64,
     "type": "2",
     "v": "0",
-    "value": "21128346610000200"
+    "value": "21128346610000200",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3957,7 +4121,8 @@
     "transactionIndex": 65,
     "type": "2",
     "v": "1",
-    "value": "85000000000000000"
+    "value": "85000000000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -3981,7 +4146,8 @@
     "transactionIndex": 66,
     "type": "2",
     "v": "0",
-    "value": "47520000000000000"
+    "value": "47520000000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4005,7 +4171,8 @@
     "transactionIndex": 67,
     "type": "0",
     "v": "37",
-    "value": "261198063273500"
+    "value": "261198063273500",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4029,7 +4196,8 @@
     "transactionIndex": 68,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4053,7 +4221,8 @@
     "transactionIndex": 5,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4077,7 +4246,8 @@
     "transactionIndex": 69,
     "type": "0",
     "v": "38",
-    "value": "0"
+    "value": "0",
+    "yParity": ""
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4101,7 +4271,8 @@
     "transactionIndex": 70,
     "type": "2",
     "v": "0",
-    "value": "68133713021185992"
+    "value": "68133713021185992",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4125,7 +4296,8 @@
     "transactionIndex": 71,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4149,7 +4321,8 @@
     "transactionIndex": 72,
     "type": "2",
     "v": "0",
-    "value": "70694026826026712"
+    "value": "70694026826026712",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4173,7 +4346,8 @@
     "transactionIndex": 73,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4197,7 +4371,8 @@
     "transactionIndex": 74,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4221,7 +4396,8 @@
     "transactionIndex": 75,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4245,7 +4421,8 @@
     "transactionIndex": 76,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4269,7 +4446,8 @@
     "transactionIndex": 77,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4293,7 +4471,8 @@
     "transactionIndex": 78,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4317,7 +4496,8 @@
     "transactionIndex": 79,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4341,7 +4521,8 @@
     "transactionIndex": 80,
     "type": "2",
     "v": "1",
-    "value": "250000000000000"
+    "value": "250000000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4365,7 +4546,8 @@
     "transactionIndex": 81,
     "type": "2",
     "v": "0",
-    "value": "11336390000000000"
+    "value": "11336390000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4389,7 +4571,8 @@
     "transactionIndex": 82,
     "type": "2",
     "v": "0",
-    "value": "2139490000000000"
+    "value": "2139490000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4413,7 +4596,8 @@
     "transactionIndex": 83,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4437,7 +4621,8 @@
     "transactionIndex": 84,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4461,7 +4646,8 @@
     "transactionIndex": 85,
     "type": "2",
     "v": "0",
-    "value": "139566495056401"
+    "value": "139566495056401",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4485,7 +4671,8 @@
     "transactionIndex": 86,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4509,7 +4696,8 @@
     "transactionIndex": 87,
     "type": "2",
     "v": "0",
-    "value": "3130749643412898"
+    "value": "3130749643412898",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4533,7 +4721,8 @@
     "transactionIndex": 88,
     "type": "2",
     "v": "1",
-    "value": "2748424415420052"
+    "value": "2748424415420052",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4557,7 +4746,8 @@
     "transactionIndex": 89,
     "type": "2",
     "v": "0",
-    "value": "3500410968157174"
+    "value": "3500410968157174",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4581,7 +4771,8 @@
     "transactionIndex": 90,
     "type": "2",
     "v": "1",
-    "value": "2943812337634461"
+    "value": "2943812337634461",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4605,7 +4796,8 @@
     "transactionIndex": 91,
     "type": "2",
     "v": "0",
-    "value": "2943323771566266"
+    "value": "2943323771566266",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4629,7 +4821,8 @@
     "transactionIndex": 92,
     "type": "2",
     "v": "0",
-    "value": "3200100944739112"
+    "value": "3200100944739112",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4653,7 +4846,8 @@
     "transactionIndex": 93,
     "type": "2",
     "v": "0",
-    "value": "3919791580885213"
+    "value": "3919791580885213",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4677,7 +4871,8 @@
     "transactionIndex": 94,
     "type": "2",
     "v": "1",
-    "value": "3481870228071476"
+    "value": "3481870228071476",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4701,7 +4896,8 @@
     "transactionIndex": 95,
     "type": "2",
     "v": "0",
-    "value": "2912040498232681"
+    "value": "2912040498232681",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4725,7 +4921,8 @@
     "transactionIndex": 96,
     "type": "2",
     "v": "1",
-    "value": "3079519830613007"
+    "value": "3079519830613007",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4749,7 +4946,8 @@
     "transactionIndex": 97,
     "type": "2",
     "v": "0",
-    "value": "2809837851380964"
+    "value": "2809837851380964",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4773,7 +4971,8 @@
     "transactionIndex": 98,
     "type": "2",
     "v": "0",
-    "value": "2878179305880029"
+    "value": "2878179305880029",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4797,7 +4996,8 @@
     "transactionIndex": 99,
     "type": "2",
     "v": "1",
-    "value": "100000000000"
+    "value": "100000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4821,7 +5021,8 @@
     "transactionIndex": 100,
     "type": "2",
     "v": "1",
-    "value": "100000000000"
+    "value": "100000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4845,7 +5046,8 @@
     "transactionIndex": 101,
     "type": "2",
     "v": "1",
-    "value": "100000000000"
+    "value": "100000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4869,7 +5071,8 @@
     "transactionIndex": 102,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4893,7 +5096,8 @@
     "transactionIndex": 103,
     "type": "2",
     "v": "0",
-    "value": "100000000000"
+    "value": "100000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4917,7 +5121,8 @@
     "transactionIndex": 104,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4941,7 +5146,8 @@
     "transactionIndex": 105,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4965,7 +5171,8 @@
     "transactionIndex": 106,
     "type": "2",
     "v": "0",
-    "value": "100000000000"
+    "value": "100000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -4989,7 +5196,8 @@
     "transactionIndex": 107,
     "type": "2",
     "v": "0",
-    "value": "100000000000"
+    "value": "100000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5013,7 +5221,8 @@
     "transactionIndex": 108,
     "type": "2",
     "v": "0",
-    "value": "100000000000"
+    "value": "100000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5037,7 +5246,8 @@
     "transactionIndex": 109,
     "type": "2",
     "v": "1",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5061,7 +5271,8 @@
     "transactionIndex": 110,
     "type": "2",
     "v": "0",
-    "value": "100000000000"
+    "value": "100000000000",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5085,7 +5296,8 @@
     "transactionIndex": 111,
     "type": "2",
     "v": "1",
-    "value": "50716383584406000"
+    "value": "50716383584406000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5109,7 +5321,8 @@
     "transactionIndex": 112,
     "type": "2",
     "v": "1",
-    "value": "200000000000000"
+    "value": "200000000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5133,7 +5346,8 @@
     "transactionIndex": 113,
     "type": "2",
     "v": "1",
-    "value": "2000000000000"
+    "value": "2000000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5157,7 +5371,8 @@
     "transactionIndex": 114,
     "type": "2",
     "v": "1",
-    "value": "421828442042077"
+    "value": "421828442042077",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5181,7 +5396,8 @@
     "transactionIndex": 115,
     "type": "2",
     "v": "1",
-    "value": "800000000000000"
+    "value": "800000000000000",
+    "yParity": "0x1"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5205,7 +5421,8 @@
     "transactionIndex": 116,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5229,7 +5446,8 @@
     "transactionIndex": 117,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5253,7 +5471,8 @@
     "transactionIndex": 118,
     "type": "2",
     "v": "0",
-    "value": "62708138944500"
+    "value": "62708138944500",
+    "yParity": "0x0"
   },
   {
     "blockHash": "0x961bad7a1b98d6abbf66d4b4f5f326255c9e5a1fd8d4922b935d840ea20da8d5",
@@ -5277,6 +5496,7 @@
     "transactionIndex": 119,
     "type": "2",
     "v": "0",
-    "value": "0"
+    "value": "0",
+    "yParity": "0x0"
   }
 ]
