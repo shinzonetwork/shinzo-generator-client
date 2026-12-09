@@ -4,13 +4,10 @@ on:
   push:
     tags:
       # Unified version: v<semver> with an optional staged suffix
-      # (-alpha, -beta, -gamma, -prerelease or -rc, each with an optional
-      # .<N>; e.g. v1.2.3 or v0.4.1-rc.1). Every adapter is released under
-      # its own <adapter>-v<semver> tag, the format release.yml validates
-      # for single-adapter releases. The filter stays v* because tag
-      # filters cannot exclude the retired v<semver>-<chain> tags (a chain
-      # name is a valid semver prerelease); release:unified-tag-check
-      # rejects them in the meta job before anything is built.
+      # (-alpha/-beta/-gamma/-prerelease/-rc, optional .<N>).
+      # The filter stays v* because tag filters cannot exclude the retired
+      # v<semver>-<chain>-<network> tags; release:validate-unified-tag rejects them
+      # in the meta job before anything is built.
       - 'v*'
 
 jobs:
@@ -29,7 +26,7 @@ jobs:
         uses: jdx/mise-action@v5
 
       # Fails before anything is built when the tag is not a unified
-      # release tag, including the retired v<semver>-<chain> style.
+      # release tag, including the retired v<semver>-<chain>-<network> style.
       - name: Check unified tag shape
         run: mise run release:validate-unified-tag "${{ github.ref_name }}"
 

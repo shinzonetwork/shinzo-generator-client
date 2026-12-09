@@ -6,23 +6,24 @@
 # valid). Nothing else is accepted.
 #
 # The rule lives here because the release-all trigger filter is v* and
-# GitHub tag filters cannot express "any suffix except these": a chain name
-# such as ethereum-mainnet is a valid semver prerelease, so the retired
-# v<semver>-<chain> tags (v0.7.2-ethereum-mainnet) match v* and must be
+# GitHub tag filters cannot express "any suffix except these": a
+# chain-network suffix such as ethereum-mainnet is a valid semver
+# prerelease, so the retired v<semver>-<chain>-<network> tags
+# (v0.7.2-ethereum-mainnet) match v* and must be
 # rejected here, in the meta job, before anything is built.
 #
 # Only the shape and the suffix vocabulary are checked; leading zeros and
 # other semver details stay with release:validate-tag, which
 # release:list-adapters runs for every adapter.
 #
-# Usage: mise run release:unified-tag-check v1.2.3
+# Usage: mise run release:validate-unified-tag v1.2.3
 set -euo pipefail
 
-VERSION="${1:?usage: mise run release:unified-tag-check v1.2.3}"
+VERSION="${1:?usage: mise run release:validate-unified-tag v1.2.3}"
 
 if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|gamma|prerelease|rc)(\.[0-9]+)?)?$ ]]; then
 	echo "ERROR: '$VERSION' is not a unified release tag; expected v<MAJOR.MINOR.PATCH>, optionally followed by -alpha, -beta, -gamma, -prerelease or -rc, with an optional .<N> sequence (e.g. v1.0.0-rc.2)" >&2
-	echo "The retired v<semver>-<chain> style (v0.7.2-ethereum-mainnet) is not a release tag. If you want to release a single adapter binary, push <adapter>-v<semver> for release.yml." >&2
+	echo "The retired v<semver>-<chain>-<network> style (v0.7.2-ethereum-mainnet) is not a release tag. If you want to release a single adapter binary, push <adapter>-v<semver> for release.yml." >&2
 	exit 1
 fi
 

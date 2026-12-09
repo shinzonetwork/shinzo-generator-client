@@ -27,11 +27,11 @@
 # release:build-and-publish-image right before it pushes, where the caller
 # is logged in.
 #
-# Usage: mise run release:assert-unreleased v1.2.3
-#        mise run release:assert-unreleased evm-v1.2.3
+# Usage: mise run release:validate-unreleased v1.2.3
+#        mise run release:validate-unreleased evm-v1.2.3
 set -euo pipefail
 
-TAG="${1:?usage: mise run release:assert-unreleased v1.2.3 (every adapter) or evm-v1.2.3 (one adapter)}"
+TAG="${1:?usage: mise run release:validate-unreleased v1.2.3 (every adapter) or evm-v1.2.3 (one adapter)}"
 
 # Same query as release:validate-tag: tracked source dirs under
 # cmd/block_poster, shared internal packages excluded. Guarded because BSD
