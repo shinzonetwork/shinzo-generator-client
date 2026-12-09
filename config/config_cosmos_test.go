@@ -96,12 +96,19 @@ func TestLoadConfig_ShippedCosmosConfigs(t *testing.T) {
 	for _, tc := range []struct {
 		file, prefix string
 		chainID      uint64
+		env          map[string]string
 	}{
-		{"config_shinzohub.yaml", "Shinzohub__Testnet", 91273001},
-		{"config_kava.yaml", "Kava__Mainnet", 2222},
+		{"config_shinzohub.yaml", "Shinzohub__Testnet", 91273001, nil},
+		// Kava ships no endpoints: they come from the environment.
+		{"config_kava.yaml", "Kava__Mainnet", 2222, map[string]string{
+			"GETH_RPC_URL": "https://evm.kava.example", "COSMOS_RPC_URL": "https://rpc.kava.example", "COSMOS_LCD_URL": "https://lcd.kava.example",
+		}},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			clearCosmosEnv(t)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
 			cfg, err := LoadConfig(tc.file)
 			require.NoError(t, err)
 			assert.Equal(t, CosmosEVMChainAdapter, cfg.Chain.Adapter)
@@ -112,4 +119,21 @@ func TestLoadConfig_ShippedCosmosConfigs(t *testing.T) {
 			assert.NotEmpty(t, cfg.Cosmos.LCDURL)
 		})
 	}
+}
+
+// TestLoadConfig_KavaRequiresEndpoints pins that config_kava.yaml carries no
+// public endpoint: started without the endpoint env vars, it fails at load
+// instead of indexing from a rate-limited public node.
+func TestLoadConfig_KavaRequiresEndpoints(t *testing.T) {
+	clearCosmosEnv(t)
+	_, err := LoadConfig("config_kava.yaml")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "COSMOS_RPC_URL")
+
+	// The CometBFT and REST URLs alone are not enough: the EVM endpoint is required too.
+	t.Setenv("COSMOS_RPC_URL", "https://rpc.kava.example")
+	t.Setenv("COSMOS_LCD_URL", "https://lcd.kava.example")
+	_, err = LoadConfig("config_kava.yaml")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GETH_RPC_URL")
 }

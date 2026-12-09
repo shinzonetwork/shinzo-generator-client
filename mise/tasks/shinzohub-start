@@ -12,7 +12,7 @@ cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
 export COSMOS_HOST="${SHINZOHUB_HOST:-testnet.shinzo.network}"
 export GETH_RPC_URL="" GETH_WS_URL="" COSMOS_RPC_URL="" COSMOS_LCD_URL=""
-export GETH_API_KEY="" GETH_API_KEY_TYPE="" START_HEIGHT=""
+export GETH_API_KEY="" GETH_API_KEY_TYPE="" INDEXER_START_HEIGHT=""
 
 if [ ! -x bin/block_poster_cosmos ] || [ "${REBUILD:-1}" = "1" ]; then
   mise run cosmos-build
