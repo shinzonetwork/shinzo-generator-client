@@ -25,6 +25,7 @@ var (
 // finalBlockClient is the part of *Client tokens mode reads blocks with.
 type finalBlockClient interface {
 	GetFinalHeight(ctx context.Context) (int64, error)
+	GetNewestFinalBlock(ctx context.Context) ([]byte, error)
 	GetFinalBlock(ctx context.Context, num int64) ([]byte, error)
 	GetFinalReceipts(ctx context.Context, num int64) ([]*TransactionInfo, error)
 }
@@ -42,6 +43,9 @@ type TokensBundle struct {
 // that the block is the one its header commits to.
 func (f *Fetcher) fetchFinalBlock(ctx context.Context, height int64) (*TokensBundle, error) {
 	block, err := f.final.GetFinalBlock(ctx, height)
+	if errors.Is(err, errUnknownFinalBlock) {
+		return nil, markBehind(ctx, height, err, f.grpcFinalHeight)
+	}
 	if err != nil {
 		return nil, markUnavailable(err)
 	}
@@ -63,9 +67,44 @@ func (f *Fetcher) fetchFinalBlock(ctx context.Context, height int64) (*TokensBun
 		return nil, markUnavailable(err)
 	}
 	if bundle.Receipts, err = orderReceipts(bundle.Transactions, receipts); err != nil {
-		return nil, fmt.Errorf("block %d: %w", height, err)
+		err = fmt.Errorf("block %d: %w", height, err)
+		if errors.Is(err, errMissingReceipt) {
+			return nil, markBehind(ctx, height, err, f.final.GetFinalHeight)
+		}
+		return nil, err
 	}
 	return &bundle, nil
+}
+
+// markBehind wraps err, the error of an endpoint that lacks a part of the final block at height, with
+// chains.ErrNodeUnavailable when newestHeight reads the endpoint's newest final block below height: the endpoint has
+// not reached the block yet, and waiting clears err. err stays unwrapped when the endpoint is at or past height,
+// which means it does not have the block, or when its height cannot be read.
+func markBehind(ctx context.Context, height int64, err error, newestHeight func(context.Context) (int64, error)) error {
+	newest, heightErr := newestHeight(ctx)
+	if heightErr != nil || newest >= height {
+		return err
+	}
+	return fmt.Errorf("%w: %w", chains.ErrNodeUnavailable, err)
+}
+
+// grpcFinalHeight returns the height of the gRPC endpoint's newest final block.
+func (f *Fetcher) grpcFinalHeight(ctx context.Context) (int64, error) {
+	header, err := newestFinalHeader(ctx, f.final)
+	return int64(header.Number), err //nolint:gosec // a block height fits in int64
+}
+
+// newestFinalHeader returns the header of the gRPC endpoint's newest final block.
+func newestFinalHeader(ctx context.Context, client finalBlockClient) (codectron.Header, error) {
+	block, err := client.GetNewestFinalBlock(ctx)
+	if err != nil {
+		return codectron.Header{}, err
+	}
+	raw, _, err := codectron.SplitBlock(block)
+	if err != nil {
+		return codectron.Header{}, err
+	}
+	return codectron.HeaderFromRaw(raw)
 }
 
 // orderReceipts returns the receipt of each transaction, in the order of the
@@ -99,17 +138,9 @@ func connectGRPC(ctx context.Context, client *Client, endpoint, apiKey string) e
 	if err := client.dialGRPC(endpoint, apiKey); err != nil {
 		return err
 	}
-	block, err := client.GetNewestFinalBlock(ctx)
+	header, err := newestFinalHeader(ctx, client)
 	if err != nil {
 		return fmt.Errorf("read the gRPC endpoint's newest final block: %w", err)
-	}
-	raw, _, err := codectron.SplitBlock(block)
-	if err != nil {
-		return err
-	}
-	header, err := codectron.HeaderFromRaw(raw)
-	if err != nil {
-		return err
 	}
 	same, err := client.GetBlockByNum(ctx, int64(header.Number)) //nolint:gosec // a block height fits in int64
 	if err != nil {
@@ -117,6 +148,25 @@ func connectGRPC(ctx context.Context, client *Client, endpoint, apiKey string) e
 	}
 	if id := hex.EncodeToString(header.ID[:]); normalizeBlockID(same.BlockID) != id {
 		return fmt.Errorf("gRPC endpoint has block %d as %s, the wallet API as %s: %w", header.Number, id, same.BlockID, errNetworkMismatch)
+	}
+	return nil
+}
+
+// checkSolidityEndpoint requires the SolidityNode view, which tokens mode reads final heights and receipts from, to
+// serve the chain the FullNode view serves: the FullNode view must have the SolidityNode view's newest final block at
+// its height.
+func checkSolidityEndpoint(ctx context.Context, client *Client) error {
+	final, err := client.GetNewestFinalHeader(ctx)
+	if err != nil {
+		return fmt.Errorf("read the solidity endpoint's newest final block: %w", err)
+	}
+	number := final.BlockHeader.RawData.Number
+	same, err := client.GetBlockByNum(ctx, number)
+	if err != nil {
+		return fmt.Errorf("read block %d to compare the endpoints: %w", number, err)
+	}
+	if normalizeBlockID(same.BlockID) != normalizeBlockID(final.BlockID) {
+		return fmt.Errorf("solidity endpoint has block %d as %s, the FullNode endpoint as %s: %w", number, final.BlockID, same.BlockID, errNetworkMismatch)
 	}
 	return nil
 }

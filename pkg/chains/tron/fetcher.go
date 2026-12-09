@@ -112,7 +112,8 @@ func normalizeBlockID(blockID string) string {
 // fail closed before any request. The context governs the genesis read
 // only and is not retained. On any failure the fresh client is closed and
 // the fetcher stays unconnected, so a retry re-runs the whole check.
-// In tokens mode the gRPC endpoint is connected and checked too.
+// In tokens mode the gRPC endpoint is connected and checked too, and so is
+// the SolidityNode view, which can be on another host.
 // Connect is a no-op when the fetcher already has a client (NewFetcher).
 func (f *Fetcher) Connect(ctx context.Context) error {
 	if f.client != nil {
@@ -144,6 +145,10 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 	}
 	if f.tokensMode {
 		if err := connectGRPC(ctx, client, f.grpcURL, f.grpcAPIKey); err != nil {
+			_ = client.Close()
+			return err
+		}
+		if err := checkSolidityEndpoint(ctx, client); err != nil {
 			_ = client.Close()
 			return err
 		}

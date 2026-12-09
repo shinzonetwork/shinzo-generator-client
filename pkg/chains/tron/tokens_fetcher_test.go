@@ -62,6 +62,7 @@ func loadFinalBlock(t *testing.T) finalBlock {
 // fakeFinalClient answers every height with the same block and receipts.
 type fakeFinalClient struct {
 	height      int64
+	newest      []byte
 	block       []byte
 	blockErr    error
 	receipts    []*TransactionInfo
@@ -69,6 +70,8 @@ type fakeFinalClient struct {
 }
 
 func (f fakeFinalClient) GetFinalHeight(context.Context) (int64, error) { return f.height, nil }
+
+func (f fakeFinalClient) GetNewestFinalBlock(context.Context) ([]byte, error) { return f.newest, nil }
 
 func (f fakeFinalClient) GetFinalBlock(context.Context, int64) ([]byte, error) {
 	return f.block, f.blockErr
@@ -114,8 +117,8 @@ func TestFetchFinalBlock_Rejects(t *testing.T) {
 	}{
 		"another height":            {finalBlockNumber + 1, fakeFinalClient{block: block.raw, receipts: block.receipts}, errBlockHeight},
 		"a changed transaction":     {finalBlockNumber, fakeFinalClient{block: changed, receipts: block.receipts}, errTransactionsRoot},
-		"a receipt missing":         {finalBlockNumber, fakeFinalClient{block: block.raw, receipts: block.receipts[1:]}, errMissingReceipt},
-		"a null receipt":            {finalBlockNumber, fakeFinalClient{block: block.raw, receipts: append([]*TransactionInfo{nil}, block.receipts[1:]...)}, errMissingReceipt},
+		"a receipt missing":         {finalBlockNumber, fakeFinalClient{height: finalBlockNumber, block: block.raw, receipts: block.receipts[1:]}, errMissingReceipt},
+		"a null receipt":            {finalBlockNumber, fakeFinalClient{height: finalBlockNumber, block: block.raw, receipts: append([]*TransactionInfo{nil}, block.receipts[1:]...)}, errMissingReceipt},
 		"a block that is cut short": {finalBlockNumber, fakeFinalClient{block: truncated, receipts: block.receipts}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -148,7 +151,6 @@ func TestFetchFinalBlock_Unavailable(t *testing.T) {
 		"gRPC resource exhausted": {status.Error(codes.ResourceExhausted, ""), true},
 		"gRPC unauthenticated":    {status.Error(codes.Unauthenticated, ""), false},
 		"gRPC unimplemented":      {status.Error(codes.Unimplemented, ""), false},
-		"an unknown block":        {errUnknownFinalBlock, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -160,6 +162,31 @@ func TestFetchFinalBlock_Unavailable(t *testing.T) {
 			_, err = tokensFetcher(fakeFinalClient{block: block.raw, receiptsErr: wrapped}).FetchBlock(context.Background(), finalBlockNumber)
 			require.ErrorIs(t, err, tc.err)
 			assert.Equal(t, tc.want, errors.Is(err, chains.ErrNodeUnavailable), "reading the receipts")
+		})
+	}
+}
+
+// A block or receipts an endpoint lacks are waited on only while the endpoint's newest final block is below them.
+func TestFetchFinalBlock_Behind(t *testing.T) {
+	t.Parallel()
+	block := loadFinalBlock(t)
+	for name, tc := range map[string]struct {
+		height  int64
+		client  fakeFinalClient
+		wantErr error
+		want    bool
+	}{
+		"a block above the gRPC endpoint's newest":   {finalBlockNumber + 1, fakeFinalClient{newest: block.raw, blockErr: errUnknownFinalBlock}, errUnknownFinalBlock, true},
+		"a block the gRPC endpoint has reached":      {finalBlockNumber, fakeFinalClient{newest: block.raw, blockErr: errUnknownFinalBlock}, errUnknownFinalBlock, false},
+		"a gRPC endpoint without a newest block":     {finalBlockNumber + 1, fakeFinalClient{blockErr: errUnknownFinalBlock}, errUnknownFinalBlock, false},
+		"receipts above the wallet API's newest":     {finalBlockNumber, fakeFinalClient{height: finalBlockNumber - 1, block: block.raw}, errMissingReceipt, true},
+		"receipts of a block the wallet API reached": {finalBlockNumber, fakeFinalClient{height: finalBlockNumber, block: block.raw}, errMissingReceipt, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := tokensFetcher(tc.client).FetchBlock(context.Background(), tc.height)
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.want, errors.Is(err, chains.ErrNodeUnavailable))
 		})
 	}
 }
@@ -326,4 +353,25 @@ func TestFetcher_TokensMode_ConnectRejects(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Connect refuses a solidity endpoint whose newest final block is not the node's block at that height.
+func TestFetcher_TokensMode_ConnectRejectsSolidity(t *testing.T) {
+	t.Parallel()
+	block := loadFinalBlock(t)
+	node := newFinalBlockNode(t, hex.EncodeToString(block.header.ID[:]), nil)
+	solidity := newWalletFake(t, func(path string, _ http.Header, body []byte) (int, []byte) {
+		if path == endpointSolidityGetBlock && string(body) == `{"detail":false}` {
+			return http.StatusOK, []byte(blockJSON(strings.Repeat("ab", 32), finalBlockNumber, 0, ""))
+		}
+		return http.StatusNotFound, nil
+	})
+	endpoint := newGRPCFake(t, func(context.Context, string, []byte) ([]byte, error) { return block.raw, nil })
+	cfg := tokensModeConfig(node.URL, endpoint)
+	cfg.Tron.SolidityURL = solidity.URL
+
+	f, err := NewFetcherFromConfig(cfg)
+	require.NoError(t, err)
+	require.ErrorIs(t, f.Connect(context.Background()), errNetworkMismatch)
+	assert.Nil(t, f.client)
 }

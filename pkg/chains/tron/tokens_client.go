@@ -130,9 +130,14 @@ func (c *Client) GetFinalBlock(ctx context.Context, num int64) ([]byte, error) {
 	return block, nil
 }
 
+// GetNewestFinalHeader returns the newest final block without its transactions.
+func (c *Client) GetNewestFinalHeader(ctx context.Context) (*Block, error) {
+	return c.blockBy(ctx, methodSolidityGetBlock, endpointSolidityGetBlock, map[string]bool{"detail": false}, "final block unavailable")
+}
+
 // GetFinalHeight returns the height of the newest final block.
 func (c *Client) GetFinalHeight(ctx context.Context) (int64, error) {
-	block, err := c.blockBy(ctx, methodSolidityGetBlock, endpointSolidityGetBlock, map[string]bool{"detail": false}, "final block unavailable")
+	block, err := c.GetNewestFinalHeader(ctx)
 	if err != nil {
 		return 0, err
 	}
