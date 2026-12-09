@@ -3,10 +3,10 @@
 # A unified release tag, v<semver> with an optional staged prerelease (the
 # shape is owned by release:validate-unified-tag), releases every adapter at
 # once. This task decides which adapters that means: every adapter whose
-# source dir and default config are tracked. Each candidate is checked by
-# running the existing release:validate-tag gate on the composed
-# per-adapter tag, so the tag format keeps a single enforcement point and
-# nothing is duplicated here.
+# source dir and default config are tracked and whose <adapter>-build task
+# exists in mise.toml. Each candidate is checked by running the existing
+# release:validate-tag gate on the composed per-adapter tag, so the tag
+# format keeps a single enforcement point and nothing is duplicated here.
 #
 # Usage: mise run release:list-adapters <v<semver>>
 # Prints the adapters as a JSON array for local runs, and writes
@@ -23,6 +23,16 @@ VERSION="${1:?usage: mise run release:list-adapters v1.2.3}"
 adapter_dirs="$(git ls-files -- ./cmd/block_poster ':(exclude)cmd/block_poster/internal/' | xargs -n1 dirname | sort -u || true)"
 if [ -z "$adapter_dirs" ]; then
 	echo "ERROR: no adapters found under cmd/block_poster; nothing to release" >&2
+	exit 1
+fi
+
+# The release matrix builds each adapter with `mise run <adapter>-build`.
+# A missing task fails that cell after the other cells have already pushed
+# images and moved their -latest pins, so it is refused here instead, in
+# the meta job, before anything is built. --name-only prints one task name
+# per line, which makes the membership test exact.
+if ! task_names="$(mise tasks ls --name-only 2>/dev/null)"; then
+	echo "ERROR: mise tasks ls failed; cannot check the build tasks" >&2
 	exit 1
 fi
 
@@ -43,7 +53,12 @@ while IFS= read -r dir; do
 	# would each add a copy. The only output this step should publish is
 	# adapters=, written below.
 	if out=$(GITHUB_OUTPUT= "$validate" "$adapter-$VERSION" 2>&1); then
-		adapters+=("$adapter")
+		if printf '%s\n' "$task_names" | grep -Fxq "${adapter}-build"; then
+			adapters+=("$adapter")
+		else
+			printf '%s: no task %s-build; add it to mise.toml so the release can build this adapter\n' "$adapter" "$adapter" >&2
+			failed=1
+		fi
 	else
 		printf '%s\n' "$out" >&2
 		failed=1
