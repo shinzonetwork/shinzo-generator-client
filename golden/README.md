@@ -286,7 +286,7 @@ supply at needs `proofs/HEIGHT.json`.
 ## Adding a chain
 
 A chain is a fixture folder under `golden/` plus one entry in the case table
-in `golden_test.go` (see the comment on `goldenCases`). Drop the captured
+in `harness_helpers_test.go` (see the comment on `goldenCases`). Drop the captured
 fixtures into `golden/<chain>/testdata/`, then regenerate the goldens.
 
 ## Updates
