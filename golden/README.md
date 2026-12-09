@@ -315,3 +315,12 @@ Old freeze vs new freeze, on the dynamic-fee rows:
 
 Legacy (`0x0`) rows are byte-identical in both freezes, so older transaction
 data never moved.
+
+#### `totalDifficulty` stores the node's value when served
+The same freeze also changed `totalDifficulty`. The typed pipeline always
+stored it as an empty string; the raw pipeline passes the wire value through,
+so a chain that still serves the field (BSC, for example) now stores the
+node's value in the Block document. Geth removed the field from block
+responses in v1.14.11, so the Ethereum profile keeps its empty string and no
+committed golden moved; the tokens-mode Header table has no such field, so
+the tokens cases are unaffected either way.
