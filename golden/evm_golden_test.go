@@ -90,6 +90,24 @@ func (evmSpec) goldens() []goldenCollectionSpec {
 	return evmGoldenCollections
 }
 
+// fullConfig is a full-mode config for an evm chain: the batch profile both
+// full-mode cases freeze with, so their goldens differ only by the wire data
+// the fixtures carry. The chain ID rides along the way a chain's own config
+// carries it; nothing in full mode reads it.
+func fullModeConfig(name string, chainID uint64) *config.Config {
+	return &config.Config{
+		Chain: config.ChainConfig{Name: name, Network: "Mainnet", ChainID: chainID},
+		Geth:  config.GethConfig{},
+		Indexer: config.IndexerConfig{
+			MaxDocsPerTxn:      1000,
+			MaxTxDocsPerBatch:  100,
+			MaxLogDocsPerBatch: 100,
+			MaxALEDocsPerBatch: 100,
+			ReceiptWorkers:     8,
+		},
+	}
+}
+
 // parseEVMFixtureMeta reads the block's hex height and content hash, the
 // keys the JSON-RPC mock server addresses fixtures by.
 func parseEVMFixtureMeta(t *testing.T, blockRaw json.RawMessage) (int64, string) {
