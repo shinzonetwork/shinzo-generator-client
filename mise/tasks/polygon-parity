@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#MISE description = "Compare stored Polygon PoS (NETWORK=amoy for Amoy) blocks against the chain: FROM TO (GQL=...)"
+# Parity check for the Polygon generator: wraps mise run evm-parity with
+# the Polygon endpoint and collection prefix. State-sync blocks (0x7f) are included: their tx and logs must be stored too.
+#
+# Usage: GQL=http://<lan-ip>:9181/api/graphql [NETWORK=amoy] mise run polygon-parity FROM TO
+#   Set the endpoint with POLYGON_RPC_URL (required).
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
+
+if [ "${NETWORK:-mainnet}" = "amoy" ]; then
+  export EVM_RPC_URL=${POLYGON_RPC_URL:?set POLYGON_RPC_URL to a Polygon JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)} PREFIX=${PREFIX:-Polygon__Amoy}
+else
+  export EVM_RPC_URL=${POLYGON_RPC_URL:?set POLYGON_RPC_URL to a Polygon JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)} PREFIX=${PREFIX:-Polygon__Mainnet}
+fi
+exec mise/tasks/evm-parity "$@"
