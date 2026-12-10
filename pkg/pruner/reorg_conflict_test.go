@@ -1,19 +1,20 @@
 package pruner
 
-// reorg_conflict_test.go pins the post-gate concurrency contract end to end:
-// a real prune cycle is in-flight (blocked inside its first collection purge
-// by the injected hook) when a reorg rollback arrives on the same store. The
-// rollback deletes per document in short point transactions, so it proceeds
-// while the cycle's purge is still held and both finish with truthful
-// accounting: blocks counted once, nothing parked, and zero conflict
-// retries, because the two paths touch disjoint doc sets (purged heights
-// below the retention target versus the orphan height in the kept range).
-// The bitcoin adapter is used because the property under test is
-// adapter-independent.
+// reorg_conflict_test.go races a real prune cycle against a real reorg
+// rollback on the same store, with no seams on either side. The rollback
+// deletes per document in short point transactions while the cycle hard-purges
+// the drained heights in 8-doc chunks, so the two genuinely interleave on the
+// same collections: the purge takes the collection write lock per chunk, the
+// rollback takes the collection read lock per delete, and each waits at most
+// for the other's current unit. This is a concurrency smoke test: it proves
+// the two paths run concurrently without deadlocking and finish with truthful
+// accounting. It does not reproduce the conflict that motivated the per-docID
+// rollback, which needed a large store and a long overlap. The bitcoin
+// adapter is used because the property under test is adapter-independent.
 
 import (
 	"context"
-	"sync"
+	"fmt"
 	"testing"
 	"time"
 
@@ -25,23 +26,29 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 )
 
-// TestReorgRollbackConcurrentWithInFlightPurge pins the concurrency contract
-// end to end: the rollback completes while a genuinely in-flight prune cycle
-// is still held inside its purge, soft-deletes the verified orphan without
-// waiting for or disturbing the cycle, and both finish with exact accounting
-// and a cold roller retry layer.
-func TestReorgRollbackConcurrentWithInFlightPurge(t *testing.T) {
-	t.Parallel()
+// raceHeights sizes the fixture so the cycle's purge spans many chunks: the
+// overlap window has to outlast the rollback's handful of point deletes. Raise
+// it if the cycle ever finishes before the rollback.
+const raceHeights = 120
+
+// TestReorgRollbackDuringPurge runs a counted queue drain and a rollback of a
+// retained-height orphan at the same time and requires the rollback to finish
+// while the purge is still working: point deletes must not wait for a whole
+// cycle. Both paths must then leave the store consistent and the accounting
+// exact.
+func TestReorgRollbackDuringPurge(t *testing.T) {
 	logger.InitConsoleOnly(true)
 
 	ctx := context.Background()
 	c := newBitcoinPrunerChain(t)
 	td := newBitcoinPrunerStore(t, c)
 
-	// Seven signed heights against MaxBlocks 2: the counted drain purges
-	// 100..104 and keeps 105..106, so the orphan at 105 sits in the kept
-	// range, disjoint from the purged heights.
-	identityCtx := insertBitcoinSignedHeights(t, td, c, 100, 106)
+	// raceHeights signed heights starting at 100 against MaxBlocks 2: the
+	// counted drain purges all but the last two heights, so the orphan sits
+	// in the kept range, disjoint from the purged heights, as in production.
+	start := int64(100)
+	end := start + raceHeights - 1
+	identityCtx := insertBitcoinSignedHeights(t, td, c, start, end)
 
 	// Populate the queue the way the production tracker does: one entry per
 	// stored height, the block doc in its slot, the signature in the
@@ -49,7 +56,7 @@ func TestReorgRollbackConcurrentWithInFlightPurge(t *testing.T) {
 	queue := NewIndexerQueue()
 	blockCol := c.Collections().BlockCollection()
 	sigCol := c.Collections().BlockSignatureCollection()
-	for height := int64(100); height <= 106; height++ {
+	for height := start; height <= end; height++ {
 		docIDs, err := c.GetDocIDsByBlockRange(ctx, td.Node, height, height)
 		require.NoError(t, err, "docID sweep at height %d", height)
 		blockIDs := docIDs[blockCol]
@@ -65,7 +72,7 @@ func TestReorgRollbackConcurrentWithInFlightPurge(t *testing.T) {
 		}
 		require.NoError(t, queue.TrackBlockDocIDs(height, blockIDs[0], others, sigIDs[0]))
 	}
-	require.Equal(t, 7, queue.Len())
+	require.Equal(t, int(raceHeights), queue.Len())
 
 	p := NewPruner(&config.PrunerConfig{Enabled: true, MaxBlocks: 2, PruneHistory: false}, td.Node, c)
 	p.SetQueue(queue)
@@ -76,82 +83,84 @@ func TestReorgRollbackConcurrentWithInFlightPurge(t *testing.T) {
 	roller, err := defra.NewReorgRoller(td.Node, c)
 	require.NoError(t, err)
 
-	// Hold the cycle inside its first collection purge: the hook closes
-	// purgeStarted once the cycle is mid-purge, then blocks until released,
-	// so the overlap is a genuinely in-flight purge rather than a
-	// synthetic pause between cycles.
-	purgeStarted := make(chan struct{})
-	releasePurge := make(chan struct{})
-	var startedOnce sync.Once
-	p.purgeHook = func(_ context.Context, _ string, _ []string) error {
-		startedOnce.Do(func() { close(purgeStarted) })
-		<-releasePurge
-		return nil
-	}
-
 	cycleDone := make(chan error, 1)
 	go func() { cycleDone <- p.loopCycle(ctx) }()
 
-	select {
-	case <-purgeStarted:
-	case err := <-cycleDone:
-		t.Fatalf("prune cycle finished before reaching its purge: %v", err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("prune cycle never reached its purge")
+	// Wait until the purge has committed real deletes while work clearly
+	// remains: the block doc of the lowest purged height is gone, yet most
+	// of the drain's chunks are still ahead of it.
+	purgeVisible := false
+	deadline := time.Now().Add(10 * time.Second)
+	for !purgeVisible {
+		first, err := c.GetDocIDsByBlockRange(ctx, td.Node, start, start)
+		require.NoError(t, err, "poll the lowest purged height")
+		purgeVisible = len(first[blockCol]) == 0
+		select {
+		case err := <-cycleDone:
+			t.Fatalf("prune cycle finished before its purge became observable: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("prune cycle never hard-deleted the first purged height; enlarge the fixture")
+		}
 	}
 
+	// The orphan is the second-kept height: its stored hash comes from
+	// pruneHash("block-N") and the passed chain hash from pruneHash("chain-N"),
+	// so RollbackBlocks verifies it as a genuine orphan.
+	orphan := end - 1
 	rollbackDone := make(chan error, 1)
 	go func() {
-		rollbackDone <- roller.RollbackBlocks(identityCtx, 105, 105, map[int64]string{
-			105: pruneHash("chain-105"),
+		rollbackDone <- roller.RollbackBlocks(identityCtx, orphan, orphan, map[int64]string{
+			orphan: pruneHash(fmt.Sprintf("chain-%d", orphan)),
 		})
 	}()
 
-	// Per-document point deletes touch only the orphan's keys, which the
-	// held purge never targets, so the rollback must finish while the purge
-	// is still blocked. A rollback that waits for the cycle would reintroduce
-	// a serialization the store no longer needs.
+	// Point deletes must not wait for the cycle: the rollback finishes while
+	// the purge is still working through its remaining chunks. If the cycle
+	// wins, the fixture is too small to hold the overlap open.
 	select {
 	case err := <-rollbackDone:
-		require.NoError(t, err, "rollback must complete during the in-flight purge")
-	case <-time.After(10 * time.Second):
-		t.Fatal("rollback did not complete while the purge cycle was held")
+		require.NoError(t, err, "rollback must complete during the running purge")
+	case err := <-cycleDone:
+		t.Fatalf("prune cycle finished before the rollback completed; enlarge the fixture: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("rollback did not complete while the purge cycle was running")
 	}
 
-	stored, err := roller.GetStoredBlockHash(ctx, 105)
+	// The purge keeps going while the rollback is verified gone.
+	stored, err := roller.GetStoredBlockHash(ctx, orphan)
 	require.NoError(t, err)
-	assert.Empty(t, stored,
-		"the verified orphan must be soft-deleted while the purge cycle is still held")
+	assert.Empty(t, stored, "the verified orphan must be soft-deleted during the purge")
 
-	close(releasePurge)
 	select {
 	case err := <-cycleDone:
 		require.NoError(t, err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("prune cycle did not complete after the hook released")
+	case <-time.After(60 * time.Second):
+		t.Fatal("prune cycle did not complete")
 	}
 
-	// The cycle's accounting stays truthful: five blocks counted exactly
-	// once and the purge succeeded so nothing is parked.
+	// The cycle's accounting stays truthful: every drained block counted
+	// exactly once and the purge succeeded so nothing is parked.
 	metrics := p.GetMetrics()
-	assert.Equal(t, int64(5), metrics.TotalBlocksPruned)
+	assert.Equal(t, int64(raceHeights-2), metrics.TotalBlocksPruned)
 	assert.Greater(t, metrics.TotalDocsPruned, int64(0))
 	assert.Equal(t, 2, queue.Len())
 	assert.Equal(t, 0, queue.PendingCount())
 
-	// The purged heights are gone for good and the kept neighbor survived
+	// The purged heights are gone for good and the kept neighbors survived
 	// the concurrent rollback.
-	remnants, err := c.GetDocIDsByBlockRange(ctx, td.Node, 100, 104)
+	remnants, err := c.GetDocIDsByBlockRange(ctx, td.Node, start, orphan-1)
 	require.NoError(t, err)
 	assert.Empty(t, remnants, "the drained heights must be hard-purged")
 
-	kept, err := c.GetDocIDsByBlockRange(ctx, td.Node, 106, 106)
+	kept, err := c.GetDocIDsByBlockRange(ctx, td.Node, end, end)
 	require.NoError(t, err)
 	assert.NotEmpty(t, kept, "the kept height must survive the overlap")
 
 	// Cycles continue normally: the next cycle finds only the two kept
 	// entries, purges nothing and counts nothing.
 	require.NoError(t, p.loopCycle(ctx))
-	assert.Equal(t, int64(5), p.GetMetrics().TotalBlocksPruned,
+	assert.Equal(t, int64(raceHeights-2), p.GetMetrics().TotalBlocksPruned,
 		"the resumed cycle must not recount anything")
 }
