@@ -62,16 +62,20 @@ func loadFinalBlock(t *testing.T) finalBlock {
 // fakeFinalClient answers every height with the same block and receipts.
 type fakeFinalClient struct {
 	height      int64
+	heightErr   error
 	newest      []byte
+	newestErr   error
 	block       []byte
 	blockErr    error
 	receipts    []*TransactionInfo
 	receiptsErr error
 }
 
-func (f fakeFinalClient) GetFinalHeight(context.Context) (int64, error) { return f.height, nil }
+func (f fakeFinalClient) GetFinalHeight(context.Context) (int64, error) { return f.height, f.heightErr }
 
-func (f fakeFinalClient) GetNewestFinalBlock(context.Context) ([]byte, error) { return f.newest, nil }
+func (f fakeFinalClient) GetNewestFinalBlock(context.Context) ([]byte, error) {
+	return f.newest, f.newestErr
+}
 
 func (f fakeFinalClient) GetFinalBlock(context.Context, int64) ([]byte, error) {
 	return f.block, f.blockErr
@@ -181,11 +185,18 @@ func TestFetchFinalBlock_Behind(t *testing.T) {
 		"a gRPC endpoint without a newest block":     {finalBlockNumber + 1, fakeFinalClient{blockErr: errUnknownFinalBlock}, errUnknownFinalBlock, false},
 		"receipts above the wallet API's newest":     {finalBlockNumber, fakeFinalClient{height: finalBlockNumber - 1, block: block.raw}, errMissingReceipt, true},
 		"receipts of a block the wallet API reached": {finalBlockNumber, fakeFinalClient{height: finalBlockNumber, block: block.raw}, errMissingReceipt, false},
+		"an unavailable gRPC endpoint's newest":      {finalBlockNumber + 1, fakeFinalClient{newestErr: status.Error(codes.Unavailable, ""), blockErr: errUnknownFinalBlock}, errUnknownFinalBlock, true},
+		"an unavailable wallet API's newest":         {finalBlockNumber, fakeFinalClient{heightErr: &httpStatusError{status: http.StatusServiceUnavailable}, block: block.raw}, errMissingReceipt, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, err := tokensFetcher(tc.client).FetchBlock(context.Background(), tc.height)
 			require.ErrorIs(t, err, tc.wantErr)
+			for _, probeErr := range []error{tc.client.newestErr, tc.client.heightErr} {
+				if probeErr != nil {
+					require.ErrorIs(t, err, probeErr, "the height read's error is kept")
+				}
+			}
 			assert.Equal(t, tc.want, errors.Is(err, chains.ErrNodeUnavailable))
 		})
 	}

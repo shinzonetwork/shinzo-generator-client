@@ -79,10 +79,14 @@ func (f *Fetcher) fetchFinalBlock(ctx context.Context, height int64) (*TokensBun
 // markBehind wraps err, the error of an endpoint that lacks a part of the final block at height, with
 // chains.ErrNodeUnavailable when newestHeight reads the endpoint's newest final block below height: the endpoint has
 // not reached the block yet, and waiting clears err. err stays unwrapped when the endpoint is at or past height,
-// which means it does not have the block, or when its height cannot be read.
+// which means it does not have the block. When the height cannot be read, err is returned with the read's error,
+// marked unavailable when that error is.
 func markBehind(ctx context.Context, height int64, err error, newestHeight func(context.Context) (int64, error)) error {
 	newest, heightErr := newestHeight(ctx)
-	if heightErr != nil || newest >= height {
+	if heightErr != nil {
+		return markUnavailable(fmt.Errorf("%w; read newest final height: %w", err, heightErr))
+	}
+	if newest >= height {
 		return err
 	}
 	return fmt.Errorf("%w: %w", chains.ErrNodeUnavailable, err)
