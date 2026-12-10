@@ -97,7 +97,7 @@ jobs:
       # The publish job collects the binaries across matrix cells and
       # creates the single v<semver> GitHub Release.
       - name: Upload binary for the publish job
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: block_poster_${{ matrix.adapter }}
           path: bin/block_poster_${{ matrix.adapter }}
@@ -109,7 +109,7 @@ jobs:
       contents: write
     steps:
       - name: Download built binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: block_poster_*
           path: bin

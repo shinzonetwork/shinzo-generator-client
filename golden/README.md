@@ -117,6 +117,12 @@ golden/
       receipts/132610290.json
       proofs/132610290.json    eth_getProof response for USD1's supply slot
       golden/                  the same four files
+  tron-tokens/                 tokens mode, USDT and USD1, with a supply reading
+    testdata/
+      blocks/88528390.json     the block as the gRPC API returns it, in hex under "block"
+      receipts/88528390.json   /walletsolidity/gettransactioninfobyblocknum body
+      proofs/88528390.json     /walletsolidity/triggerconstantcontract body under "result"
+      golden/                  the same four files
 ```
 
 A block and its receipts are paired by their decimal-height file stem. Both
@@ -339,20 +345,26 @@ with two-space indent, which keeps diffs stable and reviewable.
 
 ## Tokens-mode cases
 
-A tokens-mode case lists USD1 and freezes the Header, Evidence, StateCapture
-and BlockAttestation tables. The fetcher is built from the case's config and
+A tokens-mode case freezes the Header, Evidence, StateCapture and
+BlockAttestation tables, and requires the codec's rule to accept what it froze.
+The evm cases list USD1. The fetcher is built from the case's config and
 connects to the mock server, which answers `eth_chainId` with the case's chain
 ID. Blocks are signed with a fixed secp256k1 identity, so the attestations are
 the same on every run; the statement names the extractor `dev`, the version of
 a test build.
 
-The fixtures are the node answers saved in shinzo-evidence-codec's
+The evm fixtures are the node answers saved in shinzo-evidence-codec's
 `testdata/vectors` (`ethereum-26378186.node.json.gz`, `bsc-132610290.node.json.gz`),
 split into `blocks/`, `receipts/` and `proofs/`. The stored raw header,
 records, receipt proof, state proof and supply match that directory's expected
 outputs. The statements match too, apart from the extractor and, for Ethereum,
 the vector's capture, which this case does not make. A block a case captures
 supply at needs `proofs/HEIGHT.json`.
+
+The tron fixture has to be saved while its block is the newest final one, since
+a node answers the simulated call for that block only. The call's answer starts
+with the block's number and its parent's hash, so a fixture saved too late
+freezes no reading and fails the coverage check.
 
 ## Adding a chain
 

@@ -131,6 +131,7 @@ type chainCase struct {
 func goldenCases() []chainCase {
 	ethereumTokens := tokensConfig("Ethereum", 1, 4)
 	bscTokens := tokensConfig("Bsc", 56, 10)
+	tronTokens := tronTokensConfig()
 	return []chainCase{
 		{
 			folder: "ethereum",
@@ -187,6 +188,7 @@ func goldenCases() []chainCase {
 		{folder: "ethereum-tokens", cfg: ethereumTokens, spec: evmTokensSpec{cfg: ethereumTokens}},
 		// BSC 132610290 is a multiple of 10, so it carries USD1's supply.
 		{folder: "bsc-tokens", cfg: bscTokens, spec: evmTokensSpec{cfg: bscTokens, captures: 1}},
+		{folder: "tron-tokens", cfg: tronTokens, spec: tronTokensSpec{cfg: tronTokens}},
 	}
 }
 
@@ -280,8 +282,8 @@ func runChainGolden(t *testing.T, tc chainCase, mode receiptMode, writeGoldens b
 // shape verbatim so served responses carry the same payload a real node
 // returns. hash holds the chain's block addressing key: the EVM block hash
 // or the tron blockID, derived by the chain's meta parser. proofRaw is the
-// block's eth_getProof answer, present only for a block a tokens-mode case
-// captures supply at.
+// block's eth_getProof answer, or on tron the simulated call's, present only
+// for a block a tokens-mode case captures supply at.
 type chainFixture struct {
 	height      int64
 	hash        string

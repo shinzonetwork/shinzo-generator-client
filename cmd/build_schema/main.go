@@ -115,8 +115,8 @@ func chainConfig(chain, network, adapter, mode string) (*config.Config, error) {
 	if mode != config.ChainModeFull && mode != config.ChainModeTokens {
 		return nil, fmt.Errorf("%w: got %q", config.ErrInvalidChainMode, mode)
 	}
-	if mode == config.ChainModeTokens && adapter != "" && adapter != config.DefaultChainAdapter {
-		return nil, fmt.Errorf("%w: tokens mode runs only with the %s adapter, got %q", config.ErrInvalidChainMode, config.DefaultChainAdapter, adapter)
+	if mode == config.ChainModeTokens && adapter != "" && !config.SupportsTokensMode(adapter) {
+		return nil, fmt.Errorf("%w: the %q adapter has no tokens mode", config.ErrInvalidChainMode, adapter)
 	}
 	return &config.Config{Chain: config.ChainConfig{
 		Name:    chain,

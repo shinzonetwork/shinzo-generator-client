@@ -8,6 +8,14 @@ chain:
   network: "Mainnet"     # Network name: Mainnet, Nile, or Shasta (env: CHAIN_NETWORK); Connect pins the endpoint's genesis block to it
   chain_id: 728126428    # TIP-950 Tron Chain ID  (env: CHAIN_ID)
   adapter: "tron"        # Chain adapter (env: CHAIN_ADAPTER)
+  mode: "full"           # full: blocks, transactions, logs and internal transfers; tokens: raw headers, each token's Evidence, supply readings every state_capture_interval blocks and the signed statement (env: CHAIN_MODE)
+  # tokens:              # tokens mode: each token's contract address as 20 bytes of hex, without Tron's 41 prefix
+  #   - address: "a614f803b6fd780986a42c78ec9c7f77e6ded13c"   # (env: CHAIN_TOKENS, comma-separated, each address followed by a colon; it replaces this list and is refused when this list names wallets)
+  #     wallets: ["..."]   # addresses in the same form whose balances are read with the supply; every generator of a chain must list the same ones
+  # state_capture_interval: N  # tokens mode: blocks between supply readings, at least 1 (env: CHAIN_STATE_CAPTURE_INTERVAL)
+  # finalized_poll_interval_ms: N  # tokens mode: milliseconds between polls of the final height; unset or 0 means 1000 (env: CHAIN_FINALIZED_POLL_INTERVAL_MS)
+  # tokens mode refuses to start unless tron.grpc_url is set, snapshot.enabled is false, defradb.p2p.accept_incoming is false, indexer.start_height is above 0, pruner.max_blocks is at least twice indexer.concurrent_blocks, and the node identity's key is secp256k1
+  # tokens mode: a node answers contract reads for its newest final block only, so a block gets its supply reading only when it is indexed while it is that block. With tron.grpc_url more than indexer.concurrent_blocks blocks behind the wallet API, nearly every reading is missed
   hub: "testnet.shinzo.network"
 defradb:
   url: "http://localhost:9181"  # Empty = embedded DefraDB
@@ -54,18 +62,21 @@ defradb:
     # Badger value log configuration
     value_log_file_size_mb: 128      # Size of each vlog file (smaller = more effective GC)
 # Tron wallet API (java-tron FullNode/SolidityNode). No SDK: the adapter speaks
-# plain HTTP JSON against the /wallet/* and /walletsolidity/* endpoints.
+# plain HTTP JSON against the /wallet/* and /walletsolidity/* endpoints, and in
+# tokens mode gRPC as well.
 tron:
   node_url: ""  # FullNode HTTP base URL 
   # SolidityNode base URL; empty = same host as node_url. 
   solidity_url: ""   
-  # TronGrid API key, sent as the TRON-PRO-API-KEY header on every request. Strongly
+  # grpc_url: "https://host:port"  # tokens mode: SolidityNode gRPC endpoint, which serves blocks as the chain encodes them; http:// for an endpoint without TLS (env: TRON_GRPC_URL)
+  # grpc_api_key: ""  # tokens mode: API key for grpc_url, which can be another provider than node_url; api_key is not sent there (env: TRON_GRPC_API_KEY)
+  # TronGrid API key, sent as the TRON-PRO-API-KEY header on every HTTP request. Strongly
   # recommended to avoid rate limits; leave empty for unauthenticated endpoints.
   api_key:  "" 
-  # Header name the api_key rides in. Empty keeps the TronGrid standard
+  # Header name the API keys ride in. Empty keeps the TronGrid standard
   # TRON-PRO-API-KEY; custom gateways can point the key at their own header
   api_key_type: ""
-  dial_timeout_seconds: 10             # HTTP client timeout (env: TRON_DIAL_TIMEOUT_SECONDS)
+  dial_timeout_seconds: 10             # Timeout of each HTTP and gRPC call (env: TRON_DIAL_TIMEOUT_SECONDS)
 indexer:
   start_height: 0           # 0 = auto-detect from chain tip; set a block number to start from a specific height
   concurrent_blocks: 1      # Number of blocks to process concurrently

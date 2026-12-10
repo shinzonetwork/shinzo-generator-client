@@ -1,0 +1,10 @@
+# One document per listed token with transactions in the block. records holds each transaction that
+# emitted one of the token's logs, with those logs, and proof proves that the transactions are in the
+# block and succeeded.
+type Tron__Mainnet__Evidence {
+    blockNumber: Int @index
+    blockHash: String
+    asset: String
+    records: Blob
+    proof: Blob
+}

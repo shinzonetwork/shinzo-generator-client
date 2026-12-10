@@ -1,0 +1,9 @@
+# raw is the header's raw_data, so its SHA-256 with the first 8 bytes replaced by the height is hash.
+# timestamp is in milliseconds.
+type Tron__Mainnet__Header {
+    number: Int @index
+    hash: String @index
+    parentHash: String
+    timestamp: Int @index
+    raw: Blob
+}
