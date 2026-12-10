@@ -9,31 +9,44 @@ import (
 )
 
 // TestCollectionFiles_ApplyOrderAndNames pins the dependency-safe schema
-// apply order and the literal file/stem pairs.
+// apply order and the literal file/stem pairs of each mode.
 func TestCollectionFiles_ApplyOrderAndNames(t *testing.T) {
 	t.Parallel()
-	cols := NewCollectionNames(DefaultCollectionPrefix)
-	files, err := cols.CollectionFiles()
-	require.NoError(t, err)
-	require.Len(t, files, 6)
-
 	type file struct {
 		typeName string
 		name     string
 		schema   string
 	}
-	got := make([]file, 0, len(files))
-	for _, f := range files {
-		got = append(got, file{typeName: f.TypeName, name: f.Name, schema: f.File})
+	for name, tc := range map[string]struct {
+		cols *CollectionNames
+		want []file
+	}{
+		"full mode": {NewCollectionNames(DefaultCollectionPrefix), []file{
+			{DefaultCollectionBlock, "block", blockCollectionFile},
+			{DefaultCollectionBlockSignature, "blockSignature", blockSignatureCollectionFile},
+			{DefaultCollectionSnapshotSignature, "snapshotSignature", snapshotSignatureCollectionFile},
+			{DefaultCollectionTransaction, "transaction", transactionCollectionFile},
+			{DefaultCollectionLog, "log", logCollectionFile},
+			{DefaultCollectionInternalTransfer, "internalTransfer", internalTransferCollectionFile},
+		}},
+		"tokens mode": {NewTokenCollectionNames(DefaultCollectionPrefix), []file{
+			{"Tron__Mainnet__Header", "header", headerCollectionFile},
+			{"Tron__Mainnet__Evidence", "evidence", evidenceCollectionFile},
+			{"Tron__Mainnet__StateCapture", "stateCapture", stateCaptureCollectionFile},
+			{"Tron__Mainnet__BlockAttestation", "blockAttestation", blockAttestationCollectionFile},
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			files, err := tc.cols.CollectionFiles()
+			require.NoError(t, err)
+			got := make([]file, 0, len(files))
+			for _, f := range files {
+				got = append(got, file{typeName: f.TypeName, name: f.Name, schema: f.File})
+			}
+			assert.Equal(t, tc.want, got)
+		})
 	}
-	assert.Equal(t, []file{
-		{DefaultCollectionBlock, "block", blockCollectionFile},
-		{DefaultCollectionBlockSignature, "blockSignature", blockSignatureCollectionFile},
-		{DefaultCollectionSnapshotSignature, "snapshotSignature", snapshotSignatureCollectionFile},
-		{DefaultCollectionTransaction, "transaction", transactionCollectionFile},
-		{DefaultCollectionLog, "log", logCollectionFile},
-		{DefaultCollectionInternalTransfer, "internalTransfer", internalTransferCollectionFile},
-	}, got)
 }
 
 // TestCollectionFiles_PrefixSwap pins that SDLs are authored against
@@ -56,9 +69,11 @@ func TestCollectionFiles_PrefixSwap(t *testing.T) {
 // block-number field.
 func TestCollectionSDL_IndexesBlockNumberField(t *testing.T) {
 	t.Parallel()
-	cols := NewCollectionNames(DefaultCollectionPrefix)
-	files, err := cols.CollectionFiles()
+	files, err := NewCollectionNames(DefaultCollectionPrefix).CollectionFiles()
 	require.NoError(t, err)
+	tokenFiles, err := NewTokenCollectionNames(DefaultCollectionPrefix).CollectionFiles()
+	require.NoError(t, err)
+	files = append(files, tokenFiles...)
 
 	indexedFields := map[string]string{
 		blockCollectionFile:            "number",
@@ -66,6 +81,10 @@ func TestCollectionSDL_IndexesBlockNumberField(t *testing.T) {
 		logCollectionFile:              "blockNumber",
 		internalTransferCollectionFile: "blockNumber",
 		blockSignatureCollectionFile:   "blockNumber",
+		headerCollectionFile:           "number",
+		evidenceCollectionFile:         "blockNumber",
+		stateCaptureCollectionFile:     "blockNumber",
+		blockAttestationCollectionFile: "blockNumber",
 	}
 
 	for _, f := range files {

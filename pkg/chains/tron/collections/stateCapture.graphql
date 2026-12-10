@@ -1,0 +1,10 @@
+# One document per listed token at a capture height. value is the token's total supply in decimal
+# base units, and proof is the reading it comes from, which also holds the listed wallets' balances.
+# The header commits to no state, so nothing proves them.
+type Tron__Mainnet__StateCapture {
+    blockNumber: Int @index
+    blockHash: String
+    asset: String
+    value: String
+    proof: Blob
+}
