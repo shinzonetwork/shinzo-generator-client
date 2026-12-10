@@ -353,7 +353,7 @@ var evmGoldenCollections = []goldenCollectionSpec{
 			"hash", "blockHash", "blockNumber", "from", "to", "value", "gas",
 			"gasPrice", "gasUsed", "maxFeePerGas", "maxPriorityFeePerGas",
 			"input", "nonce", "transactionIndex", "type", "chainId", "v", "r",
-			"s", "status", "cumulativeGasUsed", "effectiveGasPrice",
+			"s", "yParity", "status", "cumulativeGasUsed", "effectiveGasPrice",
 		},
 	},
 	{

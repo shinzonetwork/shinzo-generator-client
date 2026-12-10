@@ -18,6 +18,7 @@ type Ethereum__Mainnet__Transaction {
     v: String
     r: String
     s: String
+    yParity: String
     status: Boolean
     cumulativeGasUsed: String
     effectiveGasPrice: String
