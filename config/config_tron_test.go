@@ -17,6 +17,8 @@ func neutralizeTronEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("TRON_RPC_URL", "")
 	t.Setenv("TRON_SOLIDITY_RPC_URL", "")
+	t.Setenv("TRON_GRPC_URL", "")
+	t.Setenv("TRON_GRPC_API_KEY", "")
 	t.Setenv("TRON_API_KEY", "")
 	t.Setenv("TRON_API_KEY_TYPE", "")
 	t.Setenv("TRON_DIAL_TIMEOUT_SECONDS", "")
@@ -84,6 +86,8 @@ func TestApplyEnvOverrides_TronConfig(t *testing.T) {
 	cfg := &Config{}
 	t.Setenv("TRON_RPC_URL", "https://api.trongrid.io")
 	t.Setenv("TRON_SOLIDITY_RPC_URL", "https://solidity.tron.example.test")
+	t.Setenv("TRON_GRPC_URL", "https://grpc.tron.example.test:443")
+	t.Setenv("TRON_GRPC_API_KEY", "grpc-key-123")
 	t.Setenv("TRON_API_KEY", "key-123")
 	t.Setenv("TRON_API_KEY_TYPE", "X-Api-Key")
 	t.Setenv("TRON_DIAL_TIMEOUT_SECONDS", "30")
@@ -91,6 +95,8 @@ func TestApplyEnvOverrides_TronConfig(t *testing.T) {
 
 	assert.Equal(t, "https://api.trongrid.io", cfg.Tron.NodeURL, "Tron.NodeURL")
 	assert.Equal(t, "https://solidity.tron.example.test", cfg.Tron.SolidityURL, "Tron.SolidityURL")
+	assert.Equal(t, "https://grpc.tron.example.test:443", cfg.Tron.GRPCURL, "Tron.GRPCURL")
+	assert.Equal(t, "grpc-key-123", cfg.Tron.GRPCAPIKey, "Tron.GRPCAPIKey")
 	assert.Equal(t, "key-123", cfg.Tron.APIKey, "Tron.APIKey")
 	assert.Equal(t, "X-Api-Key", cfg.Tron.APIKeyType, "Tron.APIKeyType")
 	assert.Equal(t, 30, cfg.Tron.DialTimeoutSeconds, "Tron.DialTimeoutSeconds")

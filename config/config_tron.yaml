@@ -54,18 +54,21 @@ defradb:
     # Badger value log configuration
     value_log_file_size_mb: 128      # Size of each vlog file (smaller = more effective GC)
 # Tron wallet API (java-tron FullNode/SolidityNode). No SDK: the adapter speaks
-# plain HTTP JSON against the /wallet/* and /walletsolidity/* endpoints.
+# plain HTTP JSON against the /wallet/* and /walletsolidity/* endpoints, and in
+# tokens mode gRPC as well.
 tron:
   node_url: ""  # FullNode HTTP base URL 
   # SolidityNode base URL; empty = same host as node_url. 
   solidity_url: ""   
-  # TronGrid API key, sent as the TRON-PRO-API-KEY header on every request. Strongly
+  # grpc_url: "https://host:port"  # tokens mode: SolidityNode gRPC endpoint, which serves blocks as the chain encodes them; http:// for an endpoint without TLS (env: TRON_GRPC_URL)
+  # grpc_api_key: ""  # tokens mode: API key for grpc_url, which can be another provider than node_url; api_key is not sent there (env: TRON_GRPC_API_KEY)
+  # TronGrid API key, sent as the TRON-PRO-API-KEY header on every HTTP request. Strongly
   # recommended to avoid rate limits; leave empty for unauthenticated endpoints.
   api_key:  "" 
-  # Header name the api_key rides in. Empty keeps the TronGrid standard
+  # Header name the API keys ride in. Empty keeps the TronGrid standard
   # TRON-PRO-API-KEY; custom gateways can point the key at their own header
   api_key_type: ""
-  dial_timeout_seconds: 10             # HTTP client timeout (env: TRON_DIAL_TIMEOUT_SECONDS)
+  dial_timeout_seconds: 10             # Timeout of each HTTP and gRPC call (env: TRON_DIAL_TIMEOUT_SECONDS)
 indexer:
   start_height: 0           # 0 = auto-detect from chain tip; set a block number to start from a specific height
   concurrent_blocks: 1      # Number of blocks to process concurrently
