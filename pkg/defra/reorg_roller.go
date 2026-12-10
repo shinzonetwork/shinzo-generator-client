@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"sync/atomic"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
@@ -77,11 +79,13 @@ type ReorgRoller struct {
 	// backoff spaces out conflict retries; tests replace it with a no-op.
 	backoff func(attempt int) time.Duration
 
-	// conflictRetries counts document soft-delete retries on transaction
-	// conflicts; conflictExhausted counts rollbacks that gave up after the
-	// retry budget. Both are observability counters.
-	conflictRetries   atomic.Int64
-	conflictExhausted atomic.Int64
+	// conflictRetries counts document soft-deletes that hit a transaction
+	// conflict and were retried; conflictExhausted counts rollbacks that
+	// stopped because a soft-delete kept conflicting after the retry budget.
+	// Both are exported as OTel counters so a rollback that keeps hitting
+	// conflicts shows up on a dashboard before it fails closed.
+	conflictRetries   metric.Int64Counter
+	conflictExhausted metric.Int64Counter
 }
 
 // Compile-time guarantee that ReorgRoller implements ReorgHandler.
@@ -105,11 +109,29 @@ func NewReorgRoller(defraNode *node.Node, converter chains.Converter) (*ReorgRol
 		return nil, shinzoerrors.NewConfigurationError("defra", "NewReorgRoller",
 			"converter is nil", "", nil)
 	}
+	meter := otel.Meter("github.com/shinzonetwork/shinzo-generator-client/pkg/defra")
+	conflictRetries, err := meter.Int64Counter("shinzo.generator.rollback.conflicts",
+		metric.WithDescription("Rollback soft-deletes that hit a transaction conflict and were retried."),
+		metric.WithUnit("{retry}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
+	conflictExhausted, err := meter.Int64Counter("shinzo.generator.rollback.conflict.exhausted",
+		metric.WithDescription("Rollbacks that stopped because a soft-delete kept conflicting after the retry budget."),
+		metric.WithUnit("{rollback}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
+
 	return &ReorgRoller{
-		defraNode: defraNode,
-		converter: converter,
-		deleteFn:  defaultDeleteDoc,
-		backoff:   retryBackoff,
+		defraNode:         defraNode,
+		converter:         converter,
+		deleteFn:          defaultDeleteDoc,
+		backoff:           retryBackoff,
+		conflictRetries:   conflictRetries,
+		conflictExhausted: conflictExhausted,
 	}, nil
 }
 
@@ -296,12 +318,12 @@ func (r *ReorgRoller) softDeleteDoc(ctx context.Context, col client.Collection, 
 		case !shinzoerrors.IsErrTransactionConflict(err):
 			return false, fmt.Errorf("soft-delete document %s from %s: %w", docID, colName, err) //nolint:err113
 		case attempt >= rollbackDeleteRetries:
-			r.conflictExhausted.Add(1)
+			r.conflictExhausted.Add(ctx, 1)
 			return false, fmt.Errorf("soft-delete document %s from %s: %w (transaction conflict persisted through %d retries)", //nolint:err113
 				docID, colName, err, rollbackDeleteRetries)
 		}
 
-		r.conflictRetries.Add(1)
+		r.conflictRetries.Add(ctx, 1)
 		logger.Sugar.Warnf("Rollback: %s document %s soft-delete conflict, retrying (attempt %d/%d)",
 			colName, docID, attempt+1, rollbackDeleteRetries)
 		timer := time.NewTimer(backoff(attempt))
