@@ -99,7 +99,7 @@ var (
 	Version = DevVersion //nolint:gochecknoglobals // set at build time via -ldflags
 	// SupportedChainAdapters is the adapter allowlist consumed by validateConfig.
 	// Later chain integrations append their adapter and union this list.
-	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
+	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter, SolanaAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
 )
 
 var (
@@ -343,8 +343,9 @@ type Config struct {
 	Chain     ChainConfig     `yaml:"chain"`
 	DefraDB   DefraDBConfig   `yaml:"defradb"`
 	Geth      GethConfig      `yaml:"geth"`
-	Tron      TronConfig      `yaml:"tron"`    // inert when chain.adapter is set to "evm" or "bitcoin"
-	Bitcoin   BitcoinConfig   `yaml:"bitcoin"` // inert when chain.adapter is "evm" or "tron"
+	Tron      TronConfig      `yaml:"tron"`    // inert when chain.adapter is not set to "tron"
+	Bitcoin   BitcoinConfig   `yaml:"bitcoin"` // inert when chain.adapter is not set to "bitcoin"
+	Solana    SolanaConfig    `yaml:"solana"`  // inert when chain.adapter is not set to "solana"
 	Indexer   IndexerConfig   `yaml:"indexer"`
 	Pruner    PrunerConfig    `yaml:"pruner"`
 	Snapshot  SnapshotConfig  `yaml:"snapshot"`
@@ -387,15 +388,19 @@ func LoadConfig(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// applyDefaults sets default values for optional configuration.
+// applyDefaults sets default values for optional configuration. Chain
+// name/network are deliberately NOT defaulted: the collection prefix is
+// built from both, so validateConfig rejects a config missing either one
+// instead of inventing a prefix the operator never configured.
 func applyDefaults(cfg *Config) {
 	// The adapter default comes first so the chain-name default below can
 	// follow the adapter: a Tron or Bitcoin deployment that omits chain.name
 	// must not end up with collection prefixes built from another adapter's
-	// SDL. Only these two adapters name their chain; an EVM deployment must
-	// set chain.name itself, and validateChainConfig rejects an unnamed one.
-	// The literals stay local to config: the depguard boundary forbids
-	// importing pkg/chains here, and "Ethereum" was hardcoded the same way.
+	// SDL. Only these two adapters name their chain; EVM and Solana
+	// deployments must set chain.name themselves, and validateChainConfig
+	// rejects an unnamed one. The literals stay local to config: the depguard
+	// boundary forbids importing pkg/chains here, and "Ethereum" was
+	// hardcoded the same way.
 	if cfg.Chain.Adapter == "" {
 		cfg.Chain.Adapter = DefaultChainAdapter
 	}
@@ -424,6 +429,9 @@ func applyDefaults(cfg *Config) {
 	if cfg.Indexer.SchemaAuthMode == "" {
 		cfg.Indexer.SchemaAuthMode = constants.SchemaAuthModeToken
 	}
+
+	// Solana defaults (inert when chain.adapter is evm).
+	applySolanaDefaults(cfg)
 
 	// Tron defaults. Applied unconditionally; inert when chain.adapter is evm.
 	if cfg.Tron.DialTimeoutSeconds <= 0 {
@@ -454,6 +462,7 @@ func validateConfig(cfg *Config) error {
 		return fmt.Errorf("chain adapter %q not yet implemented: supported adapters are %s",
 			cfg.Chain.Adapter, strings.Join(SupportedChainAdapters, ", "))
 	}
+
 	if cfg.Chain.Adapter == TronChainAdapter && strings.TrimSpace(cfg.Tron.NodeURL) == "" {
 		return fmt.Errorf("tron adapter requires a non-empty tron.node_url (env: TRON_RPC_URL)")
 	}
@@ -462,6 +471,12 @@ func validateConfig(cfg *Config) error {
 	}
 	if cfg.Chain.Adapter == BitcoinAdapter {
 		if err := validateBitcoinConfig(&cfg.Bitcoin); err != nil {
+			return err
+		}
+	}
+
+	if cfg.Chain.Adapter == SolanaAdapter {
+		if err := validateSolanaConfig(cfg); err != nil {
 			return err
 		}
 	}
@@ -763,7 +778,7 @@ func envPositiveInt(name string) (int, bool, error) {
 	return n, true, nil
 }
 
-// applyChainEnvOverrides applies chain, Geth, and Bitcoin environment variable overrides.
+// applyChainEnvOverrides applies chain and adapter-specific environment variable overrides.
 func applyChainEnvOverrides(cfg *Config) error {
 	if chainName := os.Getenv("CHAIN_NAME"); chainName != "" {
 		cfg.Chain.Name = chainName
@@ -792,6 +807,7 @@ func applyChainEnvOverrides(cfg *Config) error {
 	if err != nil {
 		return err
 	}
+	applySolanaEnvOverrides(cfg)
 	return nil
 }
 

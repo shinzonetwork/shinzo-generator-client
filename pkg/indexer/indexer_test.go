@@ -937,6 +937,36 @@ func TestGetSourceChainInfo(t *testing.T) {
 			wantID:    0,
 		},
 		{
+			name: "solana mainnet registers by name with id 0",
+			cfg: &config.Config{Chain: config.ChainConfig{
+				Adapter: config.SolanaAdapter,
+				Name:    "Solana",
+				Network: "Mainnet",
+			}},
+			wantChain: "solana",
+			wantID:    0,
+		},
+		{
+			name: "solana devnet registers by name too",
+			cfg: &config.Config{Chain: config.ChainConfig{
+				Adapter: config.SolanaAdapter,
+				Name:    "Solana",
+				Network: "Devnet",
+			}},
+			wantChain: "solana",
+			wantID:    0,
+		},
+		{
+			name: "the solana name is trimmed and lowercased",
+			cfg: &config.Config{Chain: config.ChainConfig{
+				Adapter: config.SolanaAdapter,
+				Name:    " Solana ",
+				Network: "Mainnet",
+			}},
+			wantChain: "solana",
+			wantID:    0,
+		},
+		{
 			name: "ethereum mainnet registers with its configured id",
 			cfg: &config.Config{Chain: config.ChainConfig{
 				Name:    "Ethereum",
