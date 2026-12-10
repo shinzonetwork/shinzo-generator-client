@@ -153,11 +153,13 @@ func TestConvert_TokenMode_Rejects(t *testing.T) {
 	}
 }
 
-// A transaction whose contract result is not SUCCESS gets no record, even when the node serves logs for it.
+// A transaction whose contract result is not SUCCESS gets no record, even when the node serves logs for it, a malformed
+// one included.
 func TestConvert_TokenMode_FailedTransaction(t *testing.T) {
 	t.Parallel()
 	bundle := finalBundle(t)
 	i := slices.IndexFunc(bundle.Receipts, func(r *TransactionInfo) bool { return len(r.Log) > 0 && r.Log[0].Address == usdt })
+	bundle.Receipts[i].Log[0].Data = "0x"
 	// 0x18 is the tag of contractRet, field 3 of Transaction.Result: 1 is SUCCESS, 2 is REVERT.
 	at := bytes.LastIndex(bundle.Transactions[i], []byte{0x18, 0x01})
 	bundle.Transactions[i] = slices.Concat(bundle.Transactions[i][:at], []byte{0x18, 0x02}, bundle.Transactions[i][at+2:])

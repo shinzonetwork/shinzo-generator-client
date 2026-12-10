@@ -162,23 +162,13 @@ func buildEvidence(bundle *TokensBundle, tokens []string) ([]map[string]any, []s
 }
 
 // tokenRecords returns the records of the transactions that emitted a log from
-// token, and their positions in the block. A failed transaction gets no record:
-// it moved no tokens, and the verifier refuses a record of one.
+// token, and their positions in the block. A failed transaction gets no record
+// and its logs are not decoded: it moved no tokens, and the verifier refuses a
+// record of one.
 func tokenRecords(bundle *TokensBundle, token string) (records []codectron.Record, indices []uint64, err error) {
+	fromToken := func(l TxLog) bool { return strings.EqualFold(l.Address, token) }
 	for i, receipt := range bundle.Receipts {
-		var logs []codectron.Log
-		for position, l := range receipt.Log {
-			if !strings.EqualFold(l.Address, token) {
-				continue
-			}
-			decoded, err := decodeLog(l)
-			if err != nil {
-				return nil, nil, fmt.Errorf("transaction %d log %d: %w", i, position, err)
-			}
-			decoded.Position = uint64(position)
-			logs = append(logs, decoded)
-		}
-		if len(logs) == 0 {
+		if !slices.ContainsFunc(receipt.Log, fromToken) {
 			continue
 		}
 		err := codectron.CheckSucceeded(bundle.Transactions[i])
@@ -187,6 +177,18 @@ func tokenRecords(bundle *TokensBundle, token string) (records []codectron.Recor
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("transaction %d: %w", i, err)
+		}
+		var logs []codectron.Log
+		for position, l := range receipt.Log {
+			if !fromToken(l) {
+				continue
+			}
+			decoded, err := decodeLog(l)
+			if err != nil {
+				return nil, nil, fmt.Errorf("transaction %d log %d: %w", i, position, err)
+			}
+			decoded.Position = uint64(position)
+			logs = append(logs, decoded)
 		}
 		id, err := codectron.TransactionID(bundle.Transactions[i])
 		if err != nil {
