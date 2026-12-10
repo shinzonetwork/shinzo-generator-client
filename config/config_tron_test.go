@@ -161,7 +161,7 @@ func TestLoadConfig_RepositoryTronConfigFile(t *testing.T) {
 	// loader runs. Empty values in the env-neutralized variables stay empty,
 	// which keeps the "solidity_url empty = same host as node_url" contract.
 	t.Setenv("TRON_RPC_URL", "https://api.trongrid.io")
-	cfg, err := LoadConfig("config_tron.yml")
+	cfg, err := LoadConfig("config_tron.yaml")
 	require.NoError(t, err)
 	assert.Equal(t, "tron", cfg.Chain.Adapter, "Chain.Adapter")
 	assert.Equal(t, "Mainnet", cfg.Chain.Network, "Chain.Network")

@@ -24,7 +24,7 @@ import (
 // Live Tron smoke test against a real wallet-API endpoint (Nile testnet or
 // TronGrid mainnet). The suite is skipped unless TRON_RPC_URL is set; the
 // Makefile target tron-live-test enforces the same gate with a setup hint.
-// The config boots from the bundled production config/config_tron.yml
+// The config boots from the bundled production config/config_tron.yaml
 // through the standard loader, exactly like the Ethereum live suite: the
 // CHAIN_* and TRON_* environment overrides all apply, so CHAIN_NETWORK picks
 // the network (Mainnet by default, also Nile and Shasta). The fetcher pins
@@ -92,9 +92,9 @@ func TestMain(m *testing.M) {
 	defraPort := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
 
-	cfg, err := config.LoadConfig("../../../config/config_tron.yml")
+	cfg, err := config.LoadConfig("../../../config/config_tron.yaml")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "TestMain: cannot load config/config_tron.yml: %v\n", err)
+		fmt.Fprintf(os.Stderr, "TestMain: cannot load config/config_tron.yaml: %v\n", err)
 		_ = os.RemoveAll(storeDir)
 		os.Exit(1)
 	}

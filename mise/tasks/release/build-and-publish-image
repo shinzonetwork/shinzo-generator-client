@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#MISE description="Building a release image and pushing it to a specified registry."
+#USAGE flag "--registry <registry>" help="Registry path without a tag, e.g. ghcr.io/<owner>/<repo>" required=#true
+#USAGE flag "--tag <tag>" help="Full release tag, e.g. evm-v1.2.3; also baked in as VERSION" required=#true
+#USAGE flag "--adapter <adapter>" help="Adapter name, e.g. evm; names the floating <adapter>-latest tag" required=#true
+#USAGE flag "--config <path>" help="Adapter default config staged into the image, e.g. config/config_tron.yaml" required=#true
+# The registry login is left to the caller: the credential never enters the
+# task and the same task works against any registry the caller is logged in
+# to. The immutable tag is pushed first so a failed push can never move
+# <adapter>-latest to an image that has no pin to roll back to.
+set -euo pipefail
+
+REGISTRY="${usage_registry:?}"
+TAG="${usage_tag:?}"
+ADAPTER="${usage_adapter:?}"
+CONFIG="${usage_config:?}"
+
+docker build \
+	-t "$REGISTRY:$TAG" \
+	-t "$REGISTRY:$ADAPTER-latest" \
+	--build-arg "VERSION=$TAG" \
+	--build-arg "ADAPTER=$ADAPTER" \
+	--build-arg "CONFIG=$CONFIG" \
+	.
+
+docker push "$REGISTRY:$TAG"
+docker push "$REGISTRY:$ADAPTER-latest"
+
+echo "✅ Pushed $REGISTRY:$TAG and $REGISTRY:$ADAPTER-latest"
