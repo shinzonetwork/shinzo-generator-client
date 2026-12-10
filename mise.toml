@@ -82,6 +82,14 @@ description = "Running the Solana integration tests."
 extends = "test:integration"
 vars = { chain = "solana" }  
 
+[tasks.test-integration]
+description = "Running all mock integration tests."
+run = [
+    { task = "evm-integration" },
+    { task = "tron-integration" },
+    { task = "bitcoin-integration" }
+]
+
 [task_templates."test:golden"]
 vars = { test = "TestGoldenTypedPath/ethereum" } 
 run = "go test -tags=integration ./golden/... -run {{ vars.test }} -count=1 -v"
@@ -227,17 +235,28 @@ description = "Running Solana live tests"
 extends = "test:live"
 vars = { chain = "solana", timeout = "400s" }
 
+[tasks.test-live] 
+description = "Running all live tests."
+run = [
+    { task = "ethereum-live-test" }, 
+    { task = "bsc-live-test" }, 
+    { task = "tron-live-test" }, 
+    { task = "bitcoin-live-test" },
+    { task = "solana-live-test" }
+]
+
 [tasks.ethereum-test]
 description = "Running all Ethereum-related test suites."
-depends = ["test-unit", "evm-integration", "ethereum-golden"]
+depends = ["test-unit", "ethereum-live-test", "evm-integration", "ethereum-golden"]
 
 [tasks.test]
 description = "Running all test suites (besides replay) for all chains."
 run = [
     { task = "test-unit"}, 
-    { tasks = ["evm-integration", "tron-integration", "bitcoin-integration", "solana-integration"] }, 
-    { tasks = ["ethereum-live-test", "bsc-live-test", "tron-live-test", "bitcoin-live-test", "solana-live-test"] }, 
-    { tasks = ["ethereum-golden", "tron-golden", "bitcoin-golden", "solana-golden"]}
+    { task = "test-integration" }, 
+    { task = "test-live" }, 
+    { task = "golden" },
+    { task = "replay-scrub-guards" }
 ]
 
 # Binary building tasks & templates
@@ -298,7 +317,7 @@ vars = { config = "./config/config_bsc.yaml" }
 [tasks.tron-start]
 description = "Starting Tron generator binary."
 extends = "generator:start"
-vars = { adapter = "tron", config = "./config/config_tron.yml" }
+vars = { adapter = "tron", config = "./config/config_tron.yaml" }
 
 [tasks.bitcoin-start]
 description = "Starting Bitcoin generator binary."

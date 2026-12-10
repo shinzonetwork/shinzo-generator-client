@@ -155,7 +155,7 @@ make tron-live-test
 endpoint (Nile testnet or TronGrid mainnet): it waits for 3 real blocks,
 asserts block and transaction field integrity, and checks one signed
 BlockSignature doc per stored block. Like the Ethereum suite, it boots the
-bundled `config/config_tron.yml` through the standard config loader, so the
+bundled `config/config_tron.yaml` through the standard config loader, so the
 `CHAIN_*` and `TRON_*` environment overrides all apply: `CHAIN_NETWORK`
 (`Mainnet` by default, also `Nile` and `Shasta`) drives the collection names
 (`Tron__Nile`), and the fetcher refuses to connect when the endpoint's
