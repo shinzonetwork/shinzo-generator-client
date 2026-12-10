@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+#MISE description="Checking if a binary is already released  with this version or a newer one."
+# Release names are monotonic per adapter: a version is released for an
+# adapter at most once, and never below one that is already out, because
+# rebuilding an old version would replace image tags that serve as
+# immutable rollback pins and move <adapter>-latest backwards for
+# Watchtower. This task is the gate and refuses when, for a checked
+# adapter,
+#
+#   - the <adapter>-v<semver> git tag already exists on origin, or
+#   - a newer release is already published for the adapter.
+#
+# The argument is either a unified version (v1.2.3, checked for every
+# adapter) or a full single-adapter tag (evm-v1.2.3, checked for that
+# adapter only), matching the two tag shapes of the release system.
+#
+# A unified release leaves no per-adapter git tag: the per-adapter name
+# lives on as the image tag and the version baked into the binary, while
+# the git tag stays v<semver>. The published history of an adapter is
+# therefore its own <adapter>-v* tags plus every v<digits> tag, since a
+# unified release publishes every adapter.
+#
+# The check runs in the meta job rather than in each matrix cell: per cell,
+# one already released adapter would not stop the others from publishing,
+# leaving images for half a release with no v<semver> GitHub Release. Only
+# git tags are checked here; the registry check happens in
+# release:build-and-publish-image right before it pushes, where the caller
+# is logged in.
+#
+# Usage: mise run release:validate-unreleased v1.2.3
+#        mise run release:validate-unreleased evm-v1.2.3
+set -euo pipefail
+
+TAG="${1:?usage: mise run release:validate-unreleased v1.2.3 (every adapter) or evm-v1.2.3 (one adapter)}"
+
+# Same query as release:validate-tag: tracked source dirs under
+# cmd/block_poster, shared internal packages excluded. Guarded because BSD
+# xargs runs dirname even with no input, and a broken git state must
+# surface as an explicit error, not tool noise.
+adapter_dirs="$(git ls-files -- ./cmd/block_poster ':(exclude)cmd/block_poster/internal/' | xargs -n1 dirname | sort -u || true)"
+if [ -z "$adapter_dirs" ]; then
+	echo "ERROR: no adapters found under cmd/block_poster; nothing to release" >&2
+	exit 1
+fi
+
+adapters=()
+while IFS= read -r dir; do
+	adapters+=("${dir#cmd/block_poster/}")
+done <<< "$adapter_dirs"
+
+# A bare version checks every adapter; an <adapter>-v<semver> tag narrows
+# the check to that adapter. Recognizing the prefix from the tracked
+# adapter list also catches a typo like foo-v1.2.3 instead of silently
+# composing a tag nobody could ever have pushed.
+SCOPE=""
+VERSION=""
+case "$TAG" in
+	v[0-9]*) VERSION="$TAG" ;;
+	*)
+		for candidate in "${adapters[@]}"; do
+			if [ "${TAG#"$candidate"-v}" != "$TAG" ]; then
+				SCOPE="$candidate"
+				VERSION="${TAG#"$candidate"-}"
+				break
+			fi
+		done
+		;;
+esac
+if [ -z "$VERSION" ]; then
+	echo "ERROR: '$TAG' is neither a unified version (v1.2.3) nor a tag of a known adapter (${adapters[*]})" >&2
+	exit 1
+fi
+
+# Shape only; semver details stay with release:validate-tag. Any prerelease
+# suffix is allowed so a single-adapter staged release can be checked too.
+if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+	echo "ERROR: '$VERSION' is not a v<MAJOR.MINOR.PATCH> version with an optional -prerelease" >&2
+	exit 1
+fi
+
+# One listing covers every adapter, so the remote is contacted once and a
+# broken remote or missing credentials is an error, never a pass.
+if ! tag_lines="$(git ls-remote --tags origin 2>/dev/null)"; then
+	echo "ERROR: git ls-remote failed; cannot check published releases against origin" >&2
+	exit 1
+fi
+# Peel lines of annotated tags end in ^{} and name the same tag, so they
+# collapse into their base name and the list holds one entry per tag.
+tag_names="$(printf '%s\n' "$tag_lines" | awk -F'\t' 'NF>=2 {sub(/^refs\/tags\//, "", $2); sub(/\^\{\}$/, "", $2); print $2}' | sort -u)"
+
+# version_gt A B: true when version A is greater than B, both
+# v<MAJOR.MINOR.PATCH> with an optional -<prerelease>. The numeric base
+# decides first; on equal bases a final release beats any prerelease of
+# the same base, so releasing the final after its rc is not a regression,
+# and two prereleases compare identifier by identifier, numerically when
+# both are numbers and lexically otherwise, which orders the stages used
+# here (alpha, beta, gamma, prerelease, rc) and their sequence numbers.
+version_gt() {
+	a_base="${1%%-*}"; a_pre=""
+	case "$1" in *-*) a_pre="${1#*-}" ;; esac
+	b_base="${2%%-*}"; b_pre=""
+	case "$2" in *-*) b_pre="${2#*-}" ;; esac
+	if [ "$a_base" != "$b_base" ]; then
+		if base_gt "$a_base" "$b_base"; then return 0; else return 1; fi
+	fi
+	if [ -z "$a_pre" ] && [ -n "$b_pre" ]; then return 0; fi
+	if [ -n "$a_pre" ] && [ -z "$b_pre" ]; then return 1; fi
+	if [ -z "$a_pre" ]; then return 1; fi
+	pre_gt "$a_pre" "$b_pre"
+}
+
+base_gt() {
+	IFS=. read -r a1 a2 a3 <<< "${1#v}"
+	IFS=. read -r b1 b2 b3 <<< "${2#v}"
+	if [ "${a1:-0}" -gt "${b1:-0}" ]; then return 0; fi
+	if [ "${a1:-0}" -lt "${b1:-0}" ]; then return 1; fi
+	if [ "${a2:-0}" -gt "${b2:-0}" ]; then return 0; fi
+	if [ "${a2:-0}" -lt "${b2:-0}" ]; then return 1; fi
+	if [ "${a3:-0}" -gt "${b3:-0}" ]; then return 0; fi
+	if [ "${a3:-0}" -lt "${b3:-0}" ]; then return 1; fi
+	return 1
+}
+
+pre_gt() {
+	a="$1"; b="$2"
+	while :; do
+		a_id="${a%%.*}"; b_id="${b%%.*}"
+		if [ "$a_id" = "$b_id" ]; then
+			if [ "$a_id" = "$a" ] && [ "$b_id" = "$b" ]; then return 1; fi
+			if [ "$a_id" = "$a" ]; then return 1; fi
+			if [ "$b_id" = "$b" ]; then return 0; fi
+			a="${a#*.}"; b="${b#*.}"
+			continue
+		fi
+		case "$a_id$b_id" in
+			*[!0-9]*) ;;
+			*)
+				if [ "$a_id" -gt "$b_id" ]; then return 0; fi
+				if [ "$a_id" -lt "$b_id" ]; then return 1; fi
+				;;
+		esac
+		if [[ "$a_id" > "$b_id" ]]; then return 0; else return 1; fi
+	done
+}
+
+conflicts=()
+while IFS= read -r dir; do
+	adapter="${dir#cmd/block_poster/}"
+	if [ -n "$SCOPE" ] && [ "$adapter" != "$SCOPE" ]; then
+		continue
+	fi
+
+	# The newest version ever published for this adapter: its own tags plus
+	# the unified ones. An equality never wins the maximum, so the trigger
+	# tag of the unified release being checked does not count against
+	# itself.
+	exact_exists=0
+	newest=""
+	while IFS= read -r t; do
+		case "$t" in
+			"$adapter-$VERSION") exact_exists=1 ;;
+		esac
+		case "$t" in
+			"$adapter-"v[0-9]*) ver="${t#"$adapter-"}" ;;
+			v[0-9]*)            ver="$t" ;;
+			*)                  continue ;;
+		esac
+		if [ -z "$newest" ] || version_gt "$ver" "$newest"; then
+			newest="$ver"
+		fi
+	done <<< "$tag_names"
+
+	tag="$adapter-$VERSION"
+	if [ "$exact_exists" -eq 1 ]; then
+		conflicts+=("$tag: git tag already exists")
+	elif [ -n "$newest" ] && version_gt "$newest" "$VERSION"; then
+		conflicts+=("$adapter: a newer release is already published ($newest); the version should be higher, not lower")
+	fi
+done <<< "$adapter_dirs"
+
+if [ "${#conflicts[@]}" -gt 0 ]; then
+	if [ -n "$SCOPE" ]; then
+		echo "ERROR: $VERSION cannot be released for $SCOPE:" >&2
+	else
+		echo "ERROR: $VERSION cannot be released for every adapter:" >&2
+	fi
+	for conflict in "${conflicts[@]}"; do
+		echo "  - $conflict" >&2
+	done
+	echo "Image tags and <adapter>-latest pins are immutable; release a higher version instead." >&2
+	exit 1
+fi
+
+if [ -n "$SCOPE" ]; then
+	echo "ok: $SCOPE has no release at or above $VERSION"
+else
+	echo "ok: no adapter has a release at or above $VERSION"
+fi

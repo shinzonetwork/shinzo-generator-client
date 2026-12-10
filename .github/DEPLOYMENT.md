@@ -16,21 +16,33 @@ Releases publish only from version tags. Pushes to `main` run the CI test workfl
 
 ### Tag format
 
-Release tags carry one independent version line per chain adapter family:
+Two tag shapes trigger a release, both carrying one version line:
 
 ```
-<adapter>-v<MAJOR.MINOR.PATCH>[-prerelease]
+<adapter>-v<MAJOR.MINOR.PATCH>[-prerelease]     releases one adapter  (release.yml)
+v<MAJOR.MINOR.PATCH>[-<stage>[.<N>]]            releases every adapter (release-all.yml)
 ```
 
-Examples: `evm-v1.2.3`, `tron-v0.4.1-rc.1`.
+`<stage>` is one of `alpha`, `beta`, `gamma`, `prerelease` or `rc`, and the `.<N>` sequence is optional for each, so `v1.0.0-beta` and `v1.0.0-rc.2` are both unified tags.
 
-- The adapter must have a tracked source dir under `cmd/block_poster/` and a tracked default config at `config/config_<adapter>.yaml` (`config/config.yaml` for `evm`). The validator derives both from git, so a new adapter becomes valid as soon as its source dir and config land, with no edit to the Dockerfile or the workflow.
-- The version must be semver with an optional prerelease suffix. Build metadata (`+build.1`) is rejected because it would leak into image tags.
+Examples: `evm-v1.2.3` and `tron-v0.4.1-rc.1` release a single adapter; `v1.2.3` releases all of them, each under its own `<adapter>-v<semver>` image tag, with one GitHub Release named `v1.2.3` holding every binary.
+
+- The adapter must have a tracked source dir under `cmd/block_poster/`, a tracked default config at `config/config_<adapter>.yaml` (`config/config.yaml` for `evm`) and a `<adapter>-build` task in `mise.toml`. The source dir and config are derived from git, so a new adapter needs no edit to the Dockerfile or the workflow, only its build task; the unified release picks it up because its adapter matrix is derived at run time by `mise run release:list-adapters`, which refuses to release an adapter without a build task. The test workflow runs the same check on every pull request, so an incomplete adapter fails CI long before a release tag.
+- The version must be semver with an optional prerelease suffix. Build metadata (`+build.1`) is rejected because it would leak into image tags. A prerelease suffix also marks the unified GitHub Release as a prerelease.
+- A unified tag allows only the five staged suffixes above. The trigger filter is `v*`, which also matches the retired `v<semver>-<chain>-<network>` style (`v0.7.2-ethereum-mainnet`), and a chain-network suffix is a valid semver prerelease, so `release:validate-unified-tag` rejects any other suffix in the `meta` job before anything is built. Single-adapter tags keep the free-form prerelease because their adapter is already in the name.
 - Validate before pushing:
 
 ```bash
 mise run release:validate-tag evm-v1.2.3
 # no argument validates the tag pointing at HEAD
+mise run release:validate-unified-tag v1.2.3
+# checks the unified tag shape and its allowed suffixes
+mise run release:list-adapters v1.2.3
+# shows which adapters a unified tag would release
+mise run release:validate-unreleased v1.2.3
+# fails when any adapter has already released this version or a newer one
+mise run release:validate-unreleased evm-v1.2.3
+# a full tag narrows the check to that adapter
 ```
 
 ### Publish
@@ -44,10 +56,16 @@ The workflow then:
 
 1. Compiles all generator binaries as a smoke check.
 2. Validates the tag and fails fast with all reasons listed at once.
-3. Builds `block_poster_<adapter>` with `VERSION=<tag>` injected via ldflags (the shallow CI checkout cannot resolve the pushed tag with `git describe`), then greps the binary for the tag to assert the injection end to end.
+3. Asserts the version is unreleased and not lower than an already published one, so a release never moves an adapter's images or `<adapter>-latest` pin backwards.
+4. Builds `block_poster_<adapter>` with `VERSION=<tag>` injected via ldflags (the shallow CI checkout cannot resolve the pushed tag with `git describe`), then greps the binary for the tag to assert the injection end to end.
+5. Logs in to GHCR with the built-in `GITHUB_TOKEN`, then runs `mise run release:build-and-publish-image --registry <registry path> --tag <tag> --adapter <adapter> --config <config path>` in the same step.
+6. The task refuses to publish when the immutable `:<tag>` already exists, then builds the image with `--build-arg VERSION`, `--build-arg ADAPTER` and `--build-arg CONFIG` (the Dockerfile compiles `./cmd/block_poster/<adapter>` and stages `CONFIG` as `config/config.yaml`, so the container command stays adapter-agnostic; local builds may omit CONFIG, in which case the Dockerfile derives `config/config_<adapter>.yaml` by the same convention the validator uses), then pushes `:<tag>` and `:<adapter>-latest` to GHCR.
+7. Creates the GitHub Release with the `block_poster_<adapter>` binary attached.
 4. Logs in to GHCR with the built-in `GITHUB_TOKEN`, then runs `mise run release:build-and-publish-image --registry <registry path> --tag <tag> --adapter <adapter> --config <config path>` in the same step.
-5. The task builds the image with `--build-arg VERSION`, `--build-arg ADAPTER` and `--build-arg CONFIG` (the Dockerfile compiles `./cmd/block_poster/<adapter>` and stages `CONFIG` as `config/config.yaml`, so the container command stays adapter-agnostic; local builds may omit CONFIG, in which case the Dockerfile derives `config/config_<adapter>.yaml` by the same convention the validator uses), then pushes `:<tag>` and `:<adapter>-latest` to GHCR.
+5. The task refuses to publish when the immutable `:<tag>` already exists then builds the image with `--build-arg VERSION`, `--build-arg ADAPTER` and `--build-arg CONFIG` (the Dockerfile compiles `./cmd/block_poster/<adapter>` and stages `CONFIG` as `config/config.yaml`, so the container command stays adapter-agnostic; local builds may omit CONFIG, in which case the Dockerfile derives `config/config_<adapter>.yaml` by the same convention the validator uses), then pushes `:<tag>` and `:<adapter>-latest` to GHCR.
 6. Creates the GitHub Release with the `block_poster_<adapter>` binary attached.
+
+Releasing every adapter at once works the same way from `v<semver>`: a `meta` job lists the releasable adapters with `mise run release:list-adapters` and runs `mise run release:validate-unreleased` so a version that any adapter has already released, or that is lower than one, fails before anything is built, a matrix job builds and pushes one image per adapter with the same tasks as above, and a final `publish` job collects the binaries and creates one GitHub Release named `v<semver>` with all of them attached. No per-adapter git tags are created: the `<adapter>-v<semver>` name lives on as the image tag and the version baked into each binary, while the git tag stays `v<semver>`. One broken adapter does not cancel the others (`fail-fast: false`); 
 
 ### Image tags
 
@@ -56,7 +74,7 @@ The workflow then:
 | `ghcr.io/shinzonetwork/shinzo-generator-client:<adapter>-v<semver>` | Immutable pin for a specific release (rollback) |
 | `ghcr.io/shinzonetwork/shinzo-generator-client:<adapter>-latest` | Floating, moved on every release of that adapter (Watchtower watches this) |
 
-Each image contains the adapter binary plus that adapter's default config.
+Each image contains the adapter binary plus that adapter's default config. A published `<adapter>-v<semver>` tag is never replaced, and a release is never published below one that exists: `release:validate-unreleased` checks the git tags (its own and the unified ones, in `meta` for unified releases) and rejects both an existing version and a lower one, the build task refuses to push over an existing image tag, and only a rerun of the same Actions run may push again.
 
 > Old per-chain tags (`:v0.6.4-ethereum-mainnet`, `:ethereum-mainnet-latest`) are no longer published. Pin a release with its tag, e.g. `:evm-v1.2.3`.
 

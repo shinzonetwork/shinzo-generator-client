@@ -1,4 +1,4 @@
-name: Release
+name: Release Single Binary
 
 on:
   push:
@@ -43,6 +43,9 @@ jobs:
         id: meta
         run: mise run release:validate-tag "${{ github.ref_name }}"
 
+      - name: Check that the release tag version is latest and unreleased
+        run: mise run release:validate-unreleased "${{ github.ref_name }}"
+      
       - name: Build generator binary
         run: mise run ${{ steps.meta.outputs.adapter }}-build
         env:
@@ -66,6 +69,7 @@ jobs:
             --registry "ghcr.io/${{ github.repository }}" \
             --tag "${{ github.ref_name }}" \
             --adapter "${{ steps.meta.outputs.adapter }}" \
+            ${{ github.run_attempt > 1 && '--allow-republish' || '' }} \
             --config "${{ steps.meta.outputs.config }}"
 
       - name: Create GitHub Release
