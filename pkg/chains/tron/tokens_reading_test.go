@@ -230,8 +230,8 @@ func TestTokenReader_Keep(t *testing.T) {
 	assert.Equal(t, []int64{11, 12}, slices.Sorted(maps.Keys(r.outcomes)))
 }
 
-// The client simulates a contract creation from the zero address, and a call without a result fails with the node's
-// message.
+// The client simulates a contract creation from the zero address, and a call without a result, or one the node marks
+// FAILED, fails with the node's message.
 func TestClient_CallFinalState(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -239,8 +239,9 @@ func TestClient_CallFinalState(t *testing.T) {
 		want     []byte
 		wantErr  string
 	}{
-		"a result": {`{"result":{"result":true},"constant_result":["0a0b"]}`, []byte{0x0a, 0x0b}, ""},
+		"a result": {`{"result":{"result":true},"constant_result":["0a0b"],"transaction":{"ret":[{}]}}`, []byte{0x0a, 0x0b}, ""},
 		"a revert": {`{"result":{"result":true,"message":"` + hex.EncodeToString([]byte("REVERT opcode executed")) + `"},"constant_result":[""]}`, nil, "REVERT opcode executed"},
+		"reverted": {`{"result":{"result":true,"message":"` + hex.EncodeToString([]byte("REVERT opcode executed")) + `"},"constant_result":["0a0b"],"transaction":{"ret":[{"ret":"FAILED"}]}}`, nil, "reports it failed REVERT opcode executed"},
 		"no list":  {`{"result":{"code":"CONTRACT_VALIDATE_ERROR"}}`, nil, "returned nothing"},
 		"failed":   {`{"result":{"result":false},"constant_result":["0a0b"]}`, nil, "reports it failed"},
 		"not hex":  {`{"result":{"result":true},"constant_result":["0x0a"]}`, nil, "invalid byte"},

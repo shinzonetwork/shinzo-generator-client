@@ -171,6 +171,11 @@ func (c *Client) CallFinalState(ctx context.Context, code []byte) ([]byte, error
 			Message string `json:"message"`
 		} `json:"result"`
 		ConstantResult []string `json:"constant_result"`
+		Transaction    struct {
+			Ret []struct {
+				Ret string `json:"ret"`
+			} `json:"ret"`
+		} `json:"transaction"`
 	}
 	if err := c.decodeResponse(ctx, methodSolidityTriggerConstant, endpointSolidityTriggerConstant, data, &answer); err != nil {
 		return nil, err
@@ -179,7 +184,8 @@ func (c *Client) CallFinalState(ctx context.Context, code []byte) ([]byte, error
 	if len(answer.ConstantResult) != 1 || answer.ConstantResult[0] == "" {
 		return nil, fmt.Errorf("%w: it returned nothing %s", errCallFailed, message)
 	}
-	if !answer.Result.Result {
+	// A reverted call still answers result true with its revert data; only the transaction's ret says FAILED.
+	if !answer.Result.Result || (len(answer.Transaction.Ret) > 0 && answer.Transaction.Ret[0].Ret == "FAILED") {
 		return nil, fmt.Errorf("%w: the node reports it failed %s", errCallFailed, message)
 	}
 	values, err := hex.DecodeString(answer.ConstantResult[0])
