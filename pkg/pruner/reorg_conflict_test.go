@@ -1,16 +1,17 @@
 package pruner
 
-// reorg_conflict_test.go races a real prune cycle against a real reorg
-// rollback on the same store, with no seams on either side. The rollback
-// deletes per document in short point transactions while the cycle hard-purges
-// the drained heights in 8-doc chunks, so the two genuinely interleave on the
-// same collections: the purge takes the collection write lock per chunk, the
-// rollback takes the collection read lock per delete, and each waits at most
-// for the other's current unit. This is a concurrency smoke test: it proves
-// the two paths run concurrently without deadlocking and finish with truthful
-// accounting. It does not reproduce the conflict that motivated the per-docID
-// rollback, which needed a large store and a long overlap. The bitcoin
-// adapter is used because the property under test is adapter-independent.
+// reorg_conflict_test.go is the regression test for the prune-vs-rollback
+// transaction conflict. It races a real prune cycle against a real reorg
+// rollback on the same store, with no seams on either side. A rollback built
+// on DeleteDocumentsWithFilter scans the collection inside one long
+// transaction per chunk, overlaps the cycle's read sets and fails here with
+// "transaction conflict. Please retry"; the per-doc rollback deletes per
+// document in short point transactions, finishes while the cycle is still
+// working, and keeps the accounting truthful. On the same collections the
+// purge takes the collection write lock per chunk, the rollback the
+// collection read lock per delete, and each waits at most for the other's
+// current unit. The bitcoin adapter is used because the property under test
+// is adapter-independent.
 
 import (
 	"context"
@@ -31,11 +32,13 @@ import (
 // it if the cycle ever finishes before the rollback.
 const raceHeights = 120
 
-// TestReorgRollbackDuringPurge runs a counted queue drain and a rollback of a
-// retained-height orphan at the same time and requires the rollback to finish
-// while the purge is still working: point deletes must not wait for a whole
-// cycle. Both paths must then leave the store consistent and the accounting
-// exact.
+// TestReorgRollbackDuringPurge guards the per-docID rollback: against a
+// filter-based rollback it fails with a transaction conflict on the purged
+// collection, and with per-doc deletes it passes. A counted queue drain and a
+// rollback of a retained-height orphan run at the same time and the rollback
+// must finish while the purge is still working: point deletes must not wait
+// for a whole cycle. Both paths must then leave the store consistent and the
+// accounting exact.
 func TestReorgRollbackDuringPurge(t *testing.T) {
 	logger.InitConsoleOnly(true)
 
