@@ -8,6 +8,14 @@ chain:
   network: "Mainnet"     # Network name: Mainnet, Nile, or Shasta (env: CHAIN_NETWORK); Connect pins the endpoint's genesis block to it
   chain_id: 728126428    # TIP-950 Tron Chain ID  (env: CHAIN_ID)
   adapter: "tron"        # Chain adapter (env: CHAIN_ADAPTER)
+  mode: "full"           # full: blocks, transactions, logs and internal transfers; tokens: raw headers, each token's Evidence, supply readings every state_capture_interval blocks and the signed statement (env: CHAIN_MODE)
+  # tokens:              # tokens mode: each token's contract address as 20 bytes of hex, without Tron's 41 prefix
+  #   - address: "a614f803b6fd780986a42c78ec9c7f77e6ded13c"   # (env: CHAIN_TOKENS, comma-separated, each address followed by a colon; it replaces this list and is refused when this list names wallets)
+  #     wallets: ["..."]   # addresses in the same form whose balances are read with the supply; every generator of a chain must list the same ones
+  # state_capture_interval: N  # tokens mode: blocks between supply readings, at least 1 (env: CHAIN_STATE_CAPTURE_INTERVAL)
+  # finalized_poll_interval_ms: N  # tokens mode: milliseconds between polls of the final height; unset or 0 means 1000 (env: CHAIN_FINALIZED_POLL_INTERVAL_MS)
+  # tokens mode refuses to start unless tron.grpc_url is set, snapshot.enabled is false, defradb.p2p.accept_incoming is false, indexer.start_height is above 0, pruner.max_blocks is at least twice indexer.concurrent_blocks, and the node identity's key is secp256k1
+  # tokens mode: a node answers contract reads for its newest final block only, so a block gets its supply reading only when it is indexed while it is that block. With tron.grpc_url more than indexer.concurrent_blocks blocks behind the wallet API, nearly every reading is missed
   hub: "testnet.shinzo.network"
 defradb:
   url: "http://localhost:9181"  # Empty = embedded DefraDB

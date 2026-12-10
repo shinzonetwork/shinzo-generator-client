@@ -37,11 +37,17 @@ type TokensBundle struct {
 	Header       codectron.Header
 	Transactions [][]byte
 	Receipts     []*TransactionInfo // in the order of Transactions
+	Readings     []TokenReading     // one per listed token at a capture height whose read succeeded
 }
 
 // fetchFinalBlock reads the final block at height and its receipts, and checks
-// that the block is the one its header commits to.
+// that the block is the one its header commits to. At a capture height it reads
+// the tokens first, while height is still the newest final block.
 func (f *Fetcher) fetchFinalBlock(ctx context.Context, height int64) (*TokensBundle, error) {
+	reading, err := f.reader.readAt(ctx, height)
+	if err != nil {
+		return nil, err
+	}
 	block, err := f.final.GetFinalBlock(ctx, height)
 	if errors.Is(err, errUnknownFinalBlock) {
 		return nil, markBehind(ctx, height, err, f.grpcFinalHeight)
@@ -73,6 +79,13 @@ func (f *Fetcher) fetchFinalBlock(ctx context.Context, height int64) (*TokensBun
 		}
 		return nil, err
 	}
+	if len(reading.tokens) > 0 && reading.parent != bundle.Header.ParentID {
+		// Keeping the outcome without tokens stops a later fetch of the block from counting the miss again.
+		f.reader.keep(height, blockReading{})
+		f.reader.miss(ctx, height, fmt.Errorf("%w: its parent is %s", errOtherBlock, reading.parent))
+		return &bundle, nil
+	}
+	bundle.Readings = reading.tokens
 	return &bundle, nil
 }
 

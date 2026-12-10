@@ -42,6 +42,14 @@ var (
 	// of at most 32 bytes.
 	ErrInvalidSupplySlot = errors.New("chain.tokens supply_slot must be a 0x-prefixed hex storage slot of at most 32 bytes")
 
+	// ErrTokenKeyNotRead is returned for a chain.tokens key the chain's adapter does not read:
+	// supply_slot on tron, wallets on evm.
+	ErrTokenKeyNotRead = errors.New("the chain's adapter does not read this token key")
+
+	// ErrDuplicateWallet is returned when a token lists one wallet twice, in either letter case, with or
+	// without 0x.
+	ErrDuplicateWallet = errors.New("a token lists a wallet twice")
+
 	// ErrInvalidStateCaptureInterval is returned in tokens mode when chain.state_capture_interval is below 1.
 	ErrInvalidStateCaptureInterval = errors.New("chain.state_capture_interval must be at least 1 in tokens mode")
 
@@ -51,6 +59,10 @@ var (
 
 	// ErrInvalidChainTokensEnv is returned for a CHAIN_TOKENS entry that is not address:supply_slot.
 	ErrInvalidChainTokensEnv = errors.New("CHAIN_TOKENS entries must be address:supply_slot")
+
+	// ErrChainTokensEnvDropsWallets is returned when CHAIN_TOKENS is set and the config file's chain.tokens list
+	// wallets, which CHAIN_TOKENS cannot express.
+	ErrChainTokensEnvDropsWallets = errors.New("CHAIN_TOKENS cannot list wallets, so it cannot replace chain.tokens that list some")
 
 	// ErrSnapshotsInTokensMode is returned when snapshots are enabled in tokens mode, whose schema has
 	// no SnapshotSignature table to sign them in.
@@ -179,15 +191,17 @@ type ChainConfig struct {
 	Hub                     string  `yaml:"hub"`                        // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
 	Adapter                 string  `yaml:"adapter"`                    // chain adapter: "evm" (default), "tron" , or "bitcoin". Future: "cosmos", etc. (env: CHAIN_ADAPTER)
 	Mode                    string  `yaml:"mode"`                       // the chain mode; empty means ChainModeFull (env: CHAIN_MODE)
-	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: each token's address and supply slot (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated)
+	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: the tokens to track (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated; the slot is empty on tron)
 	StateCaptureInterval    int64   `yaml:"state_capture_interval"`     // tokens mode: blocks between total-supply captures, at least 1 (env: CHAIN_STATE_CAPTURE_INTERVAL)
 	FinalizedPollIntervalMs int64   `yaml:"finalized_poll_interval_ms"` // tokens mode: milliseconds between finalized-height polls once dispatch has reached that height; 0 means 1 s (env: CHAIN_FINALIZED_POLL_INTERVAL_MS)
 }
 
-// Token is one chain.tokens entry: a token contract and the slot holding its total supply.
+// Token is one chain.tokens entry. Addresses are 20 bytes of hex, either case, with or without 0x; a
+// Tron address is without its 41 prefix.
 type Token struct {
-	Address    string `yaml:"address"`     // the contract's 20-byte hex address, either case, with or without 0x
-	SupplySlot string `yaml:"supply_slot"` // the storage slot of the token's total supply, 0x-prefixed hex
+	Address    string   `yaml:"address"`     // the contract's address
+	SupplySlot string   `yaml:"supply_slot"` // evm: the storage slot of the token's total supply, 0x-prefixed hex
+	Wallets    []string `yaml:"wallets"`     // tron: the addresses whose balances are read with the total supply
 }
 
 // GethConfig represents Geth node configuration.
@@ -443,6 +457,9 @@ func validateConfig(cfg *Config) error {
 	if cfg.Chain.Adapter == TronChainAdapter && strings.TrimSpace(cfg.Tron.NodeURL) == "" {
 		return fmt.Errorf("tron adapter requires a non-empty tron.node_url (env: TRON_RPC_URL)")
 	}
+	if cfg.Chain.Adapter == TronChainAdapter && cfg.Chain.Mode == ChainModeTokens && strings.TrimSpace(cfg.Tron.GRPCURL) == "" {
+		return fmt.Errorf("tron adapter requires a non-empty tron.grpc_url in tokens mode (env: TRON_GRPC_URL)")
+	}
 	if cfg.Chain.Adapter == BitcoinAdapter {
 		if err := validateBitcoinConfig(&cfg.Bitcoin); err != nil {
 			return err
@@ -555,8 +572,8 @@ func validateChainMode(c ChainConfig) error {
 			return fmt.Errorf("chain.finalized_poll_interval_ms: %w", ErrTokenKeyInFullMode)
 		}
 	case ChainModeTokens:
-		if c.Adapter != DefaultChainAdapter {
-			return fmt.Errorf("%w: tokens mode runs only with the %s adapter, got %q", ErrInvalidChainMode, DefaultChainAdapter, c.Adapter)
+		if !SupportsTokensMode(c.Adapter) {
+			return fmt.Errorf("%w: the %q adapter has no tokens mode", ErrInvalidChainMode, c.Adapter)
 		}
 		if len(c.Tokens) == 0 {
 			return ErrNoTokens
@@ -571,8 +588,8 @@ func validateChainMode(c ChainConfig) error {
 				return fmt.Errorf("%w: %q", ErrDuplicateToken, t.Address)
 			}
 			seen[addr] = true
-			if _, err := codecevm.ParseStorageKey(t.SupplySlot); err != nil {
-				return fmt.Errorf("%w: token %s: %w", ErrInvalidSupplySlot, t.Address, err)
+			if err := validateToken(c.Adapter, t); err != nil {
+				return fmt.Errorf("token %s: %w", t.Address, err)
 			}
 		}
 		if c.StateCaptureInterval < 1 {
@@ -583,6 +600,44 @@ func validateChainMode(c ChainConfig) error {
 		}
 	default:
 		return fmt.Errorf("%w: got %q", ErrInvalidChainMode, c.Mode)
+	}
+	return nil
+}
+
+// SupportsTokensMode reports whether adapter can run in tokens mode.
+func SupportsTokensMode(adapter string) bool {
+	return adapter == DefaultChainAdapter || adapter == TronChainAdapter
+}
+
+// validateToken checks the keys adapter reads a token's supply with: the proven storage slot on evm,
+// and on tron, which proves no storage, the wallets read along with the supply.
+func validateToken(adapter string, t Token) error {
+	if adapter == TronChainAdapter {
+		if t.SupplySlot != "" {
+			return fmt.Errorf("supply_slot: %w", ErrTokenKeyNotRead)
+		}
+		return validateWallets(t.Wallets)
+	}
+	if len(t.Wallets) > 0 {
+		return fmt.Errorf("wallets: %w", ErrTokenKeyNotRead)
+	}
+	if _, err := codecevm.ParseStorageKey(t.SupplySlot); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidSupplySlot, err)
+	}
+	return nil
+}
+
+func validateWallets(wallets []string) error {
+	seen := make(map[string]bool, len(wallets))
+	for _, w := range wallets {
+		wallet, err := ContractAddress(w)
+		if err != nil {
+			return err
+		}
+		if seen[wallet] {
+			return fmt.Errorf("%w: %q", ErrDuplicateWallet, w)
+		}
+		seen[wallet] = true
 	}
 	return nil
 }
@@ -799,6 +854,11 @@ func applyTokensEnvOverrides(cfg *Config) error {
 		cfg.Chain.Mode = mode
 	}
 	if raw := os.Getenv("CHAIN_TOKENS"); raw != "" {
+		for _, t := range cfg.Chain.Tokens {
+			if len(t.Wallets) > 0 {
+				return fmt.Errorf("%w: token %q", ErrChainTokensEnvDropsWallets, t.Address)
+			}
+		}
 		var tokens []Token
 		for entry := range strings.SplitSeq(raw, ",") {
 			address, slot, ok := strings.Cut(entry, ":")

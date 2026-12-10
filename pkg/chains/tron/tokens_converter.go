@@ -41,6 +41,10 @@ func (c *Converter) convertTokens(bundle *TokensBundle) (chains.ConversionResult
 	if err != nil {
 		return chains.ConversionResult{}, fmt.Errorf("converter: block %d evidence: %w", header.Number, err)
 	}
+	captureDocs, captures, err := buildCaptures(bundle)
+	if err != nil {
+		return chains.ConversionResult{}, fmt.Errorf("converter: block %d readings: %w", header.Number, err)
+	}
 	encoded, err := statement.Statement{
 		Chain:        chain,
 		Number:       header.Number,
@@ -54,6 +58,7 @@ func (c *Converter) convertTokens(bundle *TokensBundle) (chains.ConversionResult
 		HeaderHash:   sha256.Sum256(bundle.RawHeader),
 		Items:        uint64(len(bundle.Transactions)),
 		Claims:       claims,
+		Captures:     captures,
 	}.Encode()
 	if err != nil {
 		return chains.ConversionResult{}, fmt.Errorf("converter: block %d statement: %w", header.Number, err)
@@ -77,6 +82,7 @@ func (c *Converter) convertTokens(bundle *TokensBundle) (chains.ConversionResult
 			},
 			{
 				Collection:    c.collections.StateCapture,
+				Docs:          captureDocs,
 				BatchSize:     c.maxDocsPerTxn(),
 				BlockNumField: constants.BlockNumberFieldName,
 			},
@@ -159,6 +165,28 @@ func buildEvidence(bundle *TokensBundle, tokens []string) ([]map[string]any, []s
 		})
 	}
 	return docs, claims, nil
+}
+
+// buildCaptures returns a StateCapture document and a statement capture for
+// each of the bundle's readings.
+func buildCaptures(bundle *TokensBundle) ([]map[string]any, []statement.Capture, error) {
+	var docs []map[string]any
+	var captures []statement.Capture
+	for _, r := range bundle.Readings {
+		encoded, err := r.Reading.Encode()
+		if err != nil {
+			return nil, nil, fmt.Errorf("token %s: %w", r.Asset, err)
+		}
+		captures = append(captures, statement.Capture{Asset: r.Asset, Value: r.Reading.Supply.String(), ProofHash: sha256.Sum256(encoded)})
+		docs = append(docs, map[string]any{
+			constants.BlockNumberFieldName: int64(bundle.Header.Number), //nolint:gosec // a block height fits in int64
+			constants.BlockHashFieldName:   bundle.Header.ID.Hex(),
+			AssetFieldName:                 r.Asset,
+			ValueFieldName:                 r.Reading.Supply.String(),
+			ProofFieldName:                 hex.EncodeToString(encoded),
+		})
+	}
+	return docs, captures, nil
 }
 
 // tokenRecords returns the records of the transactions that emitted a log from
