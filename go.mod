@@ -13,7 +13,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/libp2p/go-libp2p v0.48.0
 	github.com/multiformats/go-multihash v0.3.0
-	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261203212229-47c4cb3505fb
+	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261208195042-e3f45e8fcd8e
 	github.com/sourcenetwork/defradb v1.0.1-0.20261113181207-420496db48b5
 	github.com/sourcenetwork/immutable v0.3.0
 	github.com/stretchr/testify v1.12.1
