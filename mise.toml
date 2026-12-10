@@ -149,6 +149,11 @@ description = "Running Bitcoin replay test."
 extends = "test:replay"
 vars = { adapter = "bitcoin", test = "TestBitcoinReplayAcceptance", timeout = "60m" }
 
+[tasks.solana-replay]
+description = "Running Solana replay test."
+extends = "test:replay"
+vars = { adapter = "solana", test = "TestSolanaReplayAcceptance", timeout = "60m"}
+
 [tasks.tron-replay-scrub-guard]
 description = "Running Tron replay test scrub guard."
 extends = "test:replay"
@@ -159,11 +164,17 @@ description = "Running Bitcoin replay test scrub guard."
 extends = "test:replay"
 vars = { adapter = "bitcoin", test = "TestBitcoinReplayConfigKeepsSuiteKnobs", timeout = "10s" }
 
+[tasks.solana-replay-scrub-guard]
+description = "Running Solana replay test scrub guard."
+extends = "test:replay"
+vars = { adapter = "solana", test = "TestReplayConfigKeepsSuiteKnobs", timeout = "10s" }
+
 [tasks.replay-scrub-guards]
 description = "Running all replay test scrub guards."
 run = [ 
     { task = "tron-replay-scrub-guard" },
     { task = "bitcoin-replay-scrub-guard" },
+    { task = "solana-replay-scrub-guard" },
 ]
 
 [tasks.replay-fetch]
