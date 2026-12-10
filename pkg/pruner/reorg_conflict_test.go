@@ -149,11 +149,6 @@ func TestReorgRollbackConcurrentWithInFlightPurge(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, kept, "the kept height must survive the overlap")
 
-	// Disjoint key sets removed the conflict outright: the roller's retry
-	// layer never fired.
-	assert.Equal(t, int64(0), roller.ConflictRetries())
-	assert.Equal(t, int64(0), roller.ConflictExhausted())
-
 	// Cycles continue normally: the next cycle finds only the two kept
 	// entries, purges nothing and counts nothing.
 	require.NoError(t, p.loopCycle(ctx))

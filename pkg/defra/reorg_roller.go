@@ -87,14 +87,6 @@ type ReorgRoller struct {
 // Compile-time guarantee that ReorgRoller implements ReorgHandler.
 var _ ReorgHandler = (*ReorgRoller)(nil)
 
-// ConflictRetries reports how many document soft-deletes were retried on a
-// transaction conflict so far.
-func (r *ReorgRoller) ConflictRetries() int64 { return r.conflictRetries.Load() }
-
-// ConflictExhausted reports how many rollbacks exhausted the conflict retry
-// budget so far.
-func (r *ReorgRoller) ConflictExhausted() int64 { return r.conflictExhausted.Load() }
-
 // SetDocIDTracker is kept for call-site compatibility only and does
 // nothing: the rollback intentionally retains every prune-queue entry so
 // the pruner can hard-purge the soft-deleted orphan docIDs later, and the

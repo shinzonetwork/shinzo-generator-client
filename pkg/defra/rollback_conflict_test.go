@@ -39,8 +39,8 @@ func TestRollbackSoftDeleteDoc_RetriesConflictThenSucceeds(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, gone)
 	assert.Equal(t, 2, calls)
-	assert.Equal(t, int64(1), r.ConflictRetries())
-	assert.Equal(t, int64(0), r.ConflictExhausted())
+	assert.Equal(t, int64(1), r.conflictRetries.Load())
+	assert.Equal(t, int64(0), r.conflictExhausted.Load())
 }
 
 // TestRollbackSoftDeleteDoc_FailsImmediatelyOnOtherErrors keeps the
@@ -61,7 +61,7 @@ func TestRollbackSoftDeleteDoc_FailsImmediatelyOnOtherErrors(t *testing.T) {
 	assert.Contains(t, err.Error(), "soft-delete document bae-doc-1 from TestCollection")
 	assert.Contains(t, err.Error(), "corrupted index")
 	assert.Equal(t, 1, calls, "a non-conflict error must not be retried")
-	assert.Equal(t, int64(0), r.ConflictRetries())
+	assert.Equal(t, int64(0), r.conflictRetries.Load())
 }
 
 // TestRollbackSoftDeleteDoc_ConflictExhaustionFailsClosed pins the retry
@@ -80,8 +80,8 @@ func TestRollbackSoftDeleteDoc_ConflictExhaustionFailsClosed(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "persisted through 3 retries")
 	assert.Equal(t, rollbackDeleteRetries+1, calls, "the initial attempt plus the full retry budget")
-	assert.Equal(t, int64(rollbackDeleteRetries), r.ConflictRetries())
-	assert.Equal(t, int64(1), r.ConflictExhausted())
+	assert.Equal(t, int64(rollbackDeleteRetries), r.conflictRetries.Load())
+	assert.Equal(t, int64(1), r.conflictExhausted.Load())
 }
 
 // TestRollbackSoftDeleteDoc_AlreadyGoneIsNoOpSuccess pins the idempotency
@@ -111,6 +111,6 @@ func TestRollbackSoftDeleteDoc_AlreadyGoneIsNoOpSuccess(t *testing.T) {
 	assert.True(t, gone, "already-deleted must classify as a no-op success")
 
 	assert.Equal(t, 2, calls)
-	assert.Equal(t, int64(0), r.ConflictRetries())
+	assert.Equal(t, int64(0), r.conflictRetries.Load())
 	assert.True(t, shinzoerrors.IsErrDocumentDeleted(errors.New("a document with the given ID has been deleted")))
 }
