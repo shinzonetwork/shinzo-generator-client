@@ -14,7 +14,7 @@ require (
 	github.com/libp2p/go-libp2p v0.48.0
 	github.com/multiformats/go-multihash v0.3.0
 	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261208195042-e3f45e8fcd8e
-	github.com/sourcenetwork/defradb v1.0.1-0.20261113181207-420496db48b5
+	github.com/sourcenetwork/defradb v1.0.1-0.20261208174010-2061279ed82e
 	github.com/sourcenetwork/immutable v0.3.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/contrib/exporters/autoexport v0.73.0
