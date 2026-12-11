@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/sourcenetwork/defradb/client/options"
 	"os"
 	"path/filepath"
 	"sort"
@@ -52,7 +53,8 @@ func docIDs(t *testing.T, n *node.Node, col string, fields ...string) []string {
 
 func TestImportDocs_LinkOnlyDuplicates(t *testing.T) {
 	ctx := context.Background()
-	src := testutils.SetupTestDefraDBWithSchema(t, linkedSDL)
+	// BasicExport is served only in development mode.
+	src := testutils.SetupTestDefraDBWithSchemaOpts(t, linkedSDL, t.TempDir(), func(nb *options.NodeOptionsBuilder) { nb.SetEnableDevelopment(true) })
 	for _, h := range []string{"0x1", "0x2"} {
 		require.Empty(t, src.Node.DB.ExecRequest(ctx, fmt.Sprintf(`mutation { add_Tx(input: {hash: %q}) { _docID } }`, h)).GQL.Errors)
 	}

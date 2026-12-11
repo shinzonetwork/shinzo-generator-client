@@ -1,4 +1,4 @@
-name: Release
+name: Release Single Binary
 
 on:
   push:
@@ -38,11 +38,14 @@ jobs:
 
       # Runs before any compile so a malformed tag or a tag naming an
       # untracked adapter fails in seconds instead of after a full build.
-      # Emits adapter= and version= to the step outputs for the steps below.
-      - name: Validate tag and extract adapter and version
+      # Emits adapter=, version= and config= to the step outputs below.
+      - name: Validate tag and extract adapter, version, and config
         id: meta
         run: mise run release:validate-tag "${{ github.ref_name }}"
 
+      - name: Check that the release tag version is latest and unreleased
+        run: mise run release:validate-unreleased "${{ github.ref_name }}"
+      
       - name: Build generator binary
         run: mise run ${{ steps.meta.outputs.adapter }}-build
         env:
@@ -61,13 +64,13 @@ jobs:
 
       - name: Build and push Docker image
         run: |
-          docker build -t ghcr.io/${{ github.repository }}:${{ github.ref_name }} \
-                       -t ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.adapter }}-latest \
-                       --build-arg VERSION=${{ github.ref_name }} \
-                       --build-arg ADAPTER=${{ steps.meta.outputs.adapter }} .
           echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-          docker push ghcr.io/${{ github.repository }}:${{ github.ref_name }}
-          docker push ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.adapter }}-latest
+          mise run release:build-and-publish-image \
+            --registry "ghcr.io/${{ github.repository }}" \
+            --tag "${{ github.ref_name }}" \
+            --adapter "${{ steps.meta.outputs.adapter }}" \
+            ${{ github.run_attempt > 1 && '--allow-republish' || '' }} \
+            --config "${{ steps.meta.outputs.config }}"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

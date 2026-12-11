@@ -45,6 +45,15 @@ type Fetcher struct {
 	apiKeyType  string
 	dialTimeout time.Duration
 	network     string
+
+	// tokensMode is set for a tokens-mode chain. Its blocks are read through
+	// final, the raw blocks from the gRPC endpoint at grpcURL, and its token
+	// supplies through reader.
+	tokensMode bool
+	grpcURL    string
+	grpcAPIKey string
+	final      finalBlockClient
+	reader     *tokenReader
 }
 
 // Compile-time guarantee that Fetcher implements chains.Fetcher.
@@ -71,14 +80,27 @@ func NewFetcherFromConfig(cfg *config.Config) (*Fetcher, error) {
 	if network == "" {
 		network = defaultNetwork
 	}
-	return &Fetcher{
+	f := &Fetcher{
 		nodeURL:     cfg.Tron.NodeURL,
 		solidityURL: cfg.Tron.SolidityURL,
 		apiKey:      cfg.Tron.APIKey,
 		apiKeyType:  cfg.Tron.APIKeyType,
 		dialTimeout: time.Duration(dialSeconds) * time.Second,
 		network:     network,
-	}, nil
+		tokensMode:  cfg.Chain.Mode == config.ChainModeTokens,
+		grpcURL:     cfg.Tron.GRPCURL,
+		grpcAPIKey:  cfg.Tron.GRPCAPIKey,
+	}
+	if f.tokensMode {
+		var err error
+		// In tokens mode the indexer never dispatches a height twice indexer.concurrent_blocks or
+		// more past the lowest one not yet stored.
+		window := 2 * int64(cfg.Indexer.ConcurrentBlocks) //nolint:mnd // indexer.DefaultWorkersAhead
+		if f.reader, err = newTokenReader(cfg.Chain, window); err != nil {
+			return nil, err
+		}
+	}
+	return f, nil
 }
 
 // errNetworkMismatch reports that the endpoint serves a network other than
@@ -102,6 +124,8 @@ func normalizeBlockID(blockID string) string {
 // fail closed before any request. The context governs the genesis read
 // only and is not retained. On any failure the fresh client is closed and
 // the fetcher stays unconnected, so a retry re-runs the whole check.
+// In tokens mode the gRPC endpoint is connected and checked too, and so is
+// the SolidityNode view, which can be on another host.
 // Connect is a no-op when the fetcher already has a client (NewFetcher).
 func (f *Fetcher) Connect(ctx context.Context) error {
 	if f.client != nil {
@@ -131,6 +155,17 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 		return fmt.Errorf("endpoint reports genesis blockID %s, but network %q expects %s: %w",
 			genesis.BlockID, f.network, expected, errNetworkMismatch)
 	}
+	if f.tokensMode {
+		if err := connectGRPC(ctx, client, f.grpcURL, f.grpcAPIKey); err != nil {
+			_ = client.Close()
+			return err
+		}
+		if err := checkSolidityEndpoint(ctx, client); err != nil {
+			_ = client.Close()
+			return err
+		}
+		f.final, f.reader.client = client, client
+	}
 	f.client = client
 	return nil
 }
@@ -144,9 +179,14 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 // receipt coverage: every transaction needs a receipt, so a node serving a
 // short or empty list fails the fetch instead of letting transactions
 // persist with zero fee and no logs or internal transfers.
+//
+// In tokens mode it returns a *TokensBundle (fetchFinalBlock).
 func (f *Fetcher) FetchBlock(ctx context.Context, height int64) (any, error) {
 	if f.client == nil {
 		return nil, fmt.Errorf("fetcher not connected: call Connect(ctx) before FetchBlock")
+	}
+	if f.tokensMode {
+		return f.fetchFinalBlock(ctx, height)
 	}
 	block, err := f.fetchBlock(ctx, height)
 	if err != nil {
@@ -182,6 +222,9 @@ func (f *Fetcher) FetchHighestBlockNumber(ctx context.Context) (int64, error) {
 func (f *Fetcher) FetchFinalizedBlockNumber(ctx context.Context) (int64, error) {
 	if f.client == nil {
 		return 0, fmt.Errorf("fetcher not connected: call Connect(ctx) before FetchFinalizedBlockNumber")
+	}
+	if f.tokensMode {
+		return f.final.GetFinalHeight(ctx)
 	}
 	block, err := f.client.GetSolidifiedNowBlock(ctx)
 	if err != nil {

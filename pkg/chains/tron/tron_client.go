@@ -19,11 +19,14 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // Client speaks the java-tron wallet API: plain HTTP POST with JSON
 // bodies, no SDK and no WebSocket (the indexer polls the chain head on its
-// own loop).
+// own loop). In tokens mode it reads blocks over the gRPC API as well.
 //
 // Business failures arrive as HTTP 200: an exception produces a body with
 // only an Error field, and an unknown block produces the empty object. Both
@@ -37,6 +40,8 @@ type Client struct {
 	apiKey       string
 	apiKeyHeader string
 	rpcErrors    metric.Int64Counter
+	conn         *grpc.ClientConn // the gRPC endpoint, set in tokens mode
+	grpcAPIKey   string
 }
 
 // NewClient builds a client against the configured endpoints. The
@@ -50,7 +55,7 @@ func NewClient(nodeURL, solidityURL, apiKey, apiKeyType string, timeout time.Dur
 	rpcErrors, meterErr := otel.Meter(
 		"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/tron",
 	).Int64Counter("shinzo.generator.rpc.errors",
-		metric.WithDescription("Failed Tron wallet-API calls, by method and error.type. Not-yet-produced blocks are not counted."),
+		metric.WithDescription("Failed Tron wallet-API and gRPC calls, by method and error.type. Not-yet-produced blocks are not counted."),
 		metric.WithUnit("{error}"),
 	)
 	if meterErr != nil {
@@ -230,7 +235,12 @@ func (c *Client) GetSolidifiedNowBlock(ctx context.Context) (*Block, error) {
 // of a block. A block without transactions returns [], an empty list: a
 // normal result, not a not-found.
 func (c *Client) GetTransactionInfoByBlockNum(ctx context.Context, num int64) ([]*TransactionInfo, error) {
-	data, err := c.post(ctx, methodGetTxInfoByBlockNum, endpointGetTxInfoByBlockNum, map[string]int64{"num": num})
+	return c.transactionInfo(ctx, methodGetTxInfoByBlockNum, endpointGetTxInfoByBlockNum, num)
+}
+
+// transactionInfo fetches a block's receipts over the given endpoint.
+func (c *Client) transactionInfo(ctx context.Context, method, endpoint string, num int64) ([]*TransactionInfo, error) {
+	data, err := c.post(ctx, method, endpoint, map[string]int64{"num": num})
 	if err != nil {
 		return nil, err
 	}
@@ -243,14 +253,17 @@ func (c *Client) GetTransactionInfoByBlockNum(ctx context.Context, num int64) ([
 		return nil, nil
 	}
 	var infos []*TransactionInfo
-	if err := c.decodeResponse(ctx, methodGetTxInfoByBlockNum, endpointGetTxInfoByBlockNum, data, &infos); err != nil {
+	if err := c.decodeResponse(ctx, method, endpoint, data, &infos); err != nil {
 		return nil, err
 	}
 	return infos, nil
 }
 
-// Close releases client resources. The plain HTTP client needs no teardown.
+// Close releases the gRPC connection. The plain HTTP client needs no teardown.
 func (c *Client) Close() error {
+	if c.conn != nil {
+		return c.conn.Close()
+	}
 	return nil
 }
 
@@ -291,6 +304,9 @@ func rpcErrorType(err error) string {
 	if isContextError(err) {
 		return "timeout"
 	}
+	if _, ok := status.FromError(err); ok {
+		return "grpc_error"
+	}
 	return "_OTHER"
 }
 
@@ -300,7 +316,9 @@ func rpcErrorType(err error) string {
 func isContextError(err error) bool {
 	return stderrors.Is(err, context.Canceled) ||
 		stderrors.Is(err, context.DeadlineExceeded) ||
-		stderrors.Is(err, os.ErrDeadlineExceeded)
+		stderrors.Is(err, os.ErrDeadlineExceeded) ||
+		status.Code(err) == codes.Canceled ||
+		status.Code(err) == codes.DeadlineExceeded
 }
 
 // bodySample trims a response body for error text: enough to identify the

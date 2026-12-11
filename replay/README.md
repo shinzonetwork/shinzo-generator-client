@@ -212,7 +212,7 @@ The Tron suite mirrors every knob with the `TEST_TRON_*` prefix:
 `TEST_TRON_REPLAY_SNAPSHOT_INTERVAL_SECONDS`,
 `TEST_TRON_REPLAY_SNAPSHOT_BLOCKS_PER_FILE`
 (same defaults as Ethereum), and boots from the shipped
-`config/config_tron.yml`. Unlike `ETHEREUM_*`/`BSC_*`, the Tron knobs
+`config/config_tron.yaml`. Unlike `ETHEREUM_*`/`BSC_*`, the Tron knobs
 deliberately live outside the chain's config namespace: `TRON_*` is reserved
 for the connection vars the config loader reads, and the env scrub unsets
 every `TRON_*` var like `GETH_*` so a developer `.env` cannot leak into the
@@ -251,7 +251,7 @@ processor's rate limiter) because it measures raw pipeline capacity against
 the chain's BPS.
 
 The config boots from the suite's shipped yaml (`config/config.yaml` for
-Ethereum, `config/config_bsc.yaml` for BSC, `config/config_tron.yml` for
+Ethereum, `config/config_bsc.yaml` for BSC, `config/config_tron.yaml` for
 Tron, `config/config_bitcoin.yaml` for Bitcoin), the same files production
 runs
 (`block_poster_evm -config ...`), so chain

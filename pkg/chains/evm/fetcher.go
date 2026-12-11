@@ -4,14 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
-	"net"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/ethereum/go-ethereum"
@@ -321,20 +317,9 @@ func markUnavailable(err error) error {
 // closed connection, a temporary DNS failure, or HTTP 429, 502, 503 or 504.
 func nodeUnavailable(err error) bool {
 	if httpErr, ok := errors.AsType[ethrpc.HTTPError](err); ok {
-		switch httpErr.StatusCode {
-		case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-			return true
-		}
-		return false
+		return chains.StatusUnavailable(httpErr.StatusCode)
 	}
-	if dnsErr, ok := errors.AsType[*net.DNSError](err); ok {
-		return !dnsErr.IsNotFound && (dnsErr.IsTemporary || dnsErr.IsTimeout)
-	}
-	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
-		return true
-	}
-	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) ||
-		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+	return chains.ConnectionUnavailable(err)
 }
 
 // captureSupply returns the verified total-supply captures of the listed tokens at block, leaving

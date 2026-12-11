@@ -16,9 +16,16 @@
 #     zeros). Prerelease identifiers are allowed so release candidates keep
 #     one version line; build metadata is rejected because it would leak into
 #     image tags and git describe output.
+#   - The adapter must have a tracked default config, looked up by naming
+#     convention (config/config_<adapter>.yaml) rather than a hardcoded
+#     table, so the Dockerfile needs no per-adapter mapping. evm predates
+#     the convention and keeps its unsuffixed config/config.yaml, which is
+#     also the binary's default -config value.
 #   - Every violation is reported at once so a bad tag needs only one run to
-#     fix. Success additionally emits adapter=/version= to $GITHUB_OUTPUT when
-#     present, ready for CI steps that consume parsed values.
+#     fix; the config check is skipped when the adapter is already rejected,
+#     because a missing config there is that same mistake, not a new one.
+#     Success additionally emits adapter=/version=/config= to
+#     $GITHUB_OUTPUT when present, ready for CI steps that consume them.
 set -euo pipefail
 
 TAG="${1:-}"
@@ -47,12 +54,39 @@ REST="${TAG#*-}"
 # pipeline is guarded because BSD xargs runs dirname even with no input, and
 # a broken git state must surface as an explicit reason, not tool noise.
 adapter_dirs="$(git ls-files -- ./cmd/block_poster ':(exclude)cmd/block_poster/internal/' | xargs -n1 dirname | sort -u || true)"
+adapter_known=1
 if [ -z "$adapter_dirs" ]; then
 	reasons+=("no adapters found under cmd/block_poster (git ls-files returned nothing)")
+	adapter_known=0
 else
 	if ! printf '%s\n' "$adapter_dirs" | grep -Fxq "cmd/block_poster/$ADAPTER"; then
 		valid_line="$(printf '%s' "${adapter_dirs//cmd\/block_poster\//}" | tr '\n' ' ')"
 		reasons+=("unknown adapter '$ADAPTER' (valid: ${valid_line% })")
+		adapter_known=0
+	fi
+fi
+
+# Default config, looked up by naming convention instead of a hardcoded
+# table so a new adapter needs nothing here: config/config_<adapter>.yaml,
+# tracked by git because that is what the CI checkout contains. evm predates
+# the convention and keeps its unsuffixed file, which is also the binary's
+# default -config value. The lookup is skipped when the adapter is already
+# rejected: the missing config there is caused by the very same mistake, so
+# reporting it too would read as two failures for one typo.
+config_path=""
+if [ "$adapter_known" -eq 1 ]; then
+	config_candidates=("config/config_${ADAPTER}.yaml")
+	if [ "$ADAPTER" = "evm" ]; then
+		config_candidates+=("config/config.yaml")
+	fi
+	for candidate in "${config_candidates[@]}"; do
+		if git ls-files --error-unmatch -- "$candidate" >/dev/null 2>&1; then
+			config_path="$candidate"
+			break
+		fi
+	done
+	if [ -z "$config_path" ]; then
+		reasons+=("no tracked default config for adapter '$ADAPTER' (expected one of: ${config_candidates[*]})")
 	fi
 fi
 
@@ -74,8 +108,8 @@ if [ "${#reasons[@]}" -gt 0 ]; then
 	exit 1
 fi
 
-echo "ok: $TAG (adapter=$ADAPTER, version=$REST)"
+echo "ok: $TAG (adapter=$ADAPTER, version=$REST, config=$config_path)"
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
-	printf 'adapter=%s\nversion=%s\n' "$ADAPTER" "$REST" >> "$GITHUB_OUTPUT"
+	printf 'adapter=%s\nversion=%s\nconfig=%s\n' "$ADAPTER" "$REST" "$config_path" >> "$GITHUB_OUTPUT"
 fi

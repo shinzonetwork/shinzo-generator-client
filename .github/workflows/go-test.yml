@@ -56,6 +56,11 @@ jobs:
     - name: Run all scrub tests for the replay harness
       run: mise run replay-scrub-guards
 
+    # Fails a pull request that adds an adapter without everything the
+    # it's release needs 
+    - name: Verify that every adapter is releasable
+      run: mise run release:list-adapters v0.0.0-ci-probe
+ 
     - name: Upload coverage reports to Codecov
       uses: codecov/codecov-action@v7
       with:

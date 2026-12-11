@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+#MISE description="Building a release image and pushing it to a specified registry."
+#USAGE flag "--registry <registry>" help="Registry path without a tag, e.g. ghcr.io/<owner>/<repo>" required=#true
+#USAGE flag "--tag <tag>" help="Full release tag, e.g. evm-v1.2.3; also baked in as VERSION" required=#true
+#USAGE flag "--adapter <adapter>" help="Adapter name, e.g. evm; names the floating <adapter>-latest tag" required=#true
+#USAGE flag "--config <path>" help="Adapter default config staged into the image, e.g. config/config_tron.yaml" required=#true
+#USAGE flag "--allow-republish" help="Push even when the immutable tag already exists; for reruns of the same Actions run"
+# The registry login is left to the caller: the credential never enters the
+# task and the same task works against any registry the caller is logged in
+# to. The immutable tag is pushed first so a failed push can never move
+# <adapter>-latest to an image that has no pin to roll back to. Before
+# building, the task checks that the immutable tag is free, so it refuses
+# instead of silently replacing that pin; --allow-republish lifts the
+# check, for reruns of the same Actions run.
+set -euo pipefail
+
+REGISTRY="${usage_registry:?}"
+TAG="${usage_tag:?}"
+ADAPTER="${usage_adapter:?}"
+CONFIG="${usage_config:?}"
+
+# The immutable tag must be free before the build: pushing it again would
+# replace the rollback pin. Only this tag is checked; <adapter>-latest is
+# meant to exist and to move. imagetools inspect queries the registry
+# directly, and its not-found wording varies by registry, so any of the
+# listed messages mean the tag is free while anything else is treated as a
+# failed check: the push must not happen blind.
+if [ "${usage_allow_republish:-false}" != "true" ]; then
+	rc=0
+	out=$(docker buildx imagetools inspect "$REGISTRY:$TAG" 2>&1) || rc=$?
+	if [ "$rc" -eq 0 ]; then
+		echo "ERROR: $REGISTRY:$TAG is already published and image tags are immutable" >&2
+		echo "Pass --allow-republish only when GitHub Actions reruns the same release run." >&2
+		exit 1
+	fi
+	case "$out" in
+		*"no such manifest"*|*"manifest unknown"*|*"not found"*) ;;
+		*)
+			echo "ERROR: could not check $REGISTRY:$TAG in the registry (exit $rc); not pushing blind:" >&2
+			printf '%s\n' "$out" >&2
+			exit 1
+			;;
+	esac
+fi
+
+docker build \
+	-t "$REGISTRY:$TAG" \
+	-t "$REGISTRY:$ADAPTER-latest" \
+	--build-arg "VERSION=$TAG" \
+	--build-arg "ADAPTER=$ADAPTER" \
+	--build-arg "CONFIG=$CONFIG" \
+	.
+
+docker push "$REGISTRY:$TAG"
+docker push "$REGISTRY:$ADAPTER-latest"
+
+echo "✅ Pushed $REGISTRY:$TAG and $REGISTRY:$ADAPTER-latest"
