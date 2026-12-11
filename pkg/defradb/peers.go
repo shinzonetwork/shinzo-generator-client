@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"strings"
 
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client"
-	"github.com/sourcenetwork/defradb/node"
 )
 
-const bootstrapPeerMultiaddrParts = 2 // [address, peerID] split on "/p2p/"
+const bootstrapPeerParts = 2 // [peerID, address] split on "@" (pinc `<hexid>@<ip:port>`)
 
 // BootstrapIntoPeers converts bootstrap peer strings into DefraDB peer info values.
 func BootstrapIntoPeers(configuredBootstrapPeers []string) ([]client.PeerInfo, []error) {
@@ -17,13 +17,13 @@ func BootstrapIntoPeers(configuredBootstrapPeers []string) ([]client.PeerInfo, [
 	errors := []error{}
 
 	for i, peer := range configuredBootstrapPeers {
-		parts := strings.Split(peer, "/p2p/")
-		if len(parts) != bootstrapPeerMultiaddrParts {
+		parts := strings.Split(peer, "@")
+		if len(parts) != bootstrapPeerParts || parts[0] == "" || parts[1] == "" {
 			errors = append(errors, fmt.Errorf("peer at index %d is invalid and will be skipped. Given: %v", i, configuredBootstrapPeers))
 			continue
 		}
-		address := parts[0]
-		peerID := parts[1]
+		peerID := parts[0]
+		address := parts[1]
 
 		peerInfo := client.PeerInfo{
 			Addresses: []string{address},
@@ -53,7 +53,7 @@ func PeersIntoBootstrap(peers []client.PeerInfo) ([]string, []error) {
 
 		// Use the first address if multiple addresses are provided
 		address := peer.Addresses[0]
-		bootstrapPeer := fmt.Sprintf("%s/p2p/%s", address, peer.ID)
+		bootstrapPeer := fmt.Sprintf("%s@%s", peer.ID, address)
 		bootstrapPeers = append(bootstrapPeers, bootstrapPeer)
 	}
 

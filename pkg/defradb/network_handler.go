@@ -3,12 +3,13 @@ package defradb
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
-	"github.com/sourcenetwork/defradb/node"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 )
 
 const maxPeerConnectBackoff = 30 * time.Second
@@ -311,15 +312,13 @@ func (nh *NetworkHandler) checkPeerHealth(ctx *context.Context) {
 	}
 }
 
-// extractPeerID extracts the peer ID from a multiaddr string.
-func extractPeerID(multiaddr string) string {
-	const p2pPrefix = "/p2p/"
-	for i := len(multiaddr) - len(p2pPrefix); i >= 0; i-- {
-		if multiaddr[i:i+len(p2pPrefix)] == p2pPrefix {
-			return multiaddr[i+len(p2pPrefix):]
-		}
+// extractPeerID extracts the peer ID from a pinc `<hexid>@<ip:port>` string.
+func extractPeerID(peerAddr string) string {
+	peerID, _, found := strings.Cut(peerAddr, "@")
+	if !found {
+		return ""
 	}
-	return ""
+	return peerID
 }
 
 // reconnectDisconnectedPeers attempts to reconnect to all disconnected or failed peers.

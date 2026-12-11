@@ -23,6 +23,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defracontext"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/acp/identity"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/crypto"
@@ -145,7 +146,7 @@ func purgeHeightRange(ctx context.Context, t *testing.T, td *testutils.TestDefra
 			require.NoError(t, err)
 			purgeIDs = append(purgeIDs, parsed)
 		}
-		require.NoError(t, col.PurgeByDocIDs(ctx, purgeIDs, true), "purge %s", collection)
+		require.NoError(t, col.(*node.Collection).PurgeByDocIDs(ctx, purgeIDs, true), "purge %s", collection)
 	}
 }
 

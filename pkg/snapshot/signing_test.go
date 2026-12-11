@@ -405,10 +405,10 @@ func TestSignSnapshotWithRoots_NoRoots(t *testing.T) {
 	s := New(&config.SnapshotConfig{Dir: t.TempDir(), BlocksPerFile: 1000}, td.Node, newTestChainFromNode(t, td))
 
 	// No roots: should skip signing and return nil
-	err := s.signSnapshotWithRoots(ctx, "test.kvsnap.gz", 1000, 1999, nil, 0)
+	err := s.signSnapshotWithRoots(ctx, signInput{Filename: "test.kvsnap.gz", StartBlock: 1000, EndBlock: 1999, Roots: nil})
 	require.NoError(t, err)
 
-	err = s.signSnapshotWithRoots(ctx, "test.kvsnap.gz", 1000, 1999, [][]byte{}, 0)
+	err = s.signSnapshotWithRoots(ctx, signInput{Filename: "test.kvsnap.gz", StartBlock: 1000, EndBlock: 1999, Roots: [][]byte{}})
 	require.NoError(t, err)
 }
 
@@ -421,7 +421,7 @@ func TestSignSnapshotWithRoots_NoIdentity(t *testing.T) {
 
 	// signMerkleRoot will fail with "no identity in context",
 	// signSnapshotWithRoots logs a warning and returns nil
-	err := s.signSnapshotWithRoots(ctx, "test.kvsnap.gz", 1000, 1999, roots, 1)
+	err := s.signSnapshotWithRoots(ctx, signInput{Filename: "test.kvsnap.gz", StartBlock: 1000, EndBlock: 1999, Roots: roots})
 	require.NoError(t, err)
 }
 
@@ -436,7 +436,7 @@ func TestSignSnapshotWithRoots_WithIdentity(t *testing.T) {
 		bytes.Repeat([]byte{0xBB}, 32),
 	}
 
-	err := s.signSnapshotWithRoots(ctx, "snapshot_1000_1999.kvsnap.gz", 1000, 1999, roots, 2)
+	err := s.signSnapshotWithRoots(ctx, signInput{Filename: "snapshot_1000_1999.kvsnap.gz", StartBlock: 1000, EndBlock: 1999, Roots: roots})
 	require.NoError(t, err)
 
 	// Verify the signature was stored in DefraDB
@@ -582,7 +582,7 @@ func TestSignSnapshotWithRoots_MultipleRoots(t *testing.T) {
 		roots[i] = bytes.Repeat([]byte{byte(i + 1)}, 32)
 	}
 
-	err := s.signSnapshotWithRoots(ctx, "snapshot_5000_5999.kvsnap.gz", 5000, 5999, roots, 5)
+	err := s.signSnapshotWithRoots(ctx, signInput{Filename: "snapshot_5000_5999.kvsnap.gz", StartBlock: 5000, EndBlock: 5999, Roots: roots})
 	require.NoError(t, err)
 
 	// Verify the signature document was created
@@ -728,7 +728,7 @@ func TestSignSnapshotWithRoots_FullFlowWithBlockSigs(t *testing.T) {
 
 	ctx, _ := newIdentityCtx(t, crypto.KeyTypeEd25519)
 
-	err := s.signSnapshotWithRoots(ctx, "snapshot_600_602.kvsnap.gz", 600, 602, roots, 3)
+	err := s.signSnapshotWithRoots(ctx, signInput{Filename: "snapshot_600_602.kvsnap.gz", StartBlock: 600, EndBlock: 602, Roots: roots})
 	require.NoError(t, err)
 
 	// Verify the signature document
@@ -787,7 +787,7 @@ func TestSignSnapshotWithRoots_UnsupportedKeyType(t *testing.T) {
 
 	// signMerkleRoot will fail with "unsupported key type",
 	// signSnapshotWithRoots logs warning and returns nil
-	err := s.signSnapshotWithRoots(ctx, "test.kvsnap.gz", 1000, 1999, roots, 1)
+	err := s.signSnapshotWithRoots(ctx, signInput{Filename: "test.kvsnap.gz", StartBlock: 1000, EndBlock: 1999, Roots: roots})
 	require.NoError(t, err, "should return nil even when signing fails")
 }
 

@@ -124,101 +124,72 @@ func TestImportKV_MalformedFiles(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// ImportKV with ImportRawKVs error (valid header but no KV data to import)
+// ImportKV v2 payloads (document backup JSON) and the v1 refusal
 // ---------------------------------------------------------------------------
 
-func TestImportKV_ValidHeaderEmptyKVs(t *testing.T) {
-	td := testutils.SetupTestDefraDB(t, evm.NewCollectionNames(evm.DefaultCollectionPrefix))
-	ctx := context.Background()
-
-	dir := t.TempDir()
-	// Create a valid kvsnap file with proper header but just an EOF marker
-	p := writeKVSnapGz(t, dir, "empty_kvs.kvsnap.gz", func(gw *gzip.Writer) {
-		header := kvSnapshotHeader{
-			Magic:      constants.HeaderMagicValue,
-			Version:    1,
-			StartBlock: 0,
-			EndBlock:   0,
-		}
-		require.NoError(t, writeKVSnapHeader(gw, header))
-
-		// Write EOF marker (key_len = 0)
-		require.NoError(t, writeKVSnapEOF(gw))
-	})
-
-	result, err := ImportKV(ctx, td.Node, p)
-	// This may succeed or fail depending on ImportRawKVs behavior with empty input
-	if err != nil {
-		assert.Contains(t, err.Error(), "import raw KVs")
-	} else {
-		require.NotNil(t, result)
-		assert.Equal(t, int64(0), result.StartBlock)
-		assert.Equal(t, int64(0), result.EndBlock)
+func TestImportKV_Payloads(t *testing.T) {
+	tests := []struct {
+		name        string
+		header      kvSnapshotHeader
+		payload     string
+		errIs       error
+		errContains string
+	}{
+		{
+			name:    "empty v2 payload imports nothing",
+			header:  kvSnapshotHeader{Magic: constants.HeaderMagicValue, Version: kvSnapshotVersion},
+			payload: "{}",
+		},
+		{
+			name: "v2 header with block sig roots",
+			header: kvSnapshotHeader{
+				Magic:               constants.HeaderMagicValue,
+				Version:             kvSnapshotVersion,
+				StartBlock:          5000,
+				EndBlock:            5999,
+				CreatedAt:           "2024-01-15T12:00:00Z",
+				BlockSigMerkleRoots: []string{"aabb", "ccdd"},
+			},
+			payload: "{}",
+		},
+		{
+			name:        "corrupt v2 payload",
+			header:      kvSnapshotHeader{Magic: constants.HeaderMagicValue, Version: kvSnapshotVersion},
+			payload:     "this is not backup JSON",
+			errContains: "import docs",
+		},
+		{
+			name:        "v1 raw KV snapshot is refused",
+			header:      kvSnapshotHeader{Magic: constants.HeaderMagicValue, Version: 1},
+			errIs:       ErrUnsupportedSnapshotVersion,
+			errContains: "tools/defra-migrate",
+		},
 	}
-}
 
-// ---------------------------------------------------------------------------
-// ImportKV + full roundtrip with header containing BlockSigMerkleRoots
-// ---------------------------------------------------------------------------
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			td := testutils.SetupTestDefraDB(t, evm.NewCollectionNames(evm.DefaultCollectionPrefix))
+			ctx := context.Background()
 
-func TestImportKV_HeaderWithBlockSigMerkleRoots(t *testing.T) {
-	td := testutils.SetupTestDefraDB(t, evm.NewCollectionNames(evm.DefaultCollectionPrefix))
-	ctx := context.Background()
+			p := writeKVSnapGz(t, t.TempDir(), "snap.kvsnap.gz", func(gw *gzip.Writer) {
+				require.NoError(t, writeKVSnapHeader(gw, tt.header))
+				_, err := gw.Write([]byte(tt.payload))
+				require.NoError(t, err)
+			})
 
-	dir := t.TempDir()
-	// Create a kvsnap with roots in the header, then import
-	p := writeKVSnapGz(t, dir, "with_roots.kvsnap.gz", func(gw *gzip.Writer) {
-		header := kvSnapshotHeader{
-			Magic:               constants.HeaderMagicValue,
-			Version:             1,
-			StartBlock:          5000,
-			EndBlock:            5999,
-			CreatedAt:           "2024-01-15T12:00:00Z",
-			BlockSigMerkleRoots: []string{"aabb", "ccdd"},
-		}
-		require.NoError(t, writeKVSnapHeader(gw, header))
-
-		// Write EOF marker
-		require.NoError(t, writeKVSnapEOF(gw))
-	})
-
-	result, err := ImportKV(ctx, td.Node, p)
-	// May succeed or fail depending on ImportRawKVs handling of EOF marker
-	if err == nil {
-		require.NotNil(t, result)
-		assert.Equal(t, int64(5000), result.StartBlock)
-		assert.Equal(t, int64(5999), result.EndBlock)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// ImportKV: ImportRawKVs error path
-// We create a file with a valid header but corrupt KV data after the header.
-// ---------------------------------------------------------------------------
-
-func TestImportKV_CorruptKVData(t *testing.T) {
-	td := testutils.SetupTestDefraDB(t, evm.NewCollectionNames(evm.DefaultCollectionPrefix))
-	ctx := context.Background()
-
-	dir := t.TempDir()
-	p := writeKVSnapGz(t, dir, "corrupt_kv.kvsnap.gz", func(gw *gzip.Writer) {
-		header := kvSnapshotHeader{
-			Magic:      constants.HeaderMagicValue,
-			Version:    1,
-			StartBlock: 0,
-			EndBlock:   0,
-		}
-		require.NoError(t, writeKVSnapHeader(gw, header))
-
-		// Write garbage KV data (not a valid key_len/key/value format)
-		_, err := gw.Write([]byte("this is not valid KV data that ImportRawKVs can parse correctly"))
-		require.NoError(t, err)
-	})
-
-	result, err := ImportKV(ctx, td.Node, p)
-	// ImportRawKVs may or may not error depending on how it handles malformed data
-	if err != nil {
-		assert.Contains(t, err.Error(), "import raw KVs")
-		assert.Nil(t, result)
+			result, err := ImportKV(ctx, td.Node, p)
+			if tt.errContains != "" {
+				require.Error(t, err)
+				assert.Nil(t, result)
+				assert.Contains(t, err.Error(), tt.errContains)
+				if tt.errIs != nil {
+					assert.ErrorIs(t, err, tt.errIs)
+				}
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.header.StartBlock, result.StartBlock)
+			assert.Equal(t, tt.header.EndBlock, result.EndBlock)
+		})
 	}
 }

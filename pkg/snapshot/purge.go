@@ -8,6 +8,7 @@ import (
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client"
 )
 
@@ -109,8 +110,14 @@ func (s *Snapshotter) deleteSnapshotSignatureDoc(ctx context.Context, filename s
 		return
 	}
 
+	sdkCol, ok := col.(*node.Collection)
+	if !ok {
+		logger.Sugar.Warnf("Snapshot purge: collection %s is %T, not purgeable", s.snapshotSigCollection, col)
+		return
+	}
+
 	// Signature docs are write-once; historical DAG version pruning is unnecessary.
-	if err := col.PurgeByDocIDs(ctx, clientDocIDs, false); err != nil {
+	if err := sdkCol.PurgeByDocIDs(ctx, clientDocIDs, false); err != nil {
 		logger.Sugar.Warnf("Snapshot purge: failed to delete %d signature doc(s) for %s: %v", len(clientDocIDs), filename, err)
 		return
 	}

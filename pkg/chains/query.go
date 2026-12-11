@@ -15,7 +15,7 @@ import (
 
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
-	"github.com/sourcenetwork/defradb/node"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 )
 
 // docIDField is DefraDB's implicit document-ID field: it appears both as a

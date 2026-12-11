@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
-	"github.com/sourcenetwork/defradb/node"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 )
 
 // ErrMockConvertFnNotSet is returned by MockConverter.Convert when no

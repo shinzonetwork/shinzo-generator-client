@@ -18,8 +18,8 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defradb"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client/options"
-	"github.com/sourcenetwork/defradb/node"
 )
 
 const graphqlURL = "http://127.0.0.1:9181/api/v0/graphql"

@@ -15,7 +15,7 @@ func containerP2P() *P2PInfo {
 		Enabled: true,
 		Self: &PeerInfo{
 			ID:        testIndexerPeerID,
-			Addresses: []string{"/ip4/127.0.0.1/tcp/9171", "/ip4/172.17.0.2/tcp/9171"},
+			Addresses: []string{"127.0.0.1:9171", "172.17.0.2:9171"},
 		},
 	}
 }
@@ -59,16 +59,17 @@ func TestHostIP(t *testing.T) {
 	assert.Empty(t, hostIP(""))
 }
 
-func TestIsUsableIP4Multiaddr(t *testing.T) {
+func TestIsUsableIP4Address(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, isUsableIP4Multiaddr("/ip4/65.21.94.184/tcp/9171"))
+	assert.True(t, isUsableIP4Address("65.21.94.184:9171"))
 
-	assert.False(t, isUsableIP4Multiaddr("/ip4/172.17.0.2/tcp/9171"))
-	assert.False(t, isUsableIP4Multiaddr("/ip4/127.0.0.1/tcp/9171"))
-	assert.False(t, isUsableIP4Multiaddr("/ip4/0.0.0.0/tcp/9171"))
-	assert.False(t, isUsableIP4Multiaddr("/dns4/65.21.94.184/tcp/9171"), "only ip4 is handled")
-	assert.False(t, isUsableIP4Multiaddr(""))
+	assert.False(t, isUsableIP4Address("172.17.0.2:9171"))
+	assert.False(t, isUsableIP4Address("127.0.0.1:9171"))
+	assert.False(t, isUsableIP4Address("0.0.0.0:9171"))
+	assert.False(t, isUsableIP4Address("example.com:9171"), "only ip4 is handled")
+	assert.False(t, isUsableIP4Address("65.21.94.184"), "port is required")
+	assert.False(t, isUsableIP4Address(""))
 }
 
 // Localhost request against a containerised node: neither source has a routable address.
@@ -90,12 +91,12 @@ func TestDeriveConnectionString_PublicRequestHost(t *testing.T) {
 		Enabled: true,
 		Self: &PeerInfo{
 			ID:        testIndexerPeerID,
-			Addresses: []string{"/ip4/198.51.100.7/tcp/9171", "/ip4/172.17.0.2/tcp/9171"},
+			Addresses: []string{"198.51.100.7:9171", "172.17.0.2:9171"},
 		},
 	}
 
 	assert.Equal(t,
-		"/ip4/65.21.94.184/tcp/9171/p2p/"+testIndexerPeerID,
+		testIndexerPeerID+"@65.21.94.184:9171",
 		deriveConnectionString(r, p2p),
 		"request address wins over the node's own; port comes from the node's listen address")
 }
@@ -108,7 +109,7 @@ func TestDeriveConnectionString_ForwardedHostPreferred(t *testing.T) {
 	r.Host = "203.0.113.9:8080"
 	r.Header.Set("X-Forwarded-Host", "65.21.94.184")
 
-	assert.Equal(t, "/ip4/65.21.94.184/tcp/9171/p2p/"+testIndexerPeerID, deriveConnectionString(r, containerP2P()))
+	assert.Equal(t, testIndexerPeerID+"@65.21.94.184:9171", deriveConnectionString(r, containerP2P()))
 }
 
 // With host networking the node knows its public address, so a localhost request still works.
@@ -121,9 +122,9 @@ func TestDeriveConnectionString_PublicNodeAddress(t *testing.T) {
 		Enabled: true,
 		Self: &PeerInfo{
 			ID:        testIndexerPeerID,
-			Addresses: []string{"/ip4/127.0.0.1/tcp/9171", "/ip4/65.21.94.184/tcp/9171"},
+			Addresses: []string{"127.0.0.1:9171", "65.21.94.184:9171"},
 		},
 	}
 
-	assert.Equal(t, "/ip4/65.21.94.184/tcp/9171/p2p/"+testIndexerPeerID, deriveConnectionString(r, p2p))
+	assert.Equal(t, testIndexerPeerID+"@65.21.94.184:9171", deriveConnectionString(r, p2p))
 }

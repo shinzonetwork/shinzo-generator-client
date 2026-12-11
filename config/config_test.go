@@ -30,6 +30,7 @@ defradb:
   p2p:
     enabled: true
     bootstrap_peers: ["peer1", "peer2"]
+    pinc_hubs: ["hub1"]
     listen_addr: "/ip4/0.0.0.0/tcp/9171"
   store:
     path: "/tmp/defra"
@@ -931,18 +932,17 @@ func TestApplyEnvOverrides_P2PConnLimits_InvalidMaxConns(t *testing.T) {
 
 func TestValidateConfig_P2PConnLimits(t *testing.T) {
 	t.Parallel()
+	// pinc enforces neither limit, so any value is refused.
 	tests := []struct {
 		name    string
 		cidrs   []string
 		maxConn int
-		wantErr string
+		wantErr error
 	}{
 		{name: "unset", cidrs: nil, maxConn: 0},
-		{name: "valid ipv4 and ipv6", cidrs: []string{"10.244.0.0/16", "fd00::/8", "10.244.1.75/32"}, maxConn: 8},
-		{name: "bare ip", cidrs: []string{"10.244.1.75"}, wantErr: `allowlist_cidrs entry "10.244.1.75"`},
-		{name: "bad prefix", cidrs: []string{"10.244.0.0/33"}, wantErr: `allowlist_cidrs entry "10.244.0.0/33"`},
-		{name: "garbage", cidrs: []string{"10.0.0.0/8", "k8s-pods"}, wantErr: `allowlist_cidrs entry "k8s-pods"`},
-		{name: "negative max conns", maxConn: -1, wantErr: "max_conns_per_ip"},
+		{name: "allowlist", cidrs: []string{"10.244.0.0/16"}, wantErr: ErrUnenforcedP2PLimit},
+		{name: "max conns", maxConn: 8, wantErr: ErrUnenforcedP2PLimit},
+		{name: "negative max conns", maxConn: -1, wantErr: ErrUnenforcedP2PLimit},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -954,13 +954,43 @@ func TestValidateConfig_P2PConnLimits(t *testing.T) {
 			cfg.DefraDB.P2P.AllowlistCIDRs = tc.cidrs
 			cfg.DefraDB.P2P.MaxConnsPerIP = tc.maxConn
 
-			err := validateConfig(cfg)
-			if tc.wantErr == "" {
-				require.NoError(t, err)
-				return
-			}
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), tc.wantErr)
+			require.ErrorIs(t, validateConfig(cfg), tc.wantErr)
 		})
 	}
+}
+
+func TestValidateConfig_PincHubs(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		enabled bool
+		hubs    []string
+		wantErr error
+	}{
+		{name: "p2p off needs no hub"},
+		{name: "one hub", enabled: true, hubs: []string{"a"}},
+		{name: "four hubs", enabled: true, hubs: []string{"a", "b", "c", "d"}},
+		{name: "no hub", enabled: true, wantErr: ErrNoPincHubs},
+		{name: "five hubs", enabled: true, hubs: []string{"a", "b", "c", "d", "e"}, wantErr: ErrTooManyPincHubs},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := &Config{}
+			cfg.DefraDB.Embedded = true
+			cfg.Chain = testChain
+			cfg.Indexer.SchemaAuthMode = constants.SchemaAuthModeNone
+			cfg.DefraDB.P2P.Enabled = tc.enabled
+			cfg.DefraDB.P2P.PincHubs = tc.hubs
+
+			require.ErrorIs(t, validateConfig(cfg), tc.wantErr)
+		})
+	}
+}
+
+func TestApplyEnvOverrides_PincHubs(t *testing.T) {
+	cfg := &Config{}
+	t.Setenv("DEFRADB_P2P_PINC_HUBS", " hub1, ,hub2 ")
+	require.NoError(t, applyEnvOverrides(cfg))
+	assert.Equal(t, []string{"hub1", "hub2"}, cfg.DefraDB.P2P.PincHubs)
 }

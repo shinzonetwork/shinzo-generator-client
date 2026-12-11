@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	cid "github.com/ipfs/go-cid"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/acp/identity"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/crypto"
-	"github.com/sourcenetwork/defradb/node"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -656,9 +656,9 @@ func TestStore_BatchedMode_SignsOverCommittedDocumentCIDs(t *testing.T) {
 
 	var signedCIDs []cid.Cid
 	inner := handler.signBatchFn
-	handler.signBatchFn = func(ctx context.Context, collector *node.BatchCIDCollector) (*node.BatchSignature, error) {
-		signedCIDs = collector.GetCIDs()
-		return inner(ctx, collector)
+	handler.signBatchFn = func(ctx context.Context, cids []cid.Cid) (*node.BatchSignature, error) {
+		signedCIDs = cids
+		return inner(ctx, cids)
 	}
 
 	ctx := ctxWithIdentity(t)
@@ -785,9 +785,8 @@ func TestStore_BatchedMode_RepeatedAccessListEntrySignsNormally(t *testing.T) {
 // per-document, only the duplicates are skipped, and the skip is reported as
 // a distinct "previously stored" error — deliberately not matching
 // IsErrAlreadyExists — instead of a silent success. The test drives through
-// createDocBatch so writeBatchWithRetry's rollback is exercised too: an
-// errored batch leaves the batch-signing collector empty, while a committed
-// one carries exactly its documents' CIDs. Observed in production as whole
+// createDocBatch so writeBatchWithRetry's error path is exercised too.
+// Observed in production as whole
 // access-list batches vanishing while the block reported zero batch errors.
 func TestCreateDocsInTxn_AlreadyExistsFallsBackPerDoc(t *testing.T) {
 	t.Parallel()
@@ -830,11 +829,10 @@ func TestCreateDocsInTxn_AlreadyExistsFallsBackPerDoc(t *testing.T) {
 				preStoreGroupDoc(context.Background(), t, td.Node.DB, txCol, docs[i])
 			}
 
-			collector := node.NewBatchCIDCollector()
-			ctx := node.ContextWithBatchSigning(context.Background(), collector)
+			ctx := context.Background()
 
 			// batchSize = len(docs): the whole group goes out as one batch,
-			// so the fallback and its rollback are exercised on all three
+			// so the fallback is exercised on all three
 			// documents in a single transaction.
 			ids, err := handler.createDocBatch(ctx, 4400, txCol, docs, len(docs))
 			if tc.wantErr {
@@ -846,18 +844,11 @@ func TestCreateDocsInTxn_AlreadyExistsFallsBackPerDoc(t *testing.T) {
 			}
 			require.Len(t, ids, tc.wantIDs)
 
-			if tc.wantErr {
-				// writeBatchWithRetry rolls the whole batch's collector CIDs
-				// back on any error: the fallback's partial writes must not
-				// leak into the signing set.
-				assert.Equal(t, 0, collector.Len())
-			} else {
-				// The collector carries exactly the committed documents'
-				// CIDs: the discarded bulk attempt must not leak into it.
+			if !tc.wantErr {
+				// Every committed document has a head CID to sign over.
 				committedCIDs, err := handler.defaultCollectDocCIDs(context.Background(), ids, []string{txCol})
 				require.NoError(t, err)
-				assert.Equal(t, len(ids), collector.Len())
-				assert.ElementsMatch(t, sortedCIDStrings(committedCIDs), sortedCIDStrings(collector.GetCIDs()))
+				assert.Len(t, committedCIDs, len(ids))
 			}
 
 			stored, err := handler.queryCollectionDocIDs(context.Background(), txCol, "blockNumber", 4400, 4400)
@@ -1354,9 +1345,9 @@ func TestStore_MalformedDoc_StampErrorSuppressesSignature(t *testing.T) {
 
 			var signedCIDs []cid.Cid
 			inner := handler.signBatchFn
-			handler.signBatchFn = func(ctx context.Context, collector *node.BatchCIDCollector) (*node.BatchSignature, error) {
-				signedCIDs = collector.GetCIDs()
-				return inner(ctx, collector)
+			handler.signBatchFn = func(ctx context.Context, cids []cid.Cid) (*node.BatchSignature, error) {
+				signedCIDs = cids
+				return inner(ctx, cids)
 			}
 
 			ctx := ctxWithIdentity(t)
@@ -1435,13 +1426,13 @@ func TestStore_Rearrival_SignsOverStoredCIDs(t *testing.T) {
 
 	var signedCIDs []cid.Cid
 	inner := handler.signBatchFn
-	handler.signBatchFn = func(ctx context.Context, collector *node.BatchCIDCollector) (*node.BatchSignature, error) {
-		sig, err := inner(ctx, collector)
+	handler.signBatchFn = func(ctx context.Context, cids []cid.Cid) (*node.BatchSignature, error) {
+		sig, err := inner(ctx, cids)
 		if err == nil && sig != nil {
 			// Record only signatures that were actually produced: pass 1
 			// runs without an identity, so its signing attempt fails inside
-			// defaultSignBatch after the collector has already been filled.
-			signedCIDs = collector.GetCIDs()
+			// defaultSignBatch after the CIDs were collected.
+			signedCIDs = cids
 		}
 		return sig, err
 	}

@@ -12,7 +12,7 @@ import (
 	indexerErrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/schema"
-	"github.com/sourcenetwork/defradb/node"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 )
 
 // SchemaApplyBackend abstracts the transport for applying a schema SDL.
@@ -26,7 +26,7 @@ type SchemaApplyBackend interface {
 
 // DBBackend applies schema via direct DefraDB API calls.
 type DBBackend struct {
-	DB node.DB
+	DB *node.DB
 }
 
 // ApplySchema submits a schema SDL document via the DefraDB client API.

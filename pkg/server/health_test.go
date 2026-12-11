@@ -25,7 +25,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/snapshot"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
-	"github.com/sourcenetwork/defradb/node"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -266,7 +266,7 @@ func TestRegistrationHandler_WithSignedRegistration(t *testing.T) {
 		lastProcessed: time.Now(),
 		p2pInfo: &P2PInfo{
 			Enabled:  true,
-			Self:     &PeerInfo{ID: testIndexerPeerID, Addresses: []string{"/ip4/0.0.0.0/tcp/9171"}},
+			Self:     &PeerInfo{ID: testIndexerPeerID, Addresses: []string{"0.0.0.0:9171"}},
 			PeerInfo: []PeerInfo{{ID: "peer1"}},
 		},
 		defraReg: DefraPKRegistration{
@@ -290,7 +290,7 @@ func TestRegistrationHandler_WithSignedRegistration(t *testing.T) {
 	require.True(t, resp.Registration.Enabled)
 	assert.Equal(t, testDefraPublicKey, resp.Registration.DefraPKRegistration.PublicKey)
 	assert.NotEmpty(t, resp.Registration.DID)
-	assert.Equal(t, "/ip4/192.0.2.1/tcp/9171/p2p/"+testIndexerPeerID, resp.Registration.ConnectionString)
+	assert.Equal(t, testIndexerPeerID+"@192.0.2.1:9171", resp.Registration.ConnectionString)
 	assert.Equal(t, "ethereum", resp.Registration.SourceChain)
 	assert.Equal(t, uint64(1), resp.Registration.SourceChainID)
 	assert.Equal(t, config.Version, resp.Version)
@@ -374,7 +374,7 @@ func TestRegistrationAppHandler_Redirect(t *testing.T) {
 		p2pInfo: &P2PInfo{
 			Self: &PeerInfo{
 				ID:        testIndexerPeerID,
-				Addresses: []string{"/ip4/0.0.0.0/tcp/9171"},
+				Addresses: []string{"0.0.0.0:9171"},
 			},
 		},
 		sourceChain:   "ethereum",
@@ -398,7 +398,7 @@ func TestRegistrationAppHandler_Redirect(t *testing.T) {
 	assert.Equal(t, testRegistrationMsg, query.Get("signedMessage"))
 	assert.Equal(t, testDefraPublicKey, query.Get("defraPublicKey"))
 	assert.Equal(t, "0xsigned123", query.Get("defraPublicKeySignedMessage"))
-	assert.Equal(t, "/ip4/35.239.160.177/tcp/9171/p2p/"+testIndexerPeerID, query.Get("connectionString"))
+	assert.Equal(t, testIndexerPeerID+"@35.239.160.177:9171", query.Get("connectionString"))
 	assert.Equal(t, "ethereum", query.Get("sourceChain"))
 	assert.Equal(t, "1", query.Get("sourceChainId"))
 	assert.Empty(t, query.Get("role"))
@@ -957,7 +957,7 @@ func writeTestKVSnapshot(t *testing.T, dir string, start, end int64) string {
 
 	header := map[string]any{
 		"magic":       constants.HeaderMagicValue,
-		"version":     1,
+		"version":     2,
 		"start_block": start,
 		"end_block":   end,
 		"created_at":  time.Now().Format(time.RFC3339),
@@ -969,6 +969,7 @@ func writeTestKVSnapshot(t *testing.T, dir string, start, end int64) string {
 	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(headerBytes))) //nolint:gosec
 	_, _ = gw.Write(lenBuf[:])
 	_, _ = gw.Write(headerBytes)
+	_, _ = gw.Write([]byte("{}")) // empty v2 document payload
 
 	require.NoError(t, gw.Close())
 	return filename
@@ -977,7 +978,7 @@ func writeTestKVSnapshot(t *testing.T, dir string, start, end int64) string {
 func TestSnapshotImportHandler_ImportError(t *testing.T) {
 	t.Parallel()
 	// Create a valid-looking snapshot file but defraNode.DB is nil,
-	// so ImportKV will panic when calling defraNode.DB.ImportRawKVs.
+	// so ImportKV will panic when calling defraNode.DB.BasicImport.
 	// We catch the panic to verify the handler reaches the ImportKV call.
 	tempDir := t.TempDir()
 	filename := writeTestKVSnapshot(t, tempDir, 0, 100)
@@ -1129,7 +1130,7 @@ func TestSnapshotImportHandler_Success(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/snapshots/import?file="+filename, nil)
 	hs.snapshotImportHandler(rec, req)
 
-	// The snapshot holds a header and no KV pairs, so the import writes nothing
+	// The snapshot holds a header and an empty payload, so the import writes nothing
 	// and the handler rebuilds the indexes of hs.collections.
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var resp map[string]any

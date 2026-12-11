@@ -11,8 +11,8 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/schema"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client/options"
-	"github.com/sourcenetwork/defradb/node"
 )
 
 // TestDefraDB holds a running embedded DefraDB node for testing.
@@ -69,6 +69,7 @@ func SetupTestDefraDBWithSchemaOpts(t *testing.T, schemaSDL, storePath string, e
 		SetDisableP2P(true)
 	opts.Store().SetPath(storePath)
 	opts.HTTP().SetAddress(addr)
+	opts.DB().SetEnableSigning(false)
 	// Extras run after the base settings so they can override them.
 	for _, apply := range extra {
 		apply(opts)

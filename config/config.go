@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -60,7 +59,20 @@ var (
 	// Another generator's Header for a block has the same document ID as this generator's, so a
 	// replicated one would be taken as stored and leave the height without this generator's attestation.
 	ErrAcceptIncomingInTokensMode = errors.New("defradb.p2p.accept_incoming must be false in tokens mode")
+
+	// ErrUnenforcedP2PLimit is returned for a libp2p connection limit pinc has no equivalent for.
+	ErrUnenforcedP2PLimit = errors.New("defradb.p2p allowlist_cidrs and max_conns_per_ip are not enforced under pinc: remove them")
+
+	// ErrNoPincHubs is returned when P2P is on without a hub: pinc replicates through hubs, so the
+	// node would connect to its peers and still send nothing.
+	ErrNoPincHubs = errors.New("defradb.p2p.pinc_hubs is empty: P2P replication needs at least one pinc hub (`<hexid>@<ip:port>`)")
+
+	// ErrTooManyPincHubs is returned for more hubs than a pinc node takes.
+	ErrTooManyPincHubs = fmt.Errorf("defradb.p2p.pinc_hubs takes at most %d hubs", maxPincHubs)
 )
+
+// maxPincHubs is the most hubs a pinc node takes.
+const maxPincHubs = 4
 
 // Chain modes. Full mode indexes every block, transaction, log and access-list entry. Tokens mode
 // stores, per block, the raw header, each listed token's transactions and receipts with their proof
@@ -140,6 +152,8 @@ type DefraDBP2PConfig struct {
 	// MaxConnsPerIP caps concurrent connections from one IPv4 address (or IPv6 /56). Zero keeps
 	// libp2p's default of 8.
 	MaxConnsPerIP int `yaml:"max_conns_per_ip"`
+	// PincHubs are pinc hubs (`<hexid>@<ip:port>`, at most four) topic broadcasts run through.
+	PincHubs []string `yaml:"pinc_hubs"`
 }
 
 // DefraDBStoreConfig represents store configuration for DefraDB.
@@ -471,6 +485,9 @@ func validateConfig(cfg *Config) error {
 	}
 
 	if err := validateP2PConnLimits(cfg.DefraDB.P2P); err != nil {
+		return err
+	}
+	if err := validatePincHubs(cfg.DefraDB.P2P); err != nil {
 		return err
 	}
 
@@ -949,16 +966,25 @@ func applyConverterEnvOverrides(cfg *Config) {
 	}
 }
 
-// validateP2PConnLimits rejects a malformed allowlist or per-IP cap at startup, so a typo is a
-// config error rather than a node that silently keeps refusing the hosts it was meant to admit.
+// validateP2PConnLimits refuses an allowlist or per-IP cap at startup. pinc enforces neither, so a
+// node must not start believing it admits only the hosts it was configured for.
 func validateP2PConnLimits(p2p DefraDBP2PConfig) error {
-	if p2p.MaxConnsPerIP < 0 {
-		return fmt.Errorf("invalid defradb.p2p.max_conns_per_ip %d: must be >= 0 (0 keeps libp2p's default of 8)", p2p.MaxConnsPerIP)
+	if len(p2p.AllowlistCIDRs) > 0 || p2p.MaxConnsPerIP != 0 {
+		return fmt.Errorf("allowlist_cidrs=%v max_conns_per_ip=%d: %w", p2p.AllowlistCIDRs, p2p.MaxConnsPerIP, ErrUnenforcedP2PLimit)
 	}
-	for _, cidr := range p2p.AllowlistCIDRs {
-		if _, _, err := net.ParseCIDR(cidr); err != nil {
-			return fmt.Errorf("invalid defradb.p2p.allowlist_cidrs entry %q: want a CIDR such as 10.244.0.0/16: %w", cidr, err)
-		}
+	return nil
+}
+
+// validatePincHubs refuses a P2P config that cannot replicate under pinc.
+func validatePincHubs(p2p DefraDBP2PConfig) error {
+	if !p2p.Enabled {
+		return nil
+	}
+	if len(p2p.PincHubs) == 0 {
+		return ErrNoPincHubs
+	}
+	if len(p2p.PincHubs) > maxPincHubs {
+		return fmt.Errorf("%d hubs: %w", len(p2p.PincHubs), ErrTooManyPincHubs)
 	}
 	return nil
 }
@@ -999,6 +1025,9 @@ func applyP2PLimitEnvOverrides(p2p *DefraDBP2PConfig) error {
 	}
 	if cidrs, ok := os.LookupEnv("DEFRADB_P2P_ALLOWLIST_CIDRS"); ok {
 		p2p.AllowlistCIDRs = splitCommaList(cidrs)
+	}
+	if hubs, ok := os.LookupEnv("DEFRADB_P2P_PINC_HUBS"); ok {
+		p2p.PincHubs = splitCommaList(hubs)
 	}
 	return nil
 }

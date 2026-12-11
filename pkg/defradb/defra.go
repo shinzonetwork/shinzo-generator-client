@@ -19,12 +19,11 @@ import (
 	indexerErrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/utils"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/acp/identity"
-	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/client/options"
 	"github.com/sourcenetwork/defradb/crypto"
 	"github.com/sourcenetwork/defradb/keyring"
-	"github.com/sourcenetwork/defradb/node"
 	"github.com/sourcenetwork/immutable/enumerable"
 )
 
@@ -46,6 +45,7 @@ func NewDefaultConfig() *config.Config {
 				ResourceMemoryMiB:       defaultP2PResourceMemoryMiB,
 				ResourceFileDescriptors: defaultP2PResourceFileDescriptors,
 				MaxStreamsPerPeer:       defaultP2PMaxStreamsPerPeer,
+				PincHubs:                nil,
 			},
 			Store: config.DefraDBStoreConfig{
 				Path: ".defra",
@@ -82,16 +82,13 @@ const (
 	defaultP2PResourceMemoryMiB       = 10240
 	defaultP2PResourceFileDescriptors = 8192
 	defaultP2PMaxStreamsPerPeer       = 4096
-	// libp2pDefaultMaxConnsPerIP is go-libp2p's built-in per-IPv4-address connection cap
-	// (rcmgr defaultMaxConcurrentConns). Only used to log the effective value.
-	libp2pDefaultMaxConnsPerIP      = 8
-	defaultP2PRetryBaseDelayMs      = 1000
-	defaultP2PReconnectIntervalMs   = 60000
-	secp256k1PrivKeyBytes           = 32
-	log2BytesPerMebibyte            = 20
-	defaultBadgerValueLogFileSizeMB = 64
-	subscriptionResultChanCapacity  = 100_000
-	testKeyringSecret               = "testSecret"
+	defaultP2PRetryBaseDelayMs        = 1000
+	defaultP2PReconnectIntervalMs     = 60000
+	secp256k1PrivKeyBytes             = 32
+	log2BytesPerMebibyte              = 20
+	defaultBadgerValueLogFileSizeMB   = 64
+	subscriptionResultChanCapacity    = 100_000
+	testKeyringSecret                 = "testSecret"
 )
 
 // Key Management Implementation Notes:
@@ -573,45 +570,15 @@ func buildStoreOptions(cfg *config.Config) []func(*options.NodeOptions) { //noli
 	return nil
 }
 
-// applyP2PResourceLimits gives libp2p an explicit resource-manager budget instead of
-// letting it autoscale. Autoscaling reads the memory the process can see, which inside
-// a container is the host machine's, not the cgroup's, so a node can be granted limits
-// it cannot honour and ends up resetting streams with StreamResourceLimitExceeded.
-//
-// Each limit is resolved here rather than on the config, so any caller that builds node
-// options gets explicit limits instead of silently falling back to the autoscaling this
-// exists to replace.
-func applyP2PResourceLimits(nb *options.NodeOptionsBuilder, p2pCfg config.DefraDBP2PConfig) {
-	memoryMiB := p2pCfg.ResourceMemoryMiB
-	if memoryMiB <= 0 {
-		memoryMiB = defaultP2PResourceMemoryMiB
+// logUnenforcedP2PLimits warns about libp2p limits pinc has no equivalent for, so a
+// configured CIDR allowlist or per-IP cap is not silently assumed to hold.
+func logUnenforcedP2PLimits(p2pCfg config.DefraDBP2PConfig) {
+	if len(p2pCfg.AllowlistCIDRs) == 0 && p2pCfg.MaxConnsPerIP <= 0 {
+		return
 	}
-
-	fileDescriptors := p2pCfg.ResourceFileDescriptors
-	if fileDescriptors <= 0 {
-		fileDescriptors = defaultP2PResourceFileDescriptors
-	}
-
-	maxStreamsPerPeer := p2pCfg.MaxStreamsPerPeer
-	if maxStreamsPerPeer <= 0 {
-		maxStreamsPerPeer = defaultP2PMaxStreamsPerPeer
-	}
-
-	nb.P2P().
-		SetResourceMemoryMiB(memoryMiB).
-		SetResourceFileDescriptors(fileDescriptors).
-		SetMaxStreamsPerPeer(maxStreamsPerPeer).
-		SetAllowlistCIDRs(p2pCfg.AllowlistCIDRs...).
-		SetMaxConnsPerIP(p2pCfg.MaxConnsPerIP)
-
-	// 0 means DefraDB leaves libp2p's own per-IP cap in place; log the effective value.
-	maxConnsPerIP := p2pCfg.MaxConnsPerIP
-	if maxConnsPerIP <= 0 {
-		maxConnsPerIP = libp2pDefaultMaxConnsPerIP
-	}
-	logger.Sugar.Infof(
-		"P2P resource limits configured: %dMiB memory, %d file descriptors, %d streams per peer, allowlist=%v max_conns_per_ip=%d",
-		memoryMiB, fileDescriptors, maxStreamsPerPeer, p2pCfg.AllowlistCIDRs, maxConnsPerIP,
+	logger.Sugar.Warnf(
+		"P2P allowlist=%v and max_conns_per_ip=%d are not enforced under pinc",
+		p2pCfg.AllowlistCIDRs, p2pCfg.MaxConnsPerIP,
 	)
 }
 
@@ -640,14 +607,12 @@ func buildNodeOptions(
 		SetDisableAPI(false).
 		SetDisableP2P(false)
 	nb.P2P().SetEnablePubSub(true)
-	applyP2PResourceLimits(nb, cfg.DefraDB.P2P)
+	logUnenforcedP2PLimits(cfg.DefraDB.P2P)
 	nb.Store().SetPath(cfg.DefraDB.Store.Path)
 	nb.HTTP().SetAddress(defraURL)
 	nb.DB().SetNodeIdentity(nodeIdentity)
-
-	vlogSizeBytes := ValueLogFileSizeBytes(cfg)
-	nb.Store().SetBadgerFileSize(vlogSizeBytes)
-	logger.Sugar.Infof("Badger value log file size: %dMB", vlogSizeBytes>>log2BytesPerMebibyte)
+	// Go defra signs with the node identity by default; unsigned blocks keep doc IDs the same on every node.
+	nb.DB().SetEnableSigning(false)
 
 	if len(listenAddress) > 0 {
 		nb.P2P().SetListenAddresses(listenAddress)
@@ -667,19 +632,29 @@ func buildNodeOptions(
 	return append(allOpts, nodeOpts...)
 }
 
+// nodeExtras are the SDK node fields set between New and Start.
+type nodeExtras struct {
+	ReplicationFilter node.ReplicationFilter
+	PincHubs          []string
+	StoreFileSize     int64
+}
+
 func createAndStartNode(
 	ctx context.Context,
 	allOpts []options.Enumerable[options.NodeOptions],
-	replicationFilter client.ReplicationFilter,
+	extras nodeExtras,
 ) (*node.Node, error) {
 	defraNode, err := node.New(ctx, allOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create defra node: %w", err)
 	}
 
-	if replicationFilter != nil {
-		defraNode.ReplicationFilter = replicationFilter
+	if extras.ReplicationFilter != nil {
+		defraNode.ReplicationFilter = extras.ReplicationFilter
 	}
+	defraNode.PincHubs = extras.PincHubs
+	defraNode.StoreFileSize = extras.StoreFileSize
+	logger.Sugar.Infof("Badger value log file size: %dMB", extras.StoreFileSize>>log2BytesPerMebibyte)
 
 	if err := defraNode.Start(ctx); err != nil {
 		_ = defraNode.Close(ctx)
@@ -690,6 +665,7 @@ func createAndStartNode(
 }
 
 func initializeNetworkHandler(ctx *context.Context, defraNode *node.Node, cfg *config.Config) *NetworkHandler {
+	cfg.DefraDB.P2P.BootstrapPeers = convertLegacyPeers(cfg.DefraDB.P2P.BootstrapPeers)
 	networkHandler := NewNetworkHandler(ctx, defraNode, cfg)
 	if cfg.DefraDB.P2P.Enabled {
 		if err := networkHandler.StartNetwork(ctx); err != nil {
@@ -706,7 +682,7 @@ func initializeNetworkHandler(ctx *context.Context, defraNode *node.Node, cfg *c
 // store, HTTP URL, P2P), merges nodeOpts, assigns replicationFilter when
 // non-nil, applies schema via schemaApplier, registers collectionsOfInterest
 // for P2P, and returns the running node and its NetworkHandler.
-func StartDefraInstance(cfg *config.Config, schemaApplier SchemaApplier, nodeOpts []options.Enumerable[options.NodeOptions], replicationFilter client.ReplicationFilter, collectionsOfInterest ...string) (*node.Node, *NetworkHandler, error) {
+func StartDefraInstance(cfg *config.Config, schemaApplier SchemaApplier, nodeOpts []options.Enumerable[options.NodeOptions], replicationFilter node.ReplicationFilter, collectionsOfInterest ...string) (*node.Node, *NetworkHandler, error) {
 	ctx := context.Background()
 
 	if cfg == nil {
@@ -729,7 +705,11 @@ func StartDefraInstance(cfg *config.Config, schemaApplier SchemaApplier, nodeOpt
 	}
 
 	allOpts := buildNodeOptions(cfg, nodeIdentity, defraURL, listenAddress, libp2pKeyBytes, nodeOpts)
-	defraNode, err := createAndStartNode(ctx, allOpts, replicationFilter)
+	defraNode, err := createAndStartNode(ctx, allOpts, nodeExtras{
+		ReplicationFilter: replicationFilter,
+		PincHubs:          cfg.DefraDB.P2P.PincHubs,
+		StoreFileSize:     ValueLogFileSizeBytes(cfg),
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -877,7 +857,10 @@ func (c *Client) Start(ctx context.Context) error {
 	}
 
 	allOpts := buildNodeOptions(c.config, nodeIdentity, defraURL, listenAddress, libp2pKeyBytes, nil)
-	c.node, err = createAndStartNode(ctx, allOpts, nil)
+	c.node, err = createAndStartNode(ctx, allOpts, nodeExtras{
+		PincHubs:      c.config.DefraDB.P2P.PincHubs,
+		StoreFileSize: ValueLogFileSizeBytes(c.config),
+	})
 	if err != nil {
 		return err
 	}

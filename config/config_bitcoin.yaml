@@ -16,6 +16,7 @@ defradb:
     enabled: true
     accept_incoming: false          # Accept incoming P2P documents. false = reject all (generator is source of truth).
     bootstrap_peers: []
+    pinc_hubs: []                   # Required while enabled, up to 4 `<hexid>@<ip:port>`. Env: DEFRADB_P2P_PINC_HUBS (comma-separated)
     listen_addr: "/ip4/0.0.0.0/tcp/9171"
     max_retries: 5                  # Number of connection attempts before marking peer as failed
     retry_base_delay_ms: 1000       # Base delay for exponential backoff (1s, 2s, 4s, 8s, 16s)

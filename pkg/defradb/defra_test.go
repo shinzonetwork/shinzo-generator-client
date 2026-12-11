@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/utils"
+	sdk "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/acp/identity"
 	"github.com/sourcenetwork/defradb/crypto"
 	"github.com/sourcenetwork/defradb/keyring"
@@ -614,18 +614,15 @@ func TestStartDefraAfterKeyringMigrationKeepsPeerID(t *testing.T) {
 	require.True(t, ok)
 	libp2pKey, err := CreateLibP2PKeyFromIdentity(seedFull)
 	require.NoError(t, err)
-	expectedPeerID, err := peer.IDFromPrivateKey(libp2pKey)
+	libp2pKeyBytes, err := libp2pKey.Raw()
+	require.NoError(t, err)
+	expectedPeerID, err := sdk.PeerID(libp2pKeyBytes)
 	require.NoError(t, err)
 
 	node, _, err := StartDefraInstance(&testConfig, &MockSchemaApplierThatSucceeds{}, nil, nil)
 	require.NoError(t, err)
 
-	peerInfo, err := node.DB.PeerInfo(context.Background())
-	require.NoError(t, err)
-	require.NotEmpty(t, peerInfo)
-	addrInfo, err := peer.AddrInfoFromString(peerInfo[0])
-	require.NoError(t, err)
-	require.Equal(t, expectedPeerID, addrInfo.ID)
+	require.Equal(t, expectedPeerID, node.PeerID())
 	require.NoError(t, node.Close(context.Background()))
 
 	// The legacy keyring was migrated beside the store.
@@ -638,12 +635,7 @@ func TestStartDefraAfterKeyringMigrationKeepsPeerID(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = node.Close(context.Background()) }()
 
-	newPeerInfo, err := node.DB.PeerInfo(context.Background())
-	require.NoError(t, err)
-	require.NotEmpty(t, newPeerInfo)
-	newAddrInfo, err := peer.AddrInfoFromString(newPeerInfo[0])
-	require.NoError(t, err)
-	require.Equal(t, expectedPeerID, newAddrInfo.ID)
+	require.Equal(t, expectedPeerID, node.PeerID())
 }
 
 // ─── CreateLibP2PKeyFromIdentity tests ──────────────────────────────────────

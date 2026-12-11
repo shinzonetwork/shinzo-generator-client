@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -669,7 +670,7 @@ func TestGetLowestStoredBlockNumber_AfterPurge(t *testing.T) {
 		require.NoError(t, err)
 		purgeIDs = append(purgeIDs, docID)
 	}
-	require.NoError(t, col.PurgeByDocIDs(ctx, purgeIDs, true))
+	require.NoError(t, col.(*node.Collection).PurgeByDocIDs(ctx, purgeIDs, true))
 
 	lowest, err = c.GetLowestStoredBlockNumber(ctx, td.Node)
 	require.NoError(t, err)

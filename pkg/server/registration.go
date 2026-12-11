@@ -115,7 +115,7 @@ func deriveDID(publicKeyHex string) (string, error) {
 	return didDoc.String(), nil
 }
 
-// deriveConnectionString suggests the multiaddr to register, preferring the address the
+// deriveConnectionString suggests the pinc `<id>@<ip:port>` to register, preferring the address the
 // request arrived on over the node's own. Returns empty if neither is publicly routable.
 func deriveConnectionString(r *http.Request, p2p *P2PInfo) string {
 	if p2p == nil || p2p.Self == nil || p2p.Self.ID == "" {
@@ -124,11 +124,11 @@ func deriveConnectionString(r *http.Request, p2p *P2PInfo) string {
 
 	port := p2pPort(p2p.Self.Addresses)
 	if ip := requestHostIP(r); ip != "" {
-		return fmt.Sprintf("/ip4/%s/tcp/%s/p2p/%s", ip, port, p2p.Self.ID)
+		return fmt.Sprintf("%s@%s", p2p.Self.ID, net.JoinHostPort(ip, port))
 	}
 
 	if addr := firstUsableP2PAddress(p2p.Self.Addresses); addr != "" {
-		return fmt.Sprintf("%s/p2p/%s", addr, p2p.Self.ID)
+		return fmt.Sprintf("%s@%s", p2p.Self.ID, addr)
 	}
 	return ""
 }
@@ -170,11 +170,8 @@ func hostIP(host string) string {
 
 func p2pPort(addresses []string) string {
 	for _, addr := range addresses {
-		parts := strings.Split(addr, "/")
-		for i := 0; i < len(parts)-1; i++ {
-			if parts[i] == "tcp" && parts[i+1] != "" {
-				return parts[i+1]
-			}
+		if _, port, err := net.SplitHostPort(addr); err == nil && port != "" {
+			return port
 		}
 	}
 	return defaultP2PPort
@@ -182,22 +179,20 @@ func p2pPort(addresses []string) string {
 
 func firstUsableP2PAddress(addresses []string) string {
 	for _, addr := range addresses {
-		if isUsableIP4Multiaddr(addr) {
+		if isUsableIP4Address(addr) {
 			return addr
 		}
 	}
 	return ""
 }
 
-func isUsableIP4Multiaddr(addr string) bool {
-	parts := strings.Split(addr, "/")
-	for i := 0; i < len(parts)-1; i++ {
-		if parts[i] != "ip4" {
-			continue
-		}
-		return isPublicIP4(net.ParseIP(parts[i+1]))
+// isUsableIP4Address reports whether a pinc `ip:port` listen address is publicly routable IPv4.
+func isUsableIP4Address(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
 	}
-	return false
+	return isPublicIP4(net.ParseIP(host))
 }
 
 // isPublicIP4 reports whether ip is an IPv4 address routable from outside this machine.

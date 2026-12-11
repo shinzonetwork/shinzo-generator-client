@@ -13,8 +13,8 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	pkgerrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client"
-	"github.com/sourcenetwork/defradb/node"
 )
 
 // ErrNoBlocks indicates that the query succeeded but no blocks were found.
@@ -714,7 +714,11 @@ func (p *Pruner) purgeByDocIDs(ctx context.Context, collectionName string, docID
 		clientDocIDs = append(clientDocIDs, docID)
 	}
 
-	if err := col.PurgeByDocIDs(ctx, clientDocIDs, p.cfg.PruneHistory); err != nil {
+	sdkCol, ok := col.(*node.Collection)
+	if !ok {
+		return 0, fmt.Errorf("collection %s is %T, not purgeable", collectionName, col)
+	}
+	if err := sdkCol.PurgeByDocIDs(ctx, clientDocIDs, p.cfg.PruneHistory); err != nil {
 		return 0, err
 	}
 

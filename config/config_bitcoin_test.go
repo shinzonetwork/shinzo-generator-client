@@ -369,6 +369,7 @@ func TestLoadConfig_ConfigBitcoinYAML(t *testing.T) {
 		t.Setenv("BITCOIN_RPC_USER", "shinzorpc")
 		t.Setenv("BITCOIN_RPC_PASSWORD", "temp-fixtures-only")
 		t.Setenv("SCHEMA_AUTH_MODE", constants.SchemaAuthModeNone)
+		t.Setenv("DEFRADB_P2P_PINC_HUBS", "hub1")
 
 		cfg, err := LoadConfig("config_bitcoin.yaml")
 		require.NoError(t, err, "the shipped bitcoin deployment file must parse and validate")

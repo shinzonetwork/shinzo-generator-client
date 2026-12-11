@@ -5,22 +5,19 @@ package indexer
 
 import (
 	"context"
-	crypto_rand "crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"testing"
 	"time"
 
-	"github.com/libp2p/go-libp2p/core/crypto"
-	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/server"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
+	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client/options"
-	"github.com/sourcenetwork/defradb/node"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,86 +29,19 @@ import (
 func TestExtractPublicKeyFromPeerID(t *testing.T) {
 	t.Parallel()
 
-	genEd25519 := func() (crypto.PrivKey, error) {
-		priv, _, err := crypto.GenerateEd25519Key(nil)
-		return priv, err
-	}
-	genSecp256k1 := func() (crypto.PrivKey, error) {
-		priv, _, err := crypto.GenerateSecp256k1Key(nil)
-		return priv, err
-	}
-	genRSA := func() (crypto.PrivKey, error) {
-		priv, _, err := crypto.GenerateRSAKeyPair(2048, crypto_rand.Reader)
-		return priv, err
-	}
-	genECDSA := func() (crypto.PrivKey, error) {
-		priv, _, err := crypto.GenerateECDSAKeyPair(crypto_rand.Reader)
-		return priv, err
-	}
-
 	tests := []struct {
-		name         string
-		peerID       string
-		keyGen       func() (crypto.PrivKey, error)
-		wantEmpty    bool
-		wantNotEmpty bool
-		wantHexLen   int
-		checkHex     bool
-		wantUnique   bool
+		name   string
+		peerID string
+		want   string
 	}{
-		{name: "invalid peer ID returns empty string", peerID: "not-a-valid-peer-id", wantEmpty: true},
-		{name: "empty peer ID returns empty string", peerID: "", wantEmpty: true},
-		{
-			name:         "valid Ed25519 peer ID returns 64-char hex public key",
-			keyGen:       genEd25519,
-			wantNotEmpty: true,
-			wantHexLen:   64, // Ed25519 public keys are 32 bytes -> 64 hex characters.
-			checkHex:     true,
-		},
-		{name: "different Ed25519 peer IDs produce different public keys", keyGen: genEd25519, wantUnique: true},
-		{name: "Secp256k1 peer ID returns non-empty hex public key", keyGen: genSecp256k1, wantNotEmpty: true},
-		{name: "RSA peer ID returns empty string (key too large to embed)", keyGen: genRSA, wantEmpty: true},
-		// ECDSA extraction depends on key encoding; log the result without asserting.
-		{name: "ECDSA peer ID extraction", keyGen: genECDSA},
+		{name: "pinc id is the public key hex", peerID: "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29", want: "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29"},
+		{name: "empty peer ID returns empty string", peerID: "", want: ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			logger.InitConsoleOnly(true)
-
-			extract := func() string {
-				if tt.keyGen == nil {
-					return extractPublicKeyFromPeerID(tt.peerID)
-				}
-				priv, err := tt.keyGen()
-				require.NoError(t, err, "key generation should not fail")
-				pid, err := peer.IDFromPrivateKey(priv)
-				require.NoError(t, err, "peer ID derivation should not fail")
-				return extractPublicKeyFromPeerID(pid.String())
-			}
-
-			result := extract()
-			t.Logf("extraction result: %q (len=%d)", result, len(result))
-
-			if tt.wantEmpty {
-				assert.Empty(t, result, "peer ID should not yield a public key")
-			}
-			if tt.wantNotEmpty {
-				assert.NotEmpty(t, result, "peer ID should yield a non-empty hex public key")
-			}
-			if tt.wantUnique {
-				assert.NotEqual(t, result, extract(), "different peer IDs should produce different public keys")
-			}
-			if tt.wantHexLen > 0 {
-				assert.Len(t, result, tt.wantHexLen, "public key hex length mismatch")
-			}
-			if tt.checkHex {
-				for _, c := range result {
-					assert.True(t, (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'),
-						"public key hex should only contain hex characters, got: %c", c)
-				}
-			}
+			assert.Equal(t, tt.want, extractPublicKeyFromPeerID(tt.peerID))
 		})
 	}
 }
@@ -430,6 +360,7 @@ func TestGetPeerInfo_SingleNode(t *testing.T) {
 					SetDisableP2P(false)
 				opts.Store().SetPath(tmpDir)
 				opts.P2P().SetListenAddresses("/ip4/127.0.0.1/tcp/0")
+				opts.P2P().SetPrivateKey(newTestP2PKey(t))
 
 				defraNode, err := node.New(ctx, opts)
 				require.NoError(t, err)
@@ -768,8 +699,12 @@ func TestGetPeerInfo_TwoNode(t *testing.T) {
 			}
 			t.Logf("Node2 addresses: %v", node2Addrs)
 
-			// Connect node1 to node2.
-			err = node1.DB.Connect(ctx, node2Addrs)
+			// Connect node1 to node2 with pinc `<id>@<ip:port>` strings.
+			node2Peers := make([]string, 0, len(node2Addrs))
+			for _, addr := range node2Addrs {
+				node2Peers = append(node2Peers, node2.PeerID()+"@"+addr)
+			}
+			err = node1.DB.Connect(ctx, node2Peers)
 			require.NoError(t, err)
 
 			// Give the connection a moment to establish.
