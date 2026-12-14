@@ -9,17 +9,28 @@ package golden
 // value does not reach the bundle, and the block golden freezes the digits.
 
 import (
+	"context"
 	"math/big"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
 )
 
 // bscSpec implements chainSpec for BSC mainnet in full mode.
 type bscSpec struct {
 	evmSpec
+}
+
+// fetcher dials under the "BSC" chain name so the freeze rides the adapter
+// registry like a real BSC client, not the default adapter the shared
+// fetcher's nameless dial always resolves to.
+func (bscSpec) fetcher(t *testing.T, serverURL string) chains.Fetcher {
+	client, err := evm.NewEthereumClientForChain(context.Background(), serverURL, "", "", "X-Api-Key", 0, "BSC")
+	require.NoError(t, err)
+	return evm.NewFetcher(client, 4)
 }
 
 // assertCoverage extends the shared bundle bar with the totalDifficulty
