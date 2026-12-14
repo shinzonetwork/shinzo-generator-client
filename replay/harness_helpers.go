@@ -35,16 +35,15 @@ import (
 // shipped config yaml is the only input the config loader sees. mise loads
 // the developer's .env into every task, and without this a stray
 // INDEXER_MAX_DOCS_PER_TXN or badger cache value would silently change the
-// measured configuration between machines (BITCOIN_ and TRON_ join GETH_: the
+// measured configuration between machines (BITCOIN_ , TRON_ SOLANA_  join GETH_: the
 // loader's connection vars are scrubbed, and the suites' knobs live under
 // TEST_BITCOIN_/TEST_TRON_, beyond the blanket prefix). Originals are
 // restored after the test so nothing outside LoadConfig's window observes the
 // scrub.
 func scrubReplayEnv(t *testing.T) {
 	t.Helper()
-
 	prefixes := [...]string{
-		"CHAIN_", "BITCOIN_", "GETH_", "TRON_", "DEFRADB_", "INDEXER_", "PRUNER_", "SNAPSHOT_",
+		"CHAIN_", "BITCOIN_", "SOLANA_", "GETH_", "TRON_", "DEFRADB_", "INDEXER_", "PRUNER_", "SNAPSHOT_",
 		"SCHEMA_", "CONVERTER_", "LOGGER_", "SHINZOHUB_",
 	}
 
@@ -152,8 +151,8 @@ func replayServiceInt(t *testing.T, env string, def int) int {
 //
 // overrideEndpoints is the suite's endpoint hook: the mock node replaces the
 // chain adapter's endpoint section and its key fields are blanked. Each suite
-// supplies its own closure (EVM zeroes the Geth section, Tron the Tron
-// section); a nil hook leaves the loaded yaml untouched.
+// supplies its own closure (EVM zeroes the Geth section, Tron and Solana
+// their adapter sections); a nil hook leaves the loaded yaml untouched.
 //
 // expectedChain and expectedNetwork fail the run when the shipped yaml does
 // not define the chain the suite claims: loading the wrong family's config
@@ -174,6 +173,7 @@ func NewReplayConfig(t *testing.T, configPath, expectedChain, expectedNetwork, s
 	t.Setenv("SCHEMA_AUTH_MODE", "none")
 	t.Setenv("TRON_RPC_URL", "http://127.0.0.1:1")
 	t.Setenv("BITCOIN_RPC_URL", "http://127.0.0.1:1")
+	t.Setenv("SOLANA_RPC_URL", "http://127.0.0.1:1")
 	t.Setenv("BITCOIN_RPC_USER", "replay-placeholder")
 	t.Setenv("BITCOIN_RPC_PASSWORD", "replay-placeholder")
 
