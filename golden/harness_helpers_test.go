@@ -134,18 +134,15 @@ func goldenCases() []chainCase {
 	return []chainCase{
 		{
 			folder: "ethereum",
-			cfg: &config.Config{
-				Chain: config.ChainConfig{Name: "Ethereum", Network: "Mainnet"},
-				Geth:  config.GethConfig{},
-				Indexer: config.IndexerConfig{
-					MaxDocsPerTxn:      1000,
-					MaxTxDocsPerBatch:  100,
-					MaxLogDocsPerBatch: 100,
-					MaxALEDocsPerBatch: 100,
-					ReceiptWorkers:     8,
-				},
-			},
-			spec: evmSpec{},
+			cfg:    fullModeConfig("Ethereum", 1),
+			spec:   evmSpec{},
+		},
+		// BSC still serves totalDifficulty, which Ethereum's modern nodes omit,
+		// so the bsc spec requires the node's value and the Block golden freezes it.
+		{
+			folder: "bsc",
+			cfg:    fullModeConfig("BSC", 56),
+			spec:   bscSpec{},
 		},
 		{
 			folder: "tron",

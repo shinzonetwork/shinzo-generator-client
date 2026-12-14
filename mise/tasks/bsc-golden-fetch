@@ -1,0 +1,351 @@
+#!/usr/bin/env bash
+#MISE description="Fetch block for BSC's golden fixture."
+# Capture one suitable BSC mainnet block for the golden freeze: scan backwards
+# from the tip for a block that exercises the full-mode pipeline, then write
+# the verbatim eth_getBlockByNumber and eth_getBlockReceipts responses into
+# golden/bsc/testdata/. HEIGHT= pins an explicit block and skips the scan; a
+# pinned block still runs the same suitability checks and fails loudly if it
+# does not qualify.
+#
+# Requires BSC_RPC_URL; BSC_API_KEY is optional and rides the header named by
+# BSC_API_KEY_TYPE (default x-api-key) only when set, so providers that embed
+# the key in the URL work without a dummy value. The endpoint and the key
+# travel in a curl config piped over stdin, never on the command line, so they
+# stay out of the process list. Neither the endpoint nor any credential is
+# ever written into the fixture.
+#
+# The script calls eth_chainId before scanning and stops unless the endpoint
+# serves BSC mainnet (56): the JSON-RPC API is shared by many chains, and a
+# wrong endpoint would otherwise put another chain's block under golden/bsc/.
+# The receipts call is eth_getBlockReceipts, which BSC nodes have served since
+# v1.3.7 (December 2023); an older endpoint stops the script with the node's
+# error.
+#
+# The freeze is a single-block freeze: the loader reads every file in the
+# blocks/ and receipts/ folders, so the script refuses to run when a fixture
+# is already present and FORCE=1 replaces it, removing the old pair only
+# after the new block qualified.
+set -euo pipefail
+
+HEIGHT="${HEIGHT:-}"
+FORCE="${FORCE:-}"
+SCAN_LIMIT="${SCAN_LIMIT:-500}"
+START_OFFSET="${START_OFFSET:-20}"
+# MAX_TX caps the transactions per candidate block. The frozen goldens hold a
+# row per transaction, log and access-list entry, so a heavy block makes the
+# diff hard to review; the cap keeps the freeze in the Ethereum freeze's
+# ballpark and can be raised when the scan keeps missing qualifying blocks.
+MAX_TX="${MAX_TX:-200}"
+SLEEP_SECS="${SLEEP_SECS:-0.3}"
+
+BLOCKS_DIR="golden/bsc/testdata/blocks"
+RECEIPTS_DIR="golden/bsc/testdata/receipts"
+# BSC mainnet's chain ID, the value the endpoint's eth_chainId must report.
+CHAIN_ID_HEX="0x38"
+
+for dep in curl jq; do
+	command -v "$dep" >/dev/null 2>&1 || {
+		echo "ERROR: $dep is required but not installed"
+		exit 1
+	}
+done
+
+[ -n "${BSC_RPC_URL:-}" ] || {
+	echo "ERROR: BSC_RPC_URL not set (a BSC mainnet JSON-RPC endpoint, e.g. https://bsc-dataseed.binance.org)"
+	exit 1
+}
+[ -d golden ] || {
+	echo "ERROR: run this script from the repository root (no golden/ directory here)"
+	exit 1
+}
+
+# reject_control stops the capture when a value carries a character the
+# line-based curl config format cannot hold: a newline, carriage return,
+# or tab has no safe spelling inside a quoted config value, so a broken
+# credential fails at the door instead of producing a mangled request.
+reject_control() {
+	local name="$1" value="$2"
+	case "$value" in
+	*$'\n'* | *$'\r'* | *$'\t'*)
+		echo "ERROR: $name contains a line break or tab, which the curl config cannot carry" >&2
+		exit 1
+		;;
+	esac
+}
+
+# curl_config_quote renders one value as a double-quoted curl config
+# entry: inside a quoted config value the parser treats backslash and
+# double quote specially, so each is escaped with a backslash, and
+# everything else passes through untouched.
+curl_config_quote() {
+	local value="${1//\\/\\\\}"
+	printf '"%s"' "${value//\"/\\\"}"
+}
+
+reject_control "BSC_RPC_URL" "$BSC_RPC_URL"
+cfg_url="$(curl_config_quote "$BSC_RPC_URL")"
+api_header_name="$(printf '%s' "${BSC_API_KEY_TYPE:-x-api-key}" | tr '[:upper:]' '[:lower:]')"
+cfg_api_line=""
+if [ -n "${BSC_API_KEY:-}" ]; then
+	reject_control "BSC_API_KEY" "$BSC_API_KEY"
+	cfg_api_line="header = $(curl_config_quote "${api_header_name}: ${BSC_API_KEY}")
+"
+fi
+
+# has_fixture reports whether a fixture folder already holds a JSON file.
+# The glob loop needs no nullglob: an unmatched glob stays literal and the
+# -e test rejects it.
+has_fixture() {
+	[ -d "$1" ] || return 1
+	local f
+	for f in "$1"/*.json; do
+		[ -e "$f" ] && return 0
+	done
+	return 1
+}
+
+if [ "$FORCE" != "1" ] && { has_fixture "$BLOCKS_DIR" || has_fixture "$RECEIPTS_DIR"; }; then
+	echo "ERROR: golden/bsc/testdata already holds a fixture:"
+	for dir in "$BLOCKS_DIR" "$RECEIPTS_DIR"; do
+		for f in "$dir"/*.json; do
+			[ -e "$f" ] && echo "  $f"
+		done
+	done
+	echo ""
+	echo "The bsc freeze is a single-block freeze: the loader reads every file in"
+	echo "blocks/ and receipts/, so a second capture would silently turn it into a"
+	echo "multi-block freeze. Re-run with FORCE=1 to replace it, or clear the two"
+	echo "folders manually."
+	exit 1
+fi
+if [ -z "${BSC_API_KEY:-}" ]; then
+	echo "Note: BSC_API_KEY not set; requests go out unauthenticated (fine when the key is embedded in the URL)"
+fi
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# rpc_raw posts one JSON-RPC call and writes the verbatim response body to
+# the given file, printing the HTTP status code. The endpoint and the key
+# travel in a curl config read from stdin (-K -) instead of the command
+# line: argv is world-readable in ps for the whole scan, stdin is not. The
+# request body rides as a file reference inside the same config, so stdin
+# stays dedicated to the config. The heredoc terminator sits at column zero
+# because the heredoc lives inside the command substitution.
+rpc_raw() {
+	local method="$1" params="$2" outfile="$3" status
+	local body="$TMP/body.json"
+	printf '{"jsonrpc":"2.0","id":"shinzo-golden","method":"%s","params":%s}' \
+		"$method" "$params" >"$body"
+	status="$(curl -sS --retry 3 --retry-delay 2 -K - -o "$outfile" -w '%{http_code}' <<CONFIG
+request = "POST"
+url = ${cfg_url}
+header = "Content-Type: application/json"
+${cfg_api_line}data = "@${body}"
+CONFIG
+)"
+	echo "$status"
+}
+
+# rpc performs one call and writes the verbatim response body, envelope
+# included, to the given file, failing hard on transport or RPC errors: the
+# scan has no retry story of its own, a broken endpoint must stop it loudly.
+# The golden loader unwraps a JSON-RPC envelope when one is present.
+rpc() {
+	local method="$1" params="$2" outfile="$3" raw status
+	raw="$TMP/${method}_raw.json"
+	status=$(rpc_raw "$method" "$params" "$raw")
+	if [ "$status" != "200" ]; then
+		echo "ERROR: $method failed with HTTP $status:" >&2
+		cat "$raw" >&2
+		exit 1
+	fi
+	if ! jq -e '.error == null' "$raw" >/dev/null 2>&1; then
+		echo "ERROR: $method returned an RPC error:" >&2
+		cat "$raw" >&2
+		exit 1
+	fi
+	mv "$raw" "$outfile"
+}
+
+# height_hex renders a decimal height as the hex quantity the block call asks by.
+height_hex() {
+	printf '0x%x' "$1"
+}
+
+# fail_reasons prints a verdict block to stderr and returns 1.
+fail_reasons() {
+	local num="$1"
+	shift
+	echo "Block $num not suitable:" >&2
+	local reason
+	for reason in "$@"; do
+		echo "  - $reason" >&2
+	done
+	return 1
+}
+
+# check_suitable validates one block+receipts pair against the freeze's
+# coverage bar: transactions present, receipts complete and pinned to the
+# block, the merged fields present on every receipt, both receipt outcomes,
+# and a non-zero totalDifficulty, the field this freeze exists to capture.
+# The golden test re-checks the same bar through the fetched bundle, so a
+# hand-edited fixture cannot sneak through. On success it prints the
+# justification and returns 0.
+check_suitable() {
+	local num="$1" tx_count="$2" block_file="$3" receipts_file="$4"
+
+	local -a reasons=()
+
+	if ! jq -e '.result | type == "array"' "$receipts_file" >/dev/null 2>&1; then
+		fail_reasons "$num" "receipts body is not an array" || return 1
+	fi
+	local receipts_count
+	receipts_count="$(jq '.result | length' "$receipts_file")"
+
+	[ "$tx_count" -gt 0 ] ||
+		reasons+=("no transactions")
+	[ "$receipts_count" -eq "$tx_count" ] ||
+		reasons+=("receipt count $receipts_count != transaction count $tx_count")
+
+	local hash number_hex
+	hash="$(jq -r '.result.hash' "$block_file")"
+	number_hex="$(jq -r '.result.number' "$block_file")"
+	[ "$(jq --arg h "$hash" --arg n "$number_hex" \
+		'[.result[] | select((.blockHash | ascii_downcase) != ($h | ascii_downcase) or .blockNumber != $n)] | length' \
+		"$receipts_file")" -eq 0 ] ||
+		reasons+=("receipt pin broken: blockHash or blockNumber differs from the block")
+
+	[ "$(jq '[.result[] | select(.gasUsed == null or .cumulativeGasUsed == null or .effectiveGasPrice == null)] | length' \
+		"$receipts_file")" -eq 0 ] ||
+		reasons+=("a receipt is missing gasUsed, cumulativeGasUsed or effectiveGasPrice; the receipt merge needs all three")
+
+	# The status test tolerates zero padding, which the tolerant decoder
+	# accepts but a plain string compare would reject.
+	local successful failed
+	successful="$(jq '[.result[] | select((.status // "") | test("^0x0*1$"))] | length' "$receipts_file")"
+	failed="$(jq '[.result[] | select((.status // "") | test("^0x0+$"))] | length' "$receipts_file")"
+	[ "$successful" -gt 0 ] ||
+		reasons+=("no successful transaction; pick a block with both outcomes")
+	[ "$failed" -gt 0 ] ||
+		reasons+=("no failed transaction; pick a block with both outcomes")
+
+	# BSC serves a per-block difficulty, so the node's cumulative value is
+	# always a positive quantity: a missing, null or zero answer means the
+	# raw pipeline would store nothing for the field this case exists for.
+	if ! jq -e '.result.totalDifficulty != null and (.result.totalDifficulty | tostring | test("^0[xX]0*[1-9a-fA-F]"))' \
+		"$block_file" >/dev/null 2>&1; then
+		reasons+=("totalDifficulty missing, null or zero; the field is the point of this freeze")
+	fi
+
+	if [ "${#reasons[@]}" -gt 0 ]; then
+		fail_reasons "$num" "${reasons[@]}" || return 1
+	fi
+
+	echo "Block $num qualifies:"
+	echo "  transactions: $tx_count (successful: $successful, failed: $failed)"
+	echo "  receipts: $receipts_count, all pinned to block $num"
+	echo "  totalDifficulty: $(jq -r '.result.totalDifficulty' "$block_file")"
+	return 0
+}
+
+# The chain-ID guard runs before the scan: the JSON-RPC API is shared by many
+# chains, and a wrong endpoint would otherwise put another chain's block under
+# golden/bsc/ with the chain's own name on it.
+chain_id_file="$TMP/chain_id.json"
+rpc eth_chainId '[]' "$chain_id_file"
+chain_id="$(jq -r '.result' "$chain_id_file")"
+if [ "$(printf '%s' "$chain_id" | tr '[:upper:]' '[:lower:]')" != "$CHAIN_ID_HEX" ]; then
+	echo "ERROR: endpoint reports chain id $chain_id, not BSC mainnet $CHAIN_ID_HEX; stopping before another chain's block lands in golden/bsc/"
+	exit 1
+fi
+
+tip_file="$TMP/tip.json"
+rpc eth_blockNumber '[]' "$tip_file"
+tip="$(printf '%d' "$(jq -r '.result' "$tip_file")")"
+
+pinned=0
+start=0
+if [ -n "$HEIGHT" ]; then
+	pinned=1
+	start="$HEIGHT"
+else
+	start=$((tip - START_OFFSET))
+	echo "Tip at block $tip; scanning back from $start (limit $SCAN_LIMIT blocks, MAX_TX $MAX_TX)"
+fi
+
+block_file="$TMP/block.json"
+receipts_file="$TMP/receipts.json"
+
+i=0
+while [ "$i" -lt "$SCAN_LIMIT" ]; do
+	num=$((start - i))
+	i=$((i + 1))
+
+	rpc eth_getBlockByNumber "[\"$(height_hex "$num")\", true]" "$block_file"
+
+	# An unknown height arrives as a null result: the number is missing or
+	# the height does not match, and either way the node does not have this
+	# block and the scan has run past the available history.
+	body_num="$(jq -r '.result.number // empty' "$block_file")"
+	body_num_dec=""
+	if [ -n "$body_num" ]; then
+		body_num_dec="$(printf '%d' "$body_num" 2>/dev/null || true)"
+	fi
+	if [ -z "$body_num_dec" ] || [ "$body_num_dec" -ne "$num" ]; then
+		echo "ERROR: block $num not found or empty (got number '${body_num:-none}'); stopping"
+		exit 1
+	fi
+
+	tx_count="$(jq '.result.transactions | length' "$block_file")"
+	if [ "$tx_count" -gt "$MAX_TX" ]; then
+		echo "  block $num: $tx_count transactions exceeds MAX_TX $MAX_TX; skipping"
+		if [ "$pinned" -eq 1 ]; then
+			exit 1
+		fi
+		continue
+	fi
+
+	# The receipts selector is the object form the fetcher sends, addressed
+	# by the block's content hash.
+	hash="$(jq -r '.result.hash' "$block_file")"
+	rpc eth_getBlockReceipts "[{\"blockHash\": \"$hash\"}]" "$receipts_file"
+
+	if reasons="$(check_suitable "$num" "$tx_count" "$block_file" "$receipts_file" 2>&1)"; then
+		if has_fixture "$BLOCKS_DIR" || has_fixture "$RECEIPTS_DIR"; then
+			# Replacement, not accumulation: the loader reads every file in
+			# these folders, so a forced recapture removes the old pair.
+			# Removal happens only after the new block qualified: a failed
+			# scan keeps the old freeze intact.
+			rm -f "$BLOCKS_DIR"/*.json "$RECEIPTS_DIR"/*.json
+			echo "Removed the previous bsc fixture (forced recapture)."
+		fi
+		mkdir -p "$BLOCKS_DIR" "$RECEIPTS_DIR"
+		cp "$block_file" "$BLOCKS_DIR/$num.json"
+		cp "$receipts_file" "$RECEIPTS_DIR/$num.json"
+		echo "$reasons"
+		echo ""
+		echo "Wrote:"
+		echo "  $BLOCKS_DIR/$num.json"
+		echo "  $RECEIPTS_DIR/$num.json"
+		echo ""
+		echo "Next steps:"
+		echo "  mise run bsc-golden-update"
+		echo "  review golden/bsc/testdata and commit it together with the goldens"
+		exit 0
+	fi
+
+	# check_suitable's verdict was captured into $reasons (stderr was merged
+	# into the substitution), so surface it here for the scan trail. A
+	# pinned block must not be skipped; the scan walks one block further
+	# down instead.
+	echo "$reasons" >&2
+	if [ "$pinned" -eq 1 ]; then
+		exit 1
+	fi
+	echo "  trying one block lower ..."
+	sleep "$SLEEP_SECS"
+done
+
+echo "ERROR: no suitable block found within $SCAN_LIMIT blocks below $start; raise SCAN_LIMIT, raise MAX_TX, or pin a known block with HEIGHT="
+exit 1
