@@ -90,10 +90,10 @@ func (evmSpec) goldens() []goldenCollectionSpec {
 	return evmGoldenCollections
 }
 
-// fullConfig is a full-mode config for an evm chain: the batch profile both
-// full-mode cases freeze with, so their goldens differ only by the wire data
-// the fixtures carry. The chain ID rides along the way a chain's own config
-// carries it; nothing in full mode reads it.
+// fullModeConfig is a full-mode config for an evm chain: the batch profile
+// both full-mode cases freeze with. The chain ID rides along the way a
+// chain's own config carries it; the harness skips Fetcher.Connect, so only
+// the converter ever reads it.
 func fullModeConfig(name string, chainID uint64) *config.Config {
 	return &config.Config{
 		Chain: config.ChainConfig{Name: name, Network: "Mainnet", ChainID: chainID},
