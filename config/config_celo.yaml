@@ -1,5 +1,5 @@
 # Celo mainnet configuration (OP-stack L2 EVM JSON-RPC) - environment variables override these
-# Run with scripts/run_celo.sh, which pins the endpoint (override: CELO_RPC_URL).
+# Run with `mise run celo-start`
 # L2 only (block >= 31,056,500): pre-L2 Celo headers are not indexed.
 #
 # Not indexed: feeCurrency, sourceHash, mint and isSystemTx. Fee-currency txs (0x7b) keep

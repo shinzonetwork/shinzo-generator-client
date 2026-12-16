@@ -1,5 +1,5 @@
 # Avalanche C-Chain mainnet configuration (coreth EVM JSON-RPC) - environment variables override these
-# Run with scripts/run_avalanche.sh, which pins the endpoint (override: AVAX_RPC_URL).
+# Run with `mise run avalanche-start`
 #
 # Not indexed: atomic (X/P-Chain import/export) txs, which coreth keeps in blockExtraData
 # rather than in transactions.

@@ -1,5 +1,5 @@
 # Kaia mainnet configuration (formerly Klaytn Cypress; EVM JSON-RPC) - environment variables override these
-# Run with scripts/run_kaia.sh, which pins the endpoint (override: KAIA_RPC_URL).
+# Run with `mise run kaia-start`
 #
 # Not indexed: the native tx type, feePayer and feeRatio (kaia_ namespace only). The eth_
 # namespace reports Kaia-native txs as type 0x0; for fee-delegated txs the gas was paid by
