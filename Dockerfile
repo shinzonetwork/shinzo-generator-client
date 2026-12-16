@@ -79,9 +79,20 @@ WORKDIR /app
 
 COPY --from=builder /out/block_poster /app/block_poster
 # GraphQL collections are go:embed-ed into the binary; only the YAML is needed.
+# One image per adapter; the chain is chosen at run time. Every shipped
+# chain config is included, so the evm image runs Polygon, Avalanche, Celo,
+# Kaia or BSC with -config config/config_<chain>.yaml.
+COPY config/*.y*ml /app/config/
 # The builder stage staged the adapter's default config at a fixed name, so
 # this copy stays identical for every adapter and CMD needs no adapter arg.
 COPY --from=builder /out/config.yaml /app/config/config.yaml
+
+# Per-chain configs name their own local store (./.defra-<chain>). In the
+# container every chain stores under /app/.defra, the path the compose files
+# mount as the data volume (keys live beside it in /app/keys), so data
+# survives restarts whichever chain the container runs.
+ENV DEFRADB_STORE_PATH=/app/.defra \
+    SNAPSHOT_DIR=/app/.defra/snapshots
 
 RUN mkdir -p /app/.defra /app/keys /app/logs && \
     touch /app/logs/logfile && \

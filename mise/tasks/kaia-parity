@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description = "Compare stored Kaia mainnet blocks against the chain: FROM TO (GQL=...)"
+# Parity check for the Kaia generator: wraps mise run evm-parity with
+# the Kaia endpoint and collection prefix. Kaia-native txs are served as type 0x0 and compared as served.
+#
+# Usage: GQL=http://<lan-ip>:9181/api/graphql mise run kaia-parity FROM TO
+#   Set the endpoint with KAIA_RPC_URL (required).
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
+
+export EVM_RPC_URL=${KAIA_RPC_URL:?set KAIA_RPC_URL to a Kaia JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)} PREFIX=${PREFIX:-Kaia__Mainnet}
+exec mise/tasks/evm-parity "$@"

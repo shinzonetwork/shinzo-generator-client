@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description = "Compare stored Avalanche C-Chain blocks against the chain: FROM TO (GQL=...)"
+# Parity check for the Avalanche C-Chain generator: wraps mise run evm-parity with
+# the Avalanche C-Chain endpoint and collection prefix. It must serve eth_getBlockReceipts (api.avax.network does not).
+#
+# Usage: GQL=http://<lan-ip>:9181/api/graphql mise run avalanche-parity FROM TO
+#   Set the endpoint with AVAX_RPC_URL (required).
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
+
+export EVM_RPC_URL=${AVAX_RPC_URL:?set AVAX_RPC_URL to a Avalanche C-Chain JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)} PREFIX=${PREFIX:-Avalanche__Mainnet}
+exec mise/tasks/evm-parity "$@"
