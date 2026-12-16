@@ -19,7 +19,7 @@ var avalancheSpec = replaySpec{
 	fixtureGlob:        "avalanche_blocks_*.json",
 	defaultTarget:      1070 * time.Millisecond,
 	targetDurationHint: "~1.07s",
-	skipHint:           "make avalanche-replay-fetch",
+	skipHint:           "mise run replay-fetch --chain Avalanche --network Mainnet",
 }
 
 // TestAvalancheReplayAcceptance replays the newest captured Avalanche fixture

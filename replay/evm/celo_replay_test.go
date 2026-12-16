@@ -19,7 +19,7 @@ var celoSpec = replaySpec{
 	fixtureGlob:        "celo_blocks_*.json",
 	defaultTarget:      1 * time.Second,
 	targetDurationHint: "1s",
-	skipHint:           "make celo-replay-fetch",
+	skipHint:           "mise run replay-fetch --chain Celo --network Mainnet",
 }
 
 // TestCeloReplayAcceptance replays the newest captured Celo fixture
