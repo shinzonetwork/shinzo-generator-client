@@ -19,7 +19,7 @@ var polygonSpec = replaySpec{
 	fixtureGlob:        "polygon_blocks_*.json",
 	defaultTarget:      1500 * time.Millisecond,
 	targetDurationHint: "1.5s",
-	skipHint:           "make polygon-replay-fetch",
+	skipHint:           "mise run replay-fetch --chain Polygon --network Mainnet",
 }
 
 // TestPolygonReplayAcceptance replays the newest captured Polygon fixture
