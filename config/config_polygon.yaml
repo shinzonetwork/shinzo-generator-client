@@ -1,5 +1,5 @@
 # Polygon PoS mainnet configuration (Bor; EVM JSON-RPC) - environment variables override these
-# Run with scripts/run_polygon.sh, which pins the endpoint (override: POLYGON_RPC_URL).
+# Run with `mise run polygon-start`
 #
 # Not indexed: the state-sync payload (Heimdall event id, L1 contract and tx hash) of
 # Bor state-sync txs (type 0x7f, indexed as txs with from = 0x0), and the block author,

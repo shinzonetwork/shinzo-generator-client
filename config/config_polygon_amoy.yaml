@@ -1,5 +1,5 @@
 # Polygon Amoy testnet configuration (Bor; EVM JSON-RPC) - environment variables override these
-# Run with NETWORK=amoy scripts/run_polygon.sh, which pins the endpoint (override: POLYGON_RPC_URL / POLYGON_WS_URL).
+# Run with `NETWORK=amoy mise run polygon-start`
 #
 # Not indexed: the state-sync payload of Bor state-sync txs (0x7f) and the block author
 # (extraData seal; miner is the zero address).
