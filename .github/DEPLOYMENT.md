@@ -5,7 +5,7 @@ This document describes the release pipeline for the generator and how VMs pick 
 ## Architecture
 
 ```
-Push tag <adapter>-v<semver> → GitHub Actions (validate tag → build binary → build image)
+Push tag <adapter>-v<semver> → GitHub Actions (validate tag → build image → copy out its binary)
     → Push to GHCR (:<tag> + :<adapter>-latest) → GitHub Release
     → Watchtower pulls the floating tag → Container restarts
 ```
@@ -57,13 +57,9 @@ The workflow then:
 1. Compiles all generator binaries as a smoke check.
 2. Validates the tag and fails fast with all reasons listed at once.
 3. Asserts the version is unreleased and not lower than an already published one, so a release never moves an adapter's images or `<adapter>-latest` pin backwards.
-4. Builds `block_poster_<adapter>` with `VERSION=<tag>` injected via ldflags (the shallow CI checkout cannot resolve the pushed tag with `git describe`), then greps the binary for the tag to assert the injection end to end.
-5. Logs in to GHCR with the built-in `GITHUB_TOKEN`, then runs `mise run release:build-and-publish-image --registry <registry path> --tag <tag> --adapter <adapter> --config <config path>` in the same step.
-6. The task refuses to publish when the immutable `:<tag>` already exists, then builds the image with `--build-arg VERSION`, `--build-arg ADAPTER` and `--build-arg CONFIG` (the Dockerfile compiles `./cmd/block_poster/<adapter>` and stages `CONFIG` as `config/config.yaml`, so the container command stays adapter-agnostic; local builds may omit CONFIG, in which case the Dockerfile derives `config/config_<adapter>.yaml` by the same convention the validator uses), then pushes `:<tag>` and `:<adapter>-latest` to GHCR.
-7. Creates the GitHub Release with the `block_poster_<adapter>` binary attached.
 4. Logs in to GHCR with the built-in `GITHUB_TOKEN`, then runs `mise run release:build-and-publish-image --registry <registry path> --tag <tag> --adapter <adapter> --config <config path>` in the same step.
-5. The task refuses to publish when the immutable `:<tag>` already exists then builds the image with `--build-arg VERSION`, `--build-arg ADAPTER` and `--build-arg CONFIG` (the Dockerfile compiles `./cmd/block_poster/<adapter>` and stages `CONFIG` as `config/config.yaml`, so the container command stays adapter-agnostic; local builds may omit CONFIG, in which case the Dockerfile derives `config/config_<adapter>.yaml` by the same convention the validator uses), then pushes `:<tag>` and `:<adapter>-latest` to GHCR.
-6. Creates the GitHub Release with the `block_poster_<adapter>` binary attached.
+5. The task refuses to publish when the immutable `:<tag>` already exists then builds the image with `--build-arg VERSION`, `--build-arg ADAPTER` and `--build-arg CONFIG` (the Dockerfile compiles `./cmd/block_poster/<adapter>` and stages `CONFIG` as `config/config.yaml`, so the container command stays adapter-agnostic; local builds may omit CONFIG, in which case the Dockerfile derives `config/config_<adapter>.yaml` by the same convention the validator uses), copies the binary out of the image to `bin/block_poster_<adapter>`, greps it for the tag, then pushes `:<tag>` and `:<adapter>-latest` to GHCR.
+6. Creates the GitHub Release with that binary attached. It runs on any system whose glibc is at least as new as the one in the image.
 
 Releasing every adapter at once works the same way from `v<semver>`: a `meta` job lists the releasable adapters with `mise run release:list-adapters` and runs `mise run release:validate-unreleased` so a version that any adapter has already released, or that is lower than one, fails before anything is built, a matrix job builds and pushes one image per adapter with the same tasks as above, and a final `publish` job collects the binaries and creates one GitHub Release named `v<semver>` with all of them attached. No per-adapter git tags are created: the `<adapter>-v<semver>` name lives on as the image tag and the version baked into each binary, while the git tag stays `v<semver>`. One broken adapter does not cancel the others (`fail-fast: false`); 
 
