@@ -543,6 +543,42 @@ func TestExistingSig_CreateSigDoc_Error(t *testing.T) {
 	assert.Contains(t, err.Error(), "create error")
 }
 
+func TestExistingSig_CreateSigDoc_RetriesConflict(t *testing.T) {
+	t.Parallel()
+	td := setupRealCollectionVersions(t)
+
+	conflictTxn := mocks.NewTxn(t)
+	conflictTxn.EXPECT().GetCollectionByName(mock.Anything, colBlockSignature, mock.Anything).
+		Return(td.sigColWithAddDocument(t, fmt.Errorf("transaction conflict")), nil) //nolint:err113
+	conflictTxn.EXPECT().Discard()
+	retryTxn := mocks.NewTxn(t)
+	retryTxn.EXPECT().GetCollectionByName(mock.Anything, colBlockSignature, mock.Anything).
+		Return(td.sigColWithAddDocument(t, nil), nil)
+	retryTxn.EXPECT().Commit().Return(nil)
+
+	txns := []client.Txn{conflictTxn, retryTxn}
+	db := &mockBlockDB{
+		execReqFn: execReqFnWithDocIDs(),
+		newTxnFn: func(_ bool) (client.Txn, error) {
+			txn := txns[0]
+			txns = txns[1:]
+			return txn, nil
+		},
+	}
+	h := newMockHandler(t, db)
+	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
+		return []cid.Cid{oneTestCID()}, nil
+	}
+	h.signBatchFn = func(_ context.Context, _ *node.BatchCIDCollector) (*node.BatchSignature, error) {
+		return &node.BatchSignature{MerkleRoot: make([]byte, 32)}, nil //nolint:mnd
+	}
+	result := buildSigGroups(t, testBlock(), nil, nil)
+
+	sigDocID, err := h.SignExisting(context.Background(), result, "0xhash", 100)
+	require.NoError(t, err)
+	assert.NotEmpty(t, sigDocID)
+}
+
 func TestExistingSig_Commit_Error(t *testing.T) {
 	t.Parallel()
 	td := setupRealCollectionVersions(t)
