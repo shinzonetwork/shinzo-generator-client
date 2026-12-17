@@ -27,8 +27,8 @@ if [ -z "$adapter_dirs" ]; then
 fi
 
 # Every adapter needs a `<adapter>-build` task for local builds and the
-# smoke check in release.yml. --name-only prints one task name per line,
-# which makes the membership test exact.
+# smoke check in the release workflows. --name-only prints one task name
+# per line, which makes the membership test exact.
 if ! task_names="$(mise tasks ls --name-only 2>/dev/null)"; then
 	echo "ERROR: mise tasks ls failed; cannot check the build tasks" >&2
 	exit 1

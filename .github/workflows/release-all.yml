@@ -37,15 +37,28 @@ jobs:
       - name: Check that the release tag version is latest and unreleased
         run: mise run release:validate-unreleased "${{ github.ref_name }}"
 
-  release:
+  build:
     needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up mise
+        uses: jdx/mise-action@v5
+
+      - name: Build all generator binaries
+        run: mise run build
+
+  release:
+    needs: [meta, build]
     runs-on: ubuntu-latest
     permissions:
       packages: write
       contents: read
     strategy:
-      # One broken adapter must not cancel the others; its cell can be
-      # rerun from the Actions UI without rebuilding the rest.
+      # One failed cell must not cancel the others; it can be rerun from
+      # the Actions UI without rebuilding the rest.
       fail-fast: false
       matrix:
         adapter: ${{ fromJSON(needs.meta.outputs.adapters) }}
