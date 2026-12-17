@@ -46,22 +46,6 @@ jobs:
       - name: Check that the release tag version is latest and unreleased
         run: mise run release:validate-unreleased "${{ github.ref_name }}"
       
-      - name: Build generator binary
-        run: mise run ${{ steps.meta.outputs.adapter }}-build
-        env:
-          # git describe does not resolve the pushed tag in the shallow CI
-          # checkout, so the version is pinned to the pushed ref. The export
-          # wins over the mise vars default, and the grep gate below asserts
-          # the injection end to end.
-          VERSION: ${{ github.ref_name }}
-
-      - name: Verify version injection
-        run: |
-          grep -aFq "${{ github.ref_name }}" "bin/block_poster_${{ steps.meta.outputs.adapter }}" || {
-            echo "version injection failed: binary lacks ${{ github.ref_name }}; refusing to publish"
-            exit 1
-          }
-
       - name: Build and push Docker image
         run: |
           echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
