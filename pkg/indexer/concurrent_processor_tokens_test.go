@@ -405,10 +405,11 @@ func TestProcessBlocks_OutageDoesNotCountTowardStuckLimit(t *testing.T) {
 func TestReorgProcessor_StopOnReorgRollsNothingBack(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name    string
-		fetcher func() *testutils.MockFetcher
-		storer  *mockBlockStorer
-		stored  map[int64]string
+		name          string
+		fetcher       func() *testutils.MockFetcher
+		storer        *mockBlockStorer
+		stored        map[int64]string
+		wantDetection int64
 	}{
 		{
 			name: "parent hash breaks",
@@ -424,8 +425,9 @@ func TestReorgProcessor_StopOnReorgRollsNothingBack(t *testing.T) {
 					FetchBlockHeaderFn: headerLookup(canonicalHashIndex(95, 115)),
 				}
 			},
-			storer: &mockBlockStorer{},
-			stored: map[int64]string{99: canonicalHash(99)},
+			storer:        &mockBlockStorer{},
+			stored:        map[int64]string{99: canonicalHash(99)},
+			wantDetection: 101,
 		},
 		{
 			name:    "stale block after a failed store",
@@ -435,7 +437,8 @@ func TestReorgProcessor_StopOnReorgRollsNothingBack(t *testing.T) {
 					return nil, fmt.Errorf("store failed")
 				},
 			},
-			stored: map[int64]string{99: canonicalHash(99), 100: orphanHash(100)},
+			stored:        map[int64]string{99: canonicalHash(99), 100: orphanHash(100)},
+			wantDetection: 100,
 		},
 	}
 	for _, tc := range cases {
@@ -446,6 +449,11 @@ func TestReorgProcessor_StopOnReorgRollsNothingBack(t *testing.T) {
 			p := NewConcurrentBlockProcessor(tc.fetcher(), chainConverter(), tc.storer, reorg, 1, 0)
 			p.StopOnReorg()
 
+			var reports []reorgReport
+			p.OnReorg(func(detectedAt, depth int64) {
+				reports = append(reports, reorgReport{detectedAt: detectedAt, depth: depth})
+			})
+
 			_, errCh := runProcessor(p, 100, nil)
 			select {
 			case err := <-errCh:
@@ -454,6 +462,16 @@ func TestReorgProcessor_StopOnReorgRollsNothingBack(t *testing.T) {
 				t.Fatal("timed out waiting for the reorg to stop the run")
 			}
 			assert.Empty(t, reorg.calls())
+			// The collector may observe cancellation a beat late and detect
+			// one further mismatch on the buffered results, so only the
+			// first report is deterministic: it carries the held-back height
+			// whose check failed first, and every report stays depth 0
+			// because a stop resolves no fork point.
+			require.NotEmpty(t, reports)
+			assert.Equal(t, tc.wantDetection, reports[0].detectedAt)
+			for _, r := range reports {
+				assert.Zero(t, r.depth, "a stop-on-reorg detection resolves no fork point, so depth stays 0")
+			}
 		})
 	}
 }
