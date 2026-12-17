@@ -15,7 +15,7 @@ require (
 	github.com/libp2p/go-libp2p v0.48.0
 	github.com/multiformats/go-multihash v0.3.0
 	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261208195042-e3f45e8fcd8e
-	github.com/sourcenetwork/defradb v1.0.1-0.20261113181207-420496db48b5
+	github.com/sourcenetwork/defradb v1.0.1-0.20261216232350-f9f70b6df241
 	github.com/sourcenetwork/immutable v0.3.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/contrib/exporters/autoexport v0.73.0
@@ -147,7 +147,7 @@ require (
 	github.com/decred/dcrd/crypto/blake256 v1.1.0 // indirect
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 // indirect
 	github.com/desertbit/timer v1.0.1 // indirect
-	github.com/dgraph-io/badger/v4 v4.9.1 // indirect
+	github.com/dgraph-io/badger/v4 v4.9.6 // indirect
 	github.com/dgraph-io/ristretto/v2 v2.4.0 // indirect
 	github.com/dunglas/httpsfv v1.1.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
