@@ -27,10 +27,9 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 )
 
-// raceHeights sizes the fixture so the cycle's purge spans many chunks: the
-// overlap window has to outlast the rollback's handful of point deletes. Raise
-// it if the cycle ever finishes before the rollback.
-const raceHeights = 120
+// raceHeights keeps the purge running past the rollback, and is small enough
+// that a filter-based rollback still conflicts. Check both when changing it.
+const raceHeights = 600
 
 // TestReorgRollbackDuringPurge guards the per-docID rollback: against a
 // filter-based rollback it fails with a transaction conflict on the purged
