@@ -457,6 +457,33 @@ func TestGetCurrentBlockAndLastProcessedTime(t *testing.T) {
 	}
 }
 
+func TestGetLastReorg(t *testing.T) {
+	t.Parallel()
+
+	t.Run("reports nothing before the first reorg", func(t *testing.T) {
+		t.Parallel()
+		indexer := &ChainIndexer{}
+		_, _, occurred := indexer.GetLastReorg()
+		assert.False(t, occurred)
+	})
+
+	t.Run("records the latest reorg", func(t *testing.T) {
+		t.Parallel()
+		indexer := &ChainIndexer{}
+		indexer.recordReorg(101, 5)
+		block, depth, occurred := indexer.GetLastReorg()
+		assert.True(t, occurred)
+		assert.Equal(t, int64(101), block)
+		assert.Equal(t, int64(5), depth)
+
+		indexer.recordReorg(200, 0)
+		block, depth, occurred = indexer.GetLastReorg()
+		assert.True(t, occurred)
+		assert.Equal(t, int64(200), block)
+		assert.Equal(t, int64(0), depth)
+	})
+}
+
 // ---------------------------------------------------------------------------
 // updateBlockInfo tests
 // ---------------------------------------------------------------------------

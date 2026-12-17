@@ -107,6 +107,12 @@ type rollbackPoint struct {
 	forkPoint int64
 	oldTip    int64
 
+	// detectedAt is the height whose continuity check first failed: the
+	// parked mismatch height, or the failed store height for a
+	// stale-pinned episode. It travels with the rollback point so the
+	// reorg stats report the detection height, not the fork point.
+	detectedAt int64
+
 	// chainHashes maps height to the verified new-chain hash for every
 	// height the walk-back and the confirmation wait touched: the common
 	// ancestor, every descended height, the parked mismatch and its
@@ -245,6 +251,12 @@ type ConcurrentBlockProcessor struct {
 
 	// stopOnReorg stops the run with ErrReorgStopped where a detected reorg would open an episode.
 	stopOnReorg bool
+
+	// onReorg reports each confirmed reorg as (detection height, depth) and
+	// each stop-on-reorg detection as (detection height, 0). Set before
+	// ProcessBlocks; it fires outside pendingMu on the caller or collector
+	// goroutine, so it must return promptly and never call ProcessBlocks.
+	onReorg func(detectedAt, depth int64)
 
 	// bounded store pool: the collector never calls Store. Fetch/convert
 	// workers hand checked results to storeChan, pool goroutines run
@@ -409,6 +421,20 @@ func NewConcurrentBlockProcessor(
 	}
 }
 
+// OnReorg registers the callback that reports the detection height and the
+// depth of every confirmed reorg; a stop-on-reorg detection reports depth 0.
+// Call it before ProcessBlocks.
+func (p *ConcurrentBlockProcessor) OnReorg(fn func(detectedAt, depth int64)) {
+	p.onReorg = fn
+}
+
+// reportReorg invokes the reorg callback when one is registered.
+func (p *ConcurrentBlockProcessor) reportReorg(detectedAt, depth int64) {
+	if p.onReorg != nil {
+		p.onReorg(detectedAt, depth)
+	}
+}
+
 // ProcessBlocks dispatches blocks to fetch/convert workers, checks results
 // in pop order, and stores the checked blocks through a bounded pool. Nothing
 // is stored before the parentHash continuity check passes: the checked item
@@ -466,6 +492,8 @@ func (p *ConcurrentBlockProcessor) ProcessBlocks(
 			// other than reorg detection; the error is always non-nil then.
 			return err
 		}
+
+		p.reportReorg(rb.detectedAt, rb.oldTip-rb.forkPoint)
 
 		restart := rb.forkPoint + 1
 		rollbacks := p.episodeRollbacks.Add(1)
@@ -1186,7 +1214,7 @@ waiting:
 // inside finalize continues collecting further stale verifications before
 // the descent starts.
 func (p *ConcurrentBlockProcessor) openStaleEpisode(ctx context.Context, completion storeCompletion, onBlockProcessed func(blockNum int64)) {
-	if p.stoppedForReorg(*completion.stale) {
+	if p.stoppedForReorg(*completion.stale, completion.item.BlockNum) {
 		return
 	}
 	item := completion.item
@@ -1245,7 +1273,7 @@ func (p *ConcurrentBlockProcessor) applyCommit(ctx context.Context, item *BlockR
 // is held back until the new chain is confirmed and the walk-back resolves
 // the fork point.
 func (p *ConcurrentBlockProcessor) startReorgEpisode(signal reorgSignal, parked *BlockResult) {
-	if p.stoppedForReorg(signal) {
+	if p.stoppedForReorg(signal, parked.BlockNum) {
 		return
 	}
 	logger.Sugar.Warnf(
@@ -1450,7 +1478,7 @@ func (p *ConcurrentBlockProcessor) finalizeEpisode(ctx context.Context, ep *reor
 			chainHashes[ep.baseHeight] = ep.lastParkedHash
 			chainHashes[confirmed.BlockNum] = confirmed.Hash
 		}
-		p.rollbackPoint = &rollbackPoint{forkPoint: forkPoint, chainHashes: chainHashes}
+		p.rollbackPoint = &rollbackPoint{forkPoint: forkPoint, detectedAt: ep.baseHeight, chainHashes: chainHashes}
 	}
 	p.pendingMu.Unlock()
 	p.runCancel(errReorgDetected)
