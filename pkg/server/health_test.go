@@ -38,6 +38,9 @@ type mockHealthChecker struct {
 	healthy       bool
 	currentBlock  int64
 	lastProcessed time.Time
+	reorgBlock    int64
+	reorgDepth    int64
+	reorgOccurred bool
 	p2pInfo       *P2PInfo
 	p2pErr        error
 	defraReg      DefraPKRegistration
@@ -50,7 +53,10 @@ type mockHealthChecker struct {
 func (m *mockHealthChecker) IsHealthy() bool                 { return m.healthy }
 func (m *mockHealthChecker) GetCurrentBlock() int64          { return m.currentBlock }
 func (m *mockHealthChecker) GetLastProcessedTime() time.Time { return m.lastProcessed }
-func (m *mockHealthChecker) GetPeerInfo() (*P2PInfo, error)  { return m.p2pInfo, m.p2pErr }
+func (m *mockHealthChecker) GetLastReorg() (int64, int64, bool) {
+	return m.reorgBlock, m.reorgDepth, m.reorgOccurred
+}
+func (m *mockHealthChecker) GetPeerInfo() (*P2PInfo, error) { return m.p2pInfo, m.p2pErr }
 func (m *mockHealthChecker) GetSourceChainInfo() (string, uint64) {
 	return m.sourceChain, m.sourceChainID
 }
@@ -173,6 +179,72 @@ func TestHealthHandler_JSONResponse_UnhealthyIndexer(t *testing.T) {
 	var resp HealthResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	assert.Equal(t, "unhealthy", resp.Status)
+}
+
+func TestHealthHandler_JSONResponse_LastReorg(t *testing.T) {
+	t.Parallel()
+	mock := &mockHealthChecker{
+		healthy:       true,
+		currentBlock:  110,
+		lastProcessed: time.Now(),
+		reorgBlock:    101,
+		reorgDepth:    5,
+		reorgOccurred: true,
+	}
+	hs := NewHealthServer(0, mock, "")
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Accept", "application/json")
+	hs.healthHandler(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+
+	var resp HealthResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.NotNil(t, resp.LastReorg)
+	assert.Equal(t, int64(101), resp.LastReorg.Block)
+	assert.Equal(t, int64(5), resp.LastReorg.Depth)
+}
+
+func TestHealthHandler_JSONResponse_NoReorgOmitsField(t *testing.T) {
+	t.Parallel()
+	mock := &mockHealthChecker{
+		healthy:       true,
+		currentBlock:  110,
+		lastProcessed: time.Now(),
+	}
+	hs := NewHealthServer(0, mock, "")
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Accept", "application/json")
+	hs.healthHandler(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+
+	assert.NotContains(t, rec.Body.String(), "last_reorg")
+}
+
+func TestHealthHandler_JSONResponse_ZeroDepthReorgPresent(t *testing.T) {
+	t.Parallel()
+	// A stop-on-reorg detection resolves no fork point, so depth is 0: the
+	// field must still be present, distinguishing it from "no reorg".
+	mock := &mockHealthChecker{
+		healthy:       true,
+		currentBlock:  110,
+		lastProcessed: time.Now(),
+		reorgBlock:    101,
+		reorgOccurred: true,
+	}
+	hs := NewHealthServer(0, mock, "")
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Accept", "application/json")
+	hs.healthHandler(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+
+	var resp HealthResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.NotNil(t, resp.LastReorg)
+	assert.Equal(t, int64(101), resp.LastReorg.Block)
+	assert.Equal(t, int64(0), resp.LastReorg.Depth)
 }
 
 func TestHealthHandler_DefaultJSON_NoAcceptHeader(t *testing.T) {
