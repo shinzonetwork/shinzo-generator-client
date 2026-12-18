@@ -121,6 +121,9 @@ type ChainIndexer struct {
 	currentBlock              int64
 	chainHead                 atomic.Int64
 	lastProcessedTime         time.Time
+	lastReorgBlock            int64                   // Detection height of the last reorg; guarded by mutex.
+	lastReorgDepth            int64                   // Depth of the last reorg; guarded by mutex.
+	reorgDetected             bool                    // True once a reorg has been detected in this process; guarded by mutex.
 	indexingCancel            context.CancelCauseFunc // Cancel for the indexing loop; nil unless concurrent indexing is running.
 	indexingDone              chan struct{}           // Closed when the indexing loop has fully exited; guarded by mutex.
 	startInProgress           bool                    // True while StartIndexing is in its init phase (pre-handoff); guarded by mutex.
@@ -718,6 +721,7 @@ func (i *ChainIndexer) runConcurrentIndexing(
 		processor.RetryFailedHeights()
 		processor.StopOnReorg()
 	}
+	processor.OnReorg(i.recordReorg)
 
 	headCtx, stopHead := context.WithCancel(ctx)
 	var headWg sync.WaitGroup
@@ -955,6 +959,27 @@ func (i *ChainIndexer) GetLastProcessedTime() time.Time {
 	i.mutex.RLock()
 	defer i.mutex.RUnlock()
 	return i.lastProcessedTime
+}
+
+// recordReorg stores the detection height and depth of the last reorg. It is
+// invoked from the processor's collector or caller goroutine, both of which
+// already take i.mutex through the onBlockProcessed callback, so no new lock
+// ordering is introduced.
+func (i *ChainIndexer) recordReorg(detectedAt, depth int64) {
+	i.mutex.Lock()
+	defer i.mutex.Unlock()
+	i.lastReorgBlock = detectedAt
+	i.lastReorgDepth = depth
+	i.reorgDetected = true
+}
+
+// GetLastReorg returns the detection height and depth of the last reorg. The
+// pair reads atomically under the mutex so block and depth always describe
+// the same reorg. occurred is false until the first reorg in this process.
+func (i *ChainIndexer) GetLastReorg() (block, depth int64, occurred bool) {
+	i.mutex.RLock()
+	defer i.mutex.RUnlock()
+	return i.lastReorgBlock, i.lastReorgDepth, i.reorgDetected
 }
 
 // GetPeerInfo returns DefraDB P2P network information.
