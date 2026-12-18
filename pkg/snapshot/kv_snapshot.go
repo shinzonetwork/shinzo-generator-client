@@ -272,7 +272,7 @@ func (s *Snapshotter) queryLinks(ctx context.Context, in linkQuery) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	q := fmt.Sprintf(`query { %s(filter: {_docID: {_in: %s}}) { _docID %s } }`,
+	q := fmt.Sprintf(`query { %s(docID: %s) { _docID %s } }`,
 		in.Collection, ids, strings.Join(in.Fields, " "))
 	res := s.defraNode.DB.ExecRequest(ctx, q)
 	if len(res.GQL.Errors) > 0 {

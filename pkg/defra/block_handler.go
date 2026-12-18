@@ -172,7 +172,8 @@ func buildDocIDJSONArray(docIDs []string) string {
 
 // extractCIDsFromCollection queries a single collection and returns all CIDs found.
 func (h *BlockHandler) extractCIDsFromCollection(ctx context.Context, colName, idsJSON string) []cid.Cid {
-	query := `query { ` + colName + `(filter: {` + docIDFieldName + `: {_in: ` + idsJSON + `}}) { _version { cid } } }`
+	// The docID argument is a point lookup. A _docID filter scans the whole collection.
+	query := `query { ` + colName + `(docID: ` + idsJSON + `) { _version { cid } } }`
 	result := h.db.ExecRequest(ctx, query)
 	if len(result.GQL.Errors) > 0 {
 		return nil
