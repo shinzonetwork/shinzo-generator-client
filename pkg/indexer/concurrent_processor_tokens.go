@@ -27,7 +27,8 @@ func (p *ConcurrentBlockProcessor) DispatchFinalizedOnly(poll time.Duration) {
 // RetryFailedHeights makes a height whose fetch, convert or store failed retry in place, and stores
 // nothing DefaultWorkersAhead*workers or more above it before it. A height that keeps failing for
 // StuckHeightLimit, not counting time the node is unavailable, stops the run with ErrHeightStuck.
-// A store refusal that retrying cannot clear stops the run at once. Call it before ProcessBlocks.
+// A store refusal that retrying cannot clear stops the run at once. A height the fetcher reports as
+// skipped is not retried, and the run moves on past it. Call it before ProcessBlocks.
 func (p *ConcurrentBlockProcessor) RetryFailedHeights() {
 	p.retryFailedHeights = true
 	p.stuckHeightLimit = StuckHeightLimit
@@ -51,12 +52,12 @@ func (p *ConcurrentBlockProcessor) stoppedForReorg(signal reorgSignal) bool {
 }
 
 // retryInPlace calls attempt and, when failed heights are retried in place, again until it
-// succeeds, ctx is done, or a store is refused in a way retrying cannot clear. The wait between
-// attempts starts at FailedHeightRetryDelay and doubles up to MaxFailedHeightRetryDelay. Once the
-// height has failed for stuckHeightLimit, not counting time the node is unavailable, the run stops
-// with ErrHeightStuck. Each failure logs a Warn until the height has failed for
-// stuckHeightReportInterval; after that it logs an Error at most once per interval, and an Info
-// when the height succeeds. It returns the last result.
+// succeeds, ctx is done, the height is skipped, or a store is refused in a way retrying cannot
+// clear. The wait between attempts starts at FailedHeightRetryDelay and doubles up to
+// MaxFailedHeightRetryDelay. Once the height has failed for stuckHeightLimit, not counting time
+// the node is unavailable, the run stops with ErrHeightStuck. Each failure logs a Warn until the
+// height has failed for stuckHeightReportInterval; after that it logs an Error at most once per
+// interval, and an Info when the height succeeds. It returns the last result.
 func (p *ConcurrentBlockProcessor) retryInPlace(ctx context.Context, attempt func() *BlockResult) *BlockResult {
 	result := attempt()
 	height, failures := result.BlockNum, int64(0)
@@ -72,7 +73,8 @@ func (p *ConcurrentBlockProcessor) retryInPlace(ctx context.Context, attempt fun
 		}
 	}()
 	for p.retryFailedHeights && result.Error != nil && !errors.IsErrDocumentDeleted(result.Error) &&
-		!stderrors.Is(result.Error, defra.ErrStoredHeaderDiffers) && ctx.Err() == nil {
+		!stderrors.Is(result.Error, defra.ErrStoredHeaderDiffers) &&
+		!stderrors.Is(result.Error, chains.ErrHeightSkipped) && ctx.Err() == nil {
 		failures++
 		p.recordRetry(ctx, height, failures)
 		if stderrors.Is(result.Error, chains.ErrNodeUnavailable) {
