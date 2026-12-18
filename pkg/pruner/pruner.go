@@ -650,36 +650,40 @@ func (p *Pruner) pruneBlockRange(ctx context.Context, startBlock, endBlock int64
 	return totalPurged, purgeErr
 }
 
-// purgeByDocIDsByCollection purges documents from each collection in the map,
-// iterating collection names in sorted order. Returns the total purged count
-// and a joined error of any per-collection failures.
+// purgeByDocIDsByCollection purges the collections in the map side by side:
+// they share no field blocks, so their purges don't conflict. Returns the
+// total purged count and a joined error of any per-collection failures.
 func (p *Pruner) purgeByDocIDsByCollection(ctx context.Context, docIDsByCollection map[string][]string) (int64, error) {
 	startTime := time.Now()
-	totalPurged := int64(0)
-	var errs []error
-
 	cols := make([]string, 0, len(docIDsByCollection))
 	for col := range docIDsByCollection {
 		cols = append(cols, col)
 	}
 	sort.Strings(cols)
 
-	for _, colName := range cols {
-		docIDs := docIDsByCollection[colName]
-		if len(docIDs) == 0 {
-			continue
-		}
-		purged, err := p.purgeByDocIDs(ctx, colName, docIDs)
-		totalPurged += purged
-		if err != nil {
-			errs = append(errs, fmt.Errorf("purge %s: %w", colName, err))
-		}
+	purged := make([]int64, len(cols))
+	errs := make([]error, len(cols))
+	var wg sync.WaitGroup
+	for i, colName := range cols {
+		wg.Go(func() {
+			n, err := p.purgeByDocIDs(ctx, colName, docIDsByCollection[colName])
+			purged[i] = n
+			if err != nil {
+				errs[i] = fmt.Errorf("purge %s: %w", colName, err)
+			}
+		})
+	}
+	wg.Wait()
+
+	totalPurged := int64(0)
+	for _, n := range purged {
+		totalPurged += n
 	}
 
 	logger.Sugar.Infof("Purge complete: removed %d docs in %v", totalPurged, time.Since(startTime))
 
-	if len(errs) > 0 {
-		return totalPurged, fmt.Errorf("collection purge errors: %w", errors.Join(errs...))
+	if err := errors.Join(errs...); err != nil {
+		return totalPurged, fmt.Errorf("collection purge errors: %w", err)
 	}
 	return totalPurged, nil
 }

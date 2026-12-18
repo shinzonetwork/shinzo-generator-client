@@ -30,7 +30,7 @@ import (
 // raceHeights sizes the fixture so the cycle's purge spans many chunks: the
 // overlap window has to outlast the rollback's handful of point deletes. Raise
 // it if the cycle ever finishes before the rollback.
-const raceHeights = 120
+const raceHeights = 600
 
 // TestReorgRollbackDuringPurge guards the per-docID rollback: against a
 // filter-based rollback it fails with a transaction conflict on the purged
@@ -95,13 +95,13 @@ func TestReorgRollbackDuringPurge(t *testing.T) {
 	purgeVisible := false
 	deadline := time.Now().Add(10 * time.Second)
 	for !purgeVisible {
-		first, err := c.GetDocIDsByBlockRange(ctx, td.Node, start, start)
+		first, err := roller.GetStoredBlockHash(ctx, start)
 		require.NoError(t, err, "poll the lowest purged height")
-		purgeVisible = len(first[blockCol]) == 0
+		purgeVisible = first == ""
 		select {
 		case err := <-cycleDone:
 			t.Fatalf("prune cycle finished before its purge became observable: %v", err)
-		case <-time.After(10 * time.Millisecond):
+		case <-time.After(time.Millisecond):
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("prune cycle never hard-deleted the first purged height; enlarge the fixture")
