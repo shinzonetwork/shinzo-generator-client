@@ -89,8 +89,8 @@ func TestCollectionSDL_IndexInvariant(t *testing.T) {
 	t.Parallel()
 
 	// Every collection except SnapshotSignature must declare @index on its
-	// block-number field (number on Block, blockNumber elsewhere): the
-	// pruner orders and filters by it, and GetDocIDsByBlockRange queries
+	// block-number field (number on Block and Header, blockNumber elsewhere):
+	// the pruner orders and filters by it, and GetDocIDsByBlockRange queries
 	// it. SnapshotSignature is the sole exception; it is not
 	// block-range-filtered.
 	tests := []struct {
@@ -104,6 +104,10 @@ func TestCollectionSDL_IndexInvariant(t *testing.T) {
 		{file: instructionCollectionFile, expectIndex: true},
 		{file: tokenBalanceChangeCollectionFile, expectIndex: true},
 		{file: rewardCollectionFile, expectIndex: true},
+		{file: headerCollectionFile, expectIndex: true},
+		{file: evidenceCollectionFile, expectIndex: true},
+		{file: stateCaptureCollectionFile, expectIndex: true},
+		{file: blockAttestationCollectionFile, expectIndex: true},
 	}
 
 	for _, tt := range tests {

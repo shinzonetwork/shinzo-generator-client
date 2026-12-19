@@ -19,6 +19,8 @@ import (
 type rpcClient interface {
 	GetBlock(ctx context.Context, slot uint64) (*Block, error)
 	GetBlockFromArchive(ctx context.Context, slot uint64) (*Block, error)
+	NextBlock(ctx context.Context, slot uint64) (next, parent uint64, err error)
+	NextBlockFromArchive(ctx context.Context, slot uint64) (next, parent uint64, err error)
 	GetSlot(ctx context.Context) (uint64, error)
 	GetFinalizedSlot(ctx context.Context) (uint64, error)
 	GetGenesisHash(ctx context.Context) (string, error)
@@ -88,6 +90,11 @@ type Fetcher struct {
 	// the genesis-hash table. Empty defaults to Mainnet at construction.
 	network string
 
+	// tokensMode is set for a tokens-mode chain, which reads final blocks
+	// only and judges a missing slot by the parent of the block after it
+	// (fetchFinalBlock).
+	tokensMode bool
+
 	// skipAttempts and skipVerifyDelay carry the near-tip verification
 	// budget: how many refetches a would-be skip verdict must survive and
 	// how far apart they run. Attempts come from the package constant, the
@@ -135,9 +142,10 @@ func NewFetcherFromConfig(cfg *config.Config) (*Fetcher, error) {
 		wsURL:           cfg.Solana.WsURL,
 		commitment:      cfg.Solana.Commitment,
 		maxTxVersion:    maxTxVersion,
-		rewards:         cfg.Solana.RewardsEnabled(),
+		rewards:         cfg.Solana.RewardsEnabled() && cfg.Chain.Mode != config.ChainModeTokens,
 		dialTimeout:     time.Duration(cfg.Solana.DialTimeoutSeconds) * time.Second,
 		network:         network,
+		tokensMode:      cfg.Chain.Mode == config.ChainModeTokens,
 		skipAttempts:    skipVerifyAttempts,
 		skipVerifyDelay: time.Duration(cfg.Solana.SkipVerifyDelayMs) * time.Millisecond,
 	}, nil
@@ -253,6 +261,11 @@ func dialTimeoutSeconds(dialTimeout time.Duration) int {
 // On success the block's header fields are remembered for the generic reorg
 // walk-back (FetchBlockHeaderByHash); Solana has no header-only by-hash RPC,
 // so the walk-back consumes an in-process cache of already-fetched blocks.
+//
+// In tokens mode fetchFinalBlock replaces all of this except the archive
+// route: it does not wait on the WS gate, compares no tip and caches no
+// headers, and judges a missing slot by the parent of the first block above
+// it.
 func (f *Fetcher) FetchBlock(ctx context.Context, height int64) (any, error) {
 	return f.fetchBlock(ctx, height)
 }
@@ -267,6 +280,14 @@ func (f *Fetcher) fetchBlock(ctx context.Context, height int64) (any, error) {
 		return nil, fmt.Errorf("invalid height %d: slot numbers are non-negative", height)
 	}
 	slot := uint64(height) //nolint:gosec // guarded non-negative above
+
+	if f.tokensMode {
+		block, err := f.fetchFinalBlock(ctx, slot)
+		if err != nil {
+			return nil, err
+		}
+		return block, nil
+	}
 
 	if err := f.waitSlotHinted(ctx, slot); err != nil {
 		return nil, err
