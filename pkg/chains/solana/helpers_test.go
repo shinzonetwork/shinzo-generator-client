@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 
+	solana "github.com/gagliardetto/solana-go"
+
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
@@ -214,6 +216,9 @@ type fakeSlotClient struct {
 
 	nextFn, archiveNextFn nextBlockGetter
 
+	headerFn   func(ctx context.Context, slot uint64) (*Block, error)
+	accountsFn func(ctx context.Context, keys []solana.PublicKey) (uint64, []*Account, error)
+
 	blockCalls, archiveCalls, tipCalls, finalCalls, genesisCalls, closeCalls int
 }
 
@@ -273,6 +278,14 @@ func (f *fakeSlotClient) GetGenesisHash(context.Context) (string, error) {
 		return "", f.genesisErr
 	}
 	return f.genesis, nil
+}
+
+func (f *fakeSlotClient) GetBlockHeader(ctx context.Context, slot uint64) (*Block, error) {
+	return f.headerFn(ctx, slot)
+}
+
+func (f *fakeSlotClient) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) (uint64, []*Account, error) {
+	return f.accountsFn(ctx, keys)
 }
 
 func (f *fakeSlotClient) Close() error {

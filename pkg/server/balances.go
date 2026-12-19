@@ -21,8 +21,9 @@ import (
 
 const (
 	// maxBalanceAccounts is the most accounts one balances request may name. The node reads them all in one call,
-	// which runs under its CPU time limit, so a caller reads a larger set over several requests.
-	maxBalanceAccounts = 100
+	// which on Tron runs under the node's CPU time limit and on Solana takes at most 100 accounts, one of them the
+	// token's mint, so a caller reads a larger set over several requests.
+	maxBalanceAccounts = 99
 	// maxBalancesRequestBytes caps a balances request's body, with room for indentation around maxBalanceAccounts
 	// addresses.
 	maxBalancesRequestBytes = 16 << 10
@@ -64,9 +65,9 @@ func (hs *HealthServer) EnableBalancesEndpoint(read BalancesRead, sign Statement
 // balancesHandler answers {token, accounts} with the read as a signed balance statement. A malformed request, or one
 // naming more than maxBalanceAccounts accounts or an account twice, is refused without asking the node, and one
 // arriving while maxConcurrentBalancesRequests are being answered is refused with 503. A token the config does not
-// list, or an account not written as the chain's statements write addresses, is answered with 400, and a read the
-// node stops at its CPU time limit with 422, so the caller can split it. Any other node error, or no answer within
-// balancesTimeout, is answered with 502.
+// list, an account not written as the chain's statements write addresses, or one that cannot hold the token, is
+// answered with 400, and a read the node stops at its CPU time limit with 422, so the caller can split it. Any other
+// node error, or no answer within balancesTimeout, is answered with 502.
 func balancesHandler(read BalancesRead, sign StatementSign) http.HandlerFunc {
 	answering := make(chan struct{}, maxConcurrentBalancesRequests)
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +89,8 @@ func balancesHandler(read BalancesRead, sign StatementSign) http.HandlerFunc {
 		defer cancel()
 		balances, err := read(ctx, req.Token, req.Accounts)
 		switch {
-		case errors.Is(err, chains.ErrUnlistedToken), errors.Is(err, chains.ErrInvalidAccount):
+		case errors.Is(err, chains.ErrUnlistedToken), errors.Is(err, chains.ErrInvalidAccount),
+			errors.Is(err, chains.ErrNotTokenAccount):
 			writeJSONError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
 		case errors.Is(err, chains.ErrCPUTimeout):

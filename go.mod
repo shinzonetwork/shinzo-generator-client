@@ -7,6 +7,7 @@ require (
 	github.com/btcsuite/btcd v0.27.0
 	github.com/btcsuite/btcd/chainhash/v2 v2.0.0
 	github.com/ethereum/go-ethereum v1.17.11
+	github.com/gagliardetto/binary v0.8.0
 	github.com/gagliardetto/solana-go v1.27.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/holiman/uint256 v1.3.2
@@ -15,7 +16,7 @@ require (
 	github.com/libp2p/go-libp2p v0.48.0
 	github.com/mr-tron/base58 v1.3.0
 	github.com/multiformats/go-multihash v0.3.0
-	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261219012523-8f950a97f378
+	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261219021543-a4e81ed00596
 	github.com/sourcenetwork/defradb v1.0.1-0.20261218145450-91abd04967e5
 	github.com/sourcenetwork/immutable v0.3.0
 	github.com/stretchr/testify v1.12.1
@@ -168,7 +169,6 @@ require (
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.0 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.13 // indirect
-	github.com/gagliardetto/binary v0.8.0 // indirect
 	github.com/gagliardetto/treeout v0.1.4 // indirect
 	github.com/gammazero/chanqueue v1.1.2 // indirect
 	github.com/gammazero/deque v1.2.1 // indirect
