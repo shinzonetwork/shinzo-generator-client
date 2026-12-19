@@ -17,6 +17,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/shinzonetwork/shinzo-evidence-codec/statement"
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/sourcenetwork/defradb/node"
 )
@@ -40,6 +41,18 @@ var (
 	ErrHeightSkipped = errors.New("permanently skipped: no block will exist at this height")
 	// ErrNodeUnavailable marks a fetch error that waiting on the node clears.
 	ErrNodeUnavailable = errors.New("node unavailable")
+)
+
+// Errors a BalanceReader returns for a read it cannot make.
+var (
+	// ErrUnlistedToken means the read names a token the chain's config does not list.
+	ErrUnlistedToken = errors.New("token is not listed")
+	// ErrInvalidAccount means the read names an account that is not an address written the way the chain's
+	// statements write addresses.
+	ErrInvalidAccount = errors.New("account is not an address in statement form")
+	// ErrCPUTimeout means the node stopped the read at its CPU time limit. The same accounts split over smaller reads
+	// can succeed.
+	ErrCPUTimeout = errors.New("node stopped the call at its CPU time limit")
 )
 
 // CollectionFile pairs a collection's identity with its schema SDL. Every
@@ -268,6 +281,15 @@ type LinkStamper interface {
 	// log per skipped doc when some IDs are present, fully silent when none
 	// are. Short input never errors and never panics.
 	RecordDocIDs(collection string, docs []map[string]any, ids []string) error
+}
+
+// BalanceReader reads a listed token at the node's newest final block: its supply, the accounts with authority over
+// it, and the balances of the accounts asked for. The Tron fetcher implements it.
+type BalanceReader interface {
+	// ReadBalances returns the read as a balance statement. accounts must not repeat. It returns ErrUnlistedToken for a
+	// token the config does not list, ErrInvalidAccount for an account not written as the chain's statements write
+	// addresses, and ErrCPUTimeout when the node stops the read at its CPU time limit.
+	ReadBalances(ctx context.Context, token string, accounts []string) (statement.Balances, error)
 }
 
 // StateProver answers a read of an account and its storage slots at a block with the node's
