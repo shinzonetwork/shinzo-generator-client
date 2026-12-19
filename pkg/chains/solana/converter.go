@@ -49,12 +49,13 @@ type Converter struct {
 // Compile-time guarantee that Converter implements chains.Converter.
 var _ chains.Converter = (*Converter)(nil)
 
-// NewConverter creates a Converter from the given config, deriving the
-// collection prefix via chainPrefixFromConfig. A nil config uses defaults
-// (Solana__Mainnet), matching chainPrefixFromConfig behaviour.
+// NewConverter creates a Converter for the chain and mode cfg names, deriving
+// the collection prefix via chainPrefixFromConfig. A nil config uses defaults
+// (the full-mode collections of Solana__Mainnet), matching
+// chainPrefixFromConfig behaviour.
 func NewConverter(cfg *config.Config) *Converter {
 	return &Converter{
-		collections: NewCollectionNames(chainPrefixFromConfig(cfg)),
+		collections: collectionNamesFromConfig(cfg),
 		cfg:         cfg,
 	}
 }
@@ -76,6 +77,9 @@ func NewConverter(cfg *config.Config) *Converter {
 // (number/hash/parentHash) so the shared reorg, pruning, and snapshot
 // machinery queries it unchanged; derives groups are all tagged with
 // blockNumber.
+//
+// In tokens mode the block becomes a Header, its Evidence and a statement
+// instead (convertTokens).
 func (c *Converter) Convert(
 	_ context.Context,
 	rawBlock any,
@@ -86,6 +90,9 @@ func (c *Converter) Convert(
 	}
 	if block == nil {
 		return chains.ConversionResult{}, fmt.Errorf("converter: nil block")
+	}
+	if c.collections.tokenMode() {
+		return c.convertTokens(block)
 	}
 
 	defaultBatch := c.maxDocsPerTxn()
@@ -503,13 +510,13 @@ func (c *Converter) buildRewardDocs(block *Block) []map[string]any {
 
 // GetHighestStoredBlockNumber implements chains.Converter.
 func (c *Converter) GetHighestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error) {
-	return chains.QueryBlockNumber(ctx, n, c.collections.Block, constants.NumberFieldName,
+	return chains.QueryBlockNumber(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName,
 		"DESC", "GetHighestStoredBlockNumber", chains.HighestBlockQueryLimit)
 }
 
 // GetLowestStoredBlockNumber implements chains.Converter.
 func (c *Converter) GetLowestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error) {
-	return chains.QueryBlockNumber(ctx, n, c.collections.Block, constants.NumberFieldName,
+	return chains.QueryBlockNumber(ctx, n, c.collections.BlockCollection(), constants.NumberFieldName,
 		"ASC", "GetLowestStoredBlockNumber", c.lowestBlockQueryLimit())
 }
 
@@ -520,26 +527,55 @@ func (c *Converter) GetLowestStoredBlockNumber(ctx context.Context, n *node.Node
 // hard-fails with the corruption sentinel. An empty store answers an empty
 // slice without an error, unlike the lowest and highest queries, which
 // report not-found.
+//
+// In tokens mode it also returns the slots each stored header shows were
+// skipped, those between its parent slot and its own, so a resumed run does
+// not fetch them again.
 func (c *Converter) GetStoredBlockNumbers(ctx context.Context, n *node.Node, from int64) ([]int64, error) {
-	return chains.QueryStoredBlockNumbers(ctx, n, c.collections.Block, constants.NumberFieldName, from)
+	if !c.collections.tokenMode() {
+		return chains.QueryStoredBlockNumbers(ctx, n, c.collections.Block, constants.NumberFieldName, from)
+	}
+	headers, err := chains.QueryStoredBlocks(ctx, n, c.collections.Header, constants.NumberFieldName, from, ParentNumberFieldName)
+	if err != nil {
+		return nil, err
+	}
+	var slots []int64
+	next := from
+	for _, h := range headers {
+		number := h[constants.NumberFieldName]
+		for slot := max(h[ParentNumberFieldName]+1, next); slot < number; slot++ {
+			slots = append(slots, slot)
+		}
+		slots = append(slots, number)
+		next = number + 1
+	}
+	return slots, nil
 }
 
 // GetDocIDsByBlockRange implements chains.Converter. It returns document IDs
 // for every relevant collection whose block-number field falls in [from, to]
 // inclusive. SnapshotSignature is excluded; BlockSignature is included
-// (signature documents use the shared blockNumber field, not the slot).
+// (signature documents use the shared blockNumber field, not the slot). In
+// tokens mode the collections are Header, Evidence and BlockAttestation.
 func (c *Converter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error) {
-	cols := []struct {
+	type rangeCollection struct {
 		name  string
 		field string
-	}{
+	}
+	cols := []rangeCollection{
 		{c.collections.Block, constants.NumberFieldName},
 		{c.collections.Transaction, constants.BlockNumberFieldName},
 		{c.collections.Instruction, constants.BlockNumberFieldName},
 		{c.collections.TokenBalanceChange, constants.BlockNumberFieldName},
 		{c.collections.Reward, constants.BlockNumberFieldName},
-		{c.collections.BlockSignature, constants.BlockNumberFieldName},
 	}
+	if c.collections.tokenMode() {
+		cols = []rangeCollection{
+			{c.collections.Header, constants.NumberFieldName},
+			{c.collections.Evidence, constants.BlockNumberFieldName},
+		}
+	}
+	cols = append(cols, rangeCollection{c.collections.BlockSignatureCollection(), constants.BlockNumberFieldName})
 
 	result := make(map[string][]string)
 	for _, col := range cols {

@@ -84,6 +84,7 @@ func TestApplyChainEnvOverrides_ChainID(t *testing.T) {
 func TestValidateConfig_ChainMode(t *testing.T) {
 	t.Parallel()
 	usd1 := Token{Address: "0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d", SupplySlot: "0x2"}
+	const usdtMint = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
 	cases := []struct {
 		name      string
 		mode      string
@@ -94,6 +95,7 @@ func TestValidateConfig_ChainMode(t *testing.T) {
 		incoming  bool
 		tron      bool
 		bitcoin   bool
+		solana    bool
 		wantErr   error
 	}{
 		{name: "full by default", mode: ""},
@@ -121,6 +123,12 @@ func TestValidateConfig_ChainMode(t *testing.T) {
 		{name: "wallet listed twice", mode: ChainModeTokens, tokens: []Token{{Address: usd1.Address, Wallets: []string{usd1.Address, strings.ToUpper(usd1.Address[2:])}}}, interval: 1, tron: true, wantErr: ErrDuplicateWallet},
 		{name: "tokens mode with the bitcoin adapter", mode: ChainModeTokens, tokens: []Token{usd1}, interval: 1, bitcoin: true, wantErr: ErrInvalidChainMode},
 		{name: "full mode with the tron adapter", mode: ChainModeFull, tron: true},
+		{name: "tokens mode with the solana adapter", mode: ChainModeTokens, tokens: []Token{{Address: usdtMint}}, solana: true},
+		{name: "contract address on solana", mode: ChainModeTokens, tokens: []Token{{Address: usd1.Address}}, solana: true, wantErr: ErrInvalidMintAddress},
+		{name: "mint address cut short", mode: ChainModeTokens, tokens: []Token{{Address: usdtMint[:40]}}, solana: true, wantErr: ErrInvalidMintAddress},
+		{name: "supply slot on solana", mode: ChainModeTokens, tokens: []Token{{Address: usdtMint, SupplySlot: "0x2"}}, solana: true, wantErr: ErrTokenKeyNotRead},
+		{name: "wallets on solana", mode: ChainModeTokens, tokens: []Token{{Address: usdtMint, Wallets: []string{usdtMint}}}, solana: true, wantErr: ErrTokenKeyNotRead},
+		{name: "state capture interval on solana", mode: ChainModeTokens, tokens: []Token{{Address: usdtMint}}, interval: 1, solana: true, wantErr: ErrTokenKeyNotRead},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -143,6 +151,11 @@ func TestValidateConfig_ChainMode(t *testing.T) {
 				cfg.Chain.Adapter = BitcoinAdapter
 				cfg.Bitcoin.RPCURL, cfg.Bitcoin.RPCUser, cfg.Bitcoin.RPCPassword = "https://bitcoin.example", "user", "password"
 				cfg.Bitcoin.ConfirmationDepth = 6
+			}
+			if tt.solana {
+				cfg.Chain.Adapter = SolanaAdapter
+				cfg.Solana.NodeURL = "https://solana.example"
+				cfg.Solana.Commitment = "finalized"
 			}
 			require.ErrorIs(t, validateConfig(cfg), tt.wantErr)
 		})

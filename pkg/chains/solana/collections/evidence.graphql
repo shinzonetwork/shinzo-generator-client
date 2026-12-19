@@ -1,0 +1,11 @@
+# One document per listed mint with transactions in the block. records holds each transaction that succeeded and either
+# has a token balance of the mint or runs a token-program instruction that lists the mint or one of those token
+# accounts, with the mint's token accounts and those instructions. proof is not set: nothing in a Solana block proves
+# the records, which rest on the generators' signatures.
+type Solana__Mainnet__Evidence {
+    blockNumber: Int @index
+    blockHash: String
+    asset: String
+    records: Blob
+    proof: Blob
+}

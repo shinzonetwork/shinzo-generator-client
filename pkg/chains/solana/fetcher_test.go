@@ -74,6 +74,15 @@ func TestNewFetcherFromConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Devnet", f.network)
 
+	// Tokens mode reads no rewards, whatever solana.rewards says.
+	f, err = NewFetcherFromConfig(&config.Config{
+		Chain:  config.ChainConfig{Mode: config.ChainModeTokens},
+		Solana: config.SolanaConfig{NodeURL: "https://r", Commitment: "finalized"},
+	})
+	require.NoError(t, err)
+	assert.True(t, f.tokensMode)
+	assert.False(t, f.rewards)
+
 	cfgNil := (*config.Config)(nil)
 	_, err = NewFetcherFromConfig(cfgNil)
 	require.Error(t, err)

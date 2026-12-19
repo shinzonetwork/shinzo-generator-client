@@ -137,7 +137,23 @@ func hasAnyBlockDocs(ctx context.Context, n *node.Node, blockCol, opName string)
 // from, in ascending order. As in QueryBlockNumber, the number filter leaves out rows a purge left
 // without a number; a listed row whose number does not parse is reported as ErrBlockNumberCorrupt.
 func QueryStoredBlockNumbers(ctx context.Context, n *node.Node, blockCol, field string, from int64) ([]int64, error) {
-	query := `query {` + blockCol + ` (filter: {` + field + `: {_geq: ` + strconv.FormatInt(from, 10) + `}}, order: {` + field + `: ASC}) { ` + field + ` }}`
+	blocks, err := QueryStoredBlocks(ctx, n, blockCol, field, from)
+	if err != nil {
+		return nil, err
+	}
+	numbers := make([]int64, len(blocks))
+	for i, block := range blocks {
+		numbers[i] = block[field]
+	}
+	return numbers, nil
+}
+
+// QueryStoredBlocks is QueryStoredBlockNumbers that also reads the number fields others names: it
+// returns each row's numbers keyed by field name. A listed row with a value that does not parse is
+// reported as ErrBlockNumberCorrupt.
+func QueryStoredBlocks(ctx context.Context, n *node.Node, blockCol, field string, from int64, others ...string) ([]map[string]int64, error) {
+	fields := append([]string{field}, others...)
+	query := `query {` + blockCol + ` (filter: {` + field + `: {_geq: ` + strconv.FormatInt(from, 10) + `}}, order: {` + field + `: ASC}) { ` + strings.Join(fields, " ") + ` }}`
 
 	result := n.DB.ExecRequest(ctx, query)
 	if len(result.GQL.Errors) > 0 {
@@ -156,15 +172,19 @@ func QueryStoredBlockNumbers(ctx context.Context, n *node.Node, blockCol, field 
 		}
 	}
 
-	numbers := make([]int64, 0, len(rows))
+	blocks := make([]map[string]int64, 0, len(rows))
 	for _, row := range rows {
-		num, ok := parseBlockNumberRow(row, field)
-		if !ok {
-			return nil, fmt.Errorf("GetStoredBlockNumbers: %w (row %v)", ErrBlockNumberCorrupt, row)
+		block := make(map[string]int64, len(fields))
+		for _, f := range fields {
+			num, ok := parseBlockNumberRow(row, f)
+			if !ok {
+				return nil, fmt.Errorf("GetStoredBlockNumbers: %w (row %v)", ErrBlockNumberCorrupt, row)
+			}
+			block[f] = num
 		}
-		numbers = append(numbers, num)
+		blocks = append(blocks, block)
 	}
-	return numbers, nil
+	return blocks, nil
 }
 
 // parseBlockNumberRow extracts the block number from a block query row. It

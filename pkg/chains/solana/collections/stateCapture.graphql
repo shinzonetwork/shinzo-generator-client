@@ -1,0 +1,9 @@
+# Not written on Solana, whose statements carry no state. The table exists because a host expects it on every
+# tokens-mode chain.
+type Solana__Mainnet__StateCapture {
+    blockNumber: Int @index
+    blockHash: String
+    asset: String
+    value: String
+    proof: Blob
+}
