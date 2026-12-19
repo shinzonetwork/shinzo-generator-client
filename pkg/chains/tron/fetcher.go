@@ -56,8 +56,11 @@ type Fetcher struct {
 	reader     *tokenReader
 }
 
-// Compile-time guarantee that Fetcher implements chains.Fetcher.
-var _ chains.Fetcher = (*Fetcher)(nil)
+// Compile-time guarantee that Fetcher implements chains.Fetcher and chains.BalanceReader.
+var (
+	_ chains.Fetcher       = (*Fetcher)(nil)
+	_ chains.BalanceReader = (*Fetcher)(nil)
+)
 
 // NewFetcher creates a Fetcher wrapping the given wallet-API client. The
 // client is treated as pre-connected, so Connect is a no-op.

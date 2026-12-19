@@ -1,6 +1,7 @@
 package tron
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/hex"
@@ -15,6 +16,8 @@ import (
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/encoding/protowire"
+
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 )
 
 // What tokens mode reads. All of it is the SolidityNode view, which holds final
@@ -181,6 +184,12 @@ func (c *Client) CallFinalState(ctx context.Context, code []byte) ([]byte, error
 		return nil, err
 	}
 	message, _ := hex.DecodeString(answer.Result.Message)
+	// The node answers every exception from the call but a validation error with code OTHER_ERROR and a message that
+	// starts with the exception's class, so the class is what marks a call stopped at the CPU time limit
+	// (TriggerConstantContractServlet and Program.OutOfTimeException at java-tron GreatVoyage-v4.8.2.4).
+	if bytes.Contains(message, []byte("Program$OutOfTimeException")) {
+		return nil, fmt.Errorf("%w: %w: %s", errCallFailed, chains.ErrCPUTimeout, message)
+	}
 	if len(answer.ConstantResult) != 1 || answer.ConstantResult[0] == "" {
 		return nil, fmt.Errorf("%w: it returned nothing %s", errCallFailed, message)
 	}
