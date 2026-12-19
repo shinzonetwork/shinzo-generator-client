@@ -647,6 +647,13 @@ func (i *ChainIndexer) initHealthServer(cfg *config.Config) error {
 			i.healthServer.EnableStateEndpoint(prover.ProveState, auth)
 		}
 	}
+	if reader, ok := i.fetcher.(chains.BalanceReader); ok && cfg.Chain.Mode == config.ChainModeTokens {
+		if cfg.Indexer.SchemaAuthMode == constants.SchemaAuthModeNone {
+			logger.Sugar.Warn("The balances endpoint is off: schema auth mode is none, and a balances request calls the node")
+		} else {
+			i.healthServer.EnableBalancesEndpoint(reader.ReadBalances, i.blockHandler.SignStatement, auth)
+		}
+	}
 	go func() {
 		if err := i.healthServer.Start(); err != nil {
 			logger.Sugar.Errorf("Health server failed: %v", err)

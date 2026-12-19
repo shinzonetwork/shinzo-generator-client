@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -17,6 +18,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/vm"
 	"github.com/ethereum/go-ethereum/core/vm/program"
 	"github.com/ethereum/go-ethereum/core/vm/runtime"
+	"github.com/shinzonetwork/shinzo-evidence-codec/statement"
 	codectron "github.com/shinzonetwork/shinzo-evidence-codec/tron"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,6 +26,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 )
 
 // tokenCode returns the code of a token whose supply is supply. balanceOf returns the supply plus the wallet's address
@@ -54,7 +57,7 @@ func TestReadCode(t *testing.T) {
 			require.NoError(t, err)
 			db.SetCode(tokenA, tokenCode(1000), 0)
 			db.SetCode(tokenB, tc.codeB, 0)
-			got, _, _, err := runtime.Create(readCode([]trackedToken{{contract: tokenA, wallets: []common.Address{wallet}}, {contract: tokenB}}), &runtime.Config{
+			got, _, _, err := runtime.Create(readCode(tokenCalls([]trackedToken{{contract: tokenA, wallets: []common.Address{wallet}}, {contract: tokenB}})), &runtime.Config{
 				State:       db,
 				BlockNumber: big.NewInt(77),
 				GetHashFn: func(n uint64) common.Hash {
@@ -230,6 +233,155 @@ func TestTokenReader_Keep(t *testing.T) {
 	assert.Equal(t, []int64{11, 12}, slices.Sorted(maps.Keys(r.outcomes)))
 }
 
+// usdtCode returns the code of a token that answers like Tether's contract: totalSupply with supply, owner with owner,
+// balanceOf with the account's address plus 7, so that each account has its own balance, and getBlackListStatus with 1
+// for frozen and 0 for any other account. Any other call reverts.
+func usdtCode(supply int, owner, frozen common.Address) []byte {
+	p := program.New()
+	p.Op(vm.PUSH2).Append([]byte{0, 0}).Op(vm.JUMP) // to the dispatch below, whose position is set at the end
+	answer := func(push func()) uint64 {
+		_, at := p.Jumpdest()
+		push()
+		p.Push(0).Op(vm.MSTORE).Return(0, common.HashLength)
+		return at
+	}
+	supplyAt := answer(func() { p.Push(supply) })
+	ownerAt := answer(func() { p.Push(owner) })
+	balanceAt := answer(func() { p.Push(4).Op(vm.CALLDATALOAD).Push(7).Op(vm.ADD) })
+	frozenAt := answer(func() { p.Push(4).Op(vm.CALLDATALOAD).Push(frozen).Op(vm.EQ) })
+	_, dispatch := p.Jumpdest()
+	p.Push(0).Op(vm.CALLDATALOAD).Push(224).Op(vm.SHR)
+	for _, route := range []struct {
+		selector []byte
+		at       uint64
+	}{{totalSupplySelector, supplyAt}, {ownerSelector, ownerAt}, {balanceOfSelector, balanceAt}, {getBlackListStatusSelector, frozenAt}} {
+		p.Op(vm.DUP1).Push(route.selector).Op(vm.EQ).Push(route.at).Op(vm.JUMPI)
+	}
+	p.Push(0).Op(vm.DUP1, vm.REVERT)
+	code := p.Bytes()
+	code[1], code[2] = byte(dispatch>>8), byte(dispatch)
+	return code
+}
+
+// evmCaller runs a read's code in an EVM whose state holds a token's code, at block number with parent hash parent.
+type evmCaller struct {
+	token  common.Address
+	code   []byte
+	number uint64
+	parent common.Hash
+}
+
+func (c evmCaller) CallFinalState(_ context.Context, code []byte) ([]byte, error) {
+	db, err := state.New(types.EmptyRootHash, state.NewDatabaseForTesting())
+	if err != nil {
+		return nil, err
+	}
+	db.SetCode(c.token, c.code, 0)
+	answer, _, _, err := runtime.Create(code, &runtime.Config{
+		State:       db,
+		BlockNumber: new(big.Int).SetUint64(c.number),
+		GetHashFn: func(n uint64) common.Hash {
+			if n == c.number-1 {
+				return c.parent
+			}
+			return common.Hash{}
+		},
+	})
+	return answer, err
+}
+
+// A read asks the token for its supply, its owner, and each account's balance and frozen flag, lists the accounts in
+// address order whatever the order asked, and names the node's final block at the number it ran at.
+func TestFetcher_ReadBalances(t *testing.T) {
+	t.Parallel()
+	block := loadFinalBlock(t)
+	owner := common.HexToAddress("0fa695d6b065707cb4e0ef73b751c93347682bf2")
+	frozen, other := common.HexToAddress("0x0b"), common.HexToAddress("0x0a")
+	r, _ := testReader(t, evmCaller{token: common.HexToAddress(usdt), code: usdtCode(1000, owner, frozen), number: block.header.Number, parent: block.header.ParentID})
+	f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r, final: fakeFinalClient{block: block.raw}}
+
+	got, err := f.ReadBalances(t.Context(), usdt, []string{hex.EncodeToString(frozen.Bytes()), hex.EncodeToString(other.Bytes())})
+	require.NoError(t, err)
+	assert.Equal(t, statement.Balances{
+		Chain:       "tron:728126428",
+		Token:       usdt,
+		Number:      finalBlockNumber,
+		Hash:        block.header.ID.Hex(),
+		ParentHash:  block.header.ParentID.Hex(),
+		Supply:      "1000",
+		Authorities: []statement.Authority{{Role: statement.RoleOwner, Address: "0fa695d6b065707cb4e0ef73b751c93347682bf2"}},
+		Accounts: []statement.Account{
+			{Address: hex.EncodeToString(other.Bytes()), Balance: "17"},
+			{Address: hex.EncodeToString(frozen.Bytes()), Balance: "18", Frozen: true},
+		},
+	}, got)
+}
+
+// A read the node ran on top of another block than the parent of its final block at the read's number is refused.
+func TestFetcher_ReadBalances_OtherBlock(t *testing.T) {
+	t.Parallel()
+	block := loadFinalBlock(t)
+	for name, caller := range map[string]evmCaller{
+		"another parent": {number: block.header.Number, parent: common.HexToHash("0x0102")},
+		"another number": {number: block.header.Number + 1, parent: block.header.ParentID},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			caller.token, caller.code = common.HexToAddress(usdt), usdtCode(1000, common.Address{}, common.Address{})
+			r, _ := testReader(t, caller)
+			f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r, final: fakeFinalClient{block: block.raw}}
+
+			_, err := f.ReadBalances(t.Context(), usdt, nil)
+			require.ErrorIs(t, err, errOtherBlock)
+		})
+	}
+}
+
+// A read of a token the config does not list, or of an account written otherwise than statements write it, is refused
+// without asking the node.
+func TestFetcher_ReadBalances_Rejects(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		token, account string
+		want           error
+	}{
+		"an unlisted token":        {testWallet, testWallet, chains.ErrUnlistedToken},
+		"an account with 0x":       {usdt, "0x" + testWallet, chains.ErrInvalidAccount},
+		"an account in upper case": {usdt, strings.ToUpper(testWallet), chains.ErrInvalidAccount},
+		"a short account":          {usdt, testWallet[2:], chains.ErrInvalidAccount},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			caller := &answerCaller{}
+			r, _ := testReader(t, caller)
+			f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r}
+
+			_, err := f.ReadBalances(t.Context(), tc.token, []string{tc.account})
+			require.ErrorIs(t, err, tc.want)
+			assert.Zero(t, caller.calls)
+		})
+	}
+}
+
+// An answer the token's calls cannot have given is refused.
+func TestTokenReader_ReadBalances_Rejects(t *testing.T) {
+	t.Parallel()
+	parent := common.HexToHash("0x0102")
+	owner := new(big.Int).SetBytes(common.FromHex("0fa695d6b065707cb4e0ef73b751c93347682bf2"))
+	for name, answer := range map[string][]byte{
+		"an account's values missing":  wordsOf(big.NewInt(77), parent.Big(), big.NewInt(1000), owner),
+		"an owner wider than 20 bytes": wordsOf(big.NewInt(77), parent.Big(), big.NewInt(1000), new(big.Int).Lsh(big.NewInt(1), 160), big.NewInt(8), big.NewInt(0)),
+		"a frozen flag of 2":           wordsOf(big.NewInt(77), parent.Big(), big.NewInt(1000), owner, big.NewInt(8), big.NewInt(2)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, _ := testReader(t, &answerCaller{answers: []any{answer}})
+			_, err := r.readBalances(t.Context(), r.tokens[0], []common.Address{common.HexToAddress("0x0a")})
+			require.ErrorIs(t, err, errCallFailed)
+		})
+	}
+}
+
 // The client simulates a contract creation from the zero address, and a call without a result, or one the node marks
 // FAILED, fails with the node's message.
 func TestClient_CallFinalState(t *testing.T) {
@@ -260,10 +412,23 @@ func TestClient_CallFinalState(t *testing.T) {
 			if tc.wantErr != "" {
 				require.ErrorIs(t, err, errCallFailed)
 				assert.Contains(t, err.Error(), tc.wantErr)
+				assert.NotErrorIs(t, err, chains.ErrCPUTimeout)
 				return
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// A call the node stops at its CPU time limit fails with ErrCPUTimeout, so that the caller can split the read.
+func TestClient_CallFinalState_CPUTimeout(t *testing.T) {
+	t.Parallel()
+	message := "class org.tron.core.vm.program.Program$OutOfTimeException : CPU timeout for 'SWAP1' operation executing"
+	server := newWalletFake(t, func(string, http.Header, []byte) (int, []byte) {
+		return http.StatusOK, []byte(`{"result":{"code":"OTHER_ERROR","message":"` + hex.EncodeToString([]byte(message)) + `"}}`)
+	})
+	_, err := NewClient(server.URL, "", "", "", 0).CallFinalState(t.Context(), []byte{0x60, 0x01})
+	require.ErrorIs(t, err, chains.ErrCPUTimeout)
+	require.ErrorIs(t, err, errCallFailed)
 }

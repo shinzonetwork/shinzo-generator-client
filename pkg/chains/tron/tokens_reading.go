@@ -2,6 +2,7 @@ package tron
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,12 +15,14 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/vm"
 	"github.com/ethereum/go-ethereum/core/vm/program"
+	"github.com/shinzonetwork/shinzo-evidence-codec/statement"
 	codectron "github.com/shinzonetwork/shinzo-evidence-codec/tron"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 )
 
@@ -99,7 +102,7 @@ func newTokenReader(chain config.ChainConfig, window int64) (*tokenReader, error
 		r.tokens = append(r.tokens, token)
 	}
 	slices.SortFunc(r.tokens, func(a, b trackedToken) int { return strings.Compare(a.asset, b.asset) })
-	r.code = readCode(r.tokens)
+	r.code = readCode(tokenCalls(r.tokens))
 
 	meter := otel.Meter("github.com/shinzonetwork/shinzo-generator-client/pkg/chains/tron")
 	var err error
@@ -231,10 +234,101 @@ func (r *tokenReader) read(ctx context.Context) (blockReading, error) {
 	return reading, nil
 }
 
-// Function selectors of the TRC-20 calls a read makes.
+// readBalances reads token's supply and owner, and the balance and frozen flag of
+// each of accounts, which must be in ascending order, in one call at the node's
+// newest final block. The statement has every field set but Chain and Hash.
+func (r *tokenReader) readBalances(ctx context.Context, token trackedToken, accounts []common.Address) (statement.Balances, error) {
+	calls := balanceCalls(token.contract, accounts)
+	answer, err := r.client.CallFinalState(ctx, readCode(calls))
+	if err != nil {
+		return statement.Balances{}, err
+	}
+	if want := (headWords + len(calls)) * common.HashLength; len(answer) != want {
+		return statement.Balances{}, fmt.Errorf("%w: it returned %d bytes, want %d", errCallFailed, len(answer), want)
+	}
+	words := slices.Collect(slices.Chunk(answer, common.HashLength))
+	values := words[headWords:]
+	if owner := new(big.Int).SetBytes(values[1]); owner.BitLen() > 8*common.AddressLength {
+		return statement.Balances{}, fmt.Errorf("%w: owner %#x is not an address", errCallFailed, owner)
+	}
+	b := statement.Balances{
+		Token:       token.asset,
+		Number:      new(big.Int).SetBytes(words[0]).Uint64(),
+		ParentHash:  common.BytesToHash(words[1]).Hex(),
+		Supply:      new(big.Int).SetBytes(values[0]).String(),
+		Authorities: []statement.Authority{{Role: statement.RoleOwner, Address: hex.EncodeToString(values[1][12:])}},
+	}
+	for i, account := range accounts {
+		balance, flag := new(big.Int).SetBytes(values[2+2*i]), new(big.Int).SetBytes(values[3+2*i])
+		if flag.BitLen() > 1 {
+			return statement.Balances{}, fmt.Errorf("%w: frozen flag of %s is %s", errCallFailed, account.Hex(), flag)
+		}
+		b.Accounts = append(b.Accounts, statement.Account{
+			Address: hex.EncodeToString(account.Bytes()),
+			Balance: balance.String(),
+			Frozen:  flag.Sign() == 1,
+		})
+	}
+	return b, nil
+}
+
+// ReadBalances implements chains.BalanceReader in tokens mode. Statements write a
+// Tron address as 40 lower-case hex digits, and token and accounts must be
+// written the same way. The statement's hash is the ID of the final block the
+// node returns at the read's number, whose parent must be the block the read
+// ran on top of.
+func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []string) (statement.Balances, error) {
+	if f.client == nil {
+		return statement.Balances{}, fmt.Errorf("fetcher not connected: call Connect(ctx) before ReadBalances")
+	}
+	i := slices.IndexFunc(f.reader.tokens, func(t trackedToken) bool { return t.asset == token })
+	if i < 0 {
+		return statement.Balances{}, fmt.Errorf("%w: %s", chains.ErrUnlistedToken, token)
+	}
+	chain, err := chainID(f.network)
+	if err != nil {
+		return statement.Balances{}, err
+	}
+	addresses := make([]common.Address, len(accounts))
+	for j, account := range accounts {
+		// An account asked in another form would come back written differently from the request.
+		if canonical, err := config.ContractAddress(account); err != nil || canonical != account {
+			return statement.Balances{}, fmt.Errorf("%w: %q", chains.ErrInvalidAccount, account)
+		}
+		addresses[j] = common.HexToAddress(account)
+	}
+	slices.SortFunc(addresses, common.Address.Cmp)
+	b, err := f.reader.readBalances(ctx, f.reader.tokens[i], addresses)
+	if err != nil {
+		return statement.Balances{}, err
+	}
+	block, err := f.final.GetFinalBlock(ctx, int64(b.Number)) //nolint:gosec // a block number fits in int64
+	if err != nil {
+		return statement.Balances{}, err
+	}
+	raw, _, err := codectron.SplitBlock(block)
+	if err != nil {
+		return statement.Balances{}, fmt.Errorf("block %d: %w", b.Number, err)
+	}
+	header, err := codectron.HeaderFromRaw(raw)
+	if err != nil {
+		return statement.Balances{}, fmt.Errorf("block %d: %w", b.Number, err)
+	}
+	if header.Number != b.Number || header.ParentID.Hex() != b.ParentHash {
+		return statement.Balances{}, fmt.Errorf("%w: the read's block %d has parent %s, the node's block %d has parent %s",
+			errOtherBlock, b.Number, b.ParentHash, header.Number, header.ParentID.Hex())
+	}
+	b.Chain, b.Hash = chain, header.ID.Hex()
+	return b, nil
+}
+
+// Function selectors of the calls a read makes: TRC-20's totalSupply and balanceOf, and owner and getBlackListStatus,
+// which Tether's contract answers.
 var (
-	totalSupplySelector = []byte{0x18, 0x16, 0x0d, 0xdd} //nolint:gochecknoglobals // a constant
-	balanceOfSelector   = []byte{0x70, 0xa0, 0x82, 0x31} //nolint:gochecknoglobals // a constant
+	totalSupplySelector        = []byte{0x18, 0x16, 0x0d, 0xdd} //nolint:gochecknoglobals // a constant
+	balanceOfSelector          = []byte{0x70, 0xa0, 0x82, 0x31} //nolint:gochecknoglobals // a constant
+	ownerSelector              = []byte{0x8d, 0xa5, 0xcb, 0x5b} //nolint:gochecknoglobals // a constant
+	getBlackListStatusSelector = []byte{0x59, 0xbf, 0x1a, 0xbe} //nolint:gochecknoglobals // a constant
 )
 
 // headWords is how many words a read's answer starts with before the values:
@@ -261,11 +355,23 @@ func tokenCalls(tokens []trackedToken) []tokenCall {
 	return calls
 }
 
-// readCode returns EVM code that makes the calls for tokens and returns the
-// number of the block it runs on, the parent's hash and each call's word. It
-// returns nothing when a call fails or returns anything but one word.
-func readCode(tokens []trackedToken) []byte {
-	calls := tokenCalls(tokens)
+// balanceCalls returns the calls of a read of token's balances, in the order of
+// its values: the supply, the owner, then each account's balance and frozen flag.
+func balanceCalls(token common.Address, accounts []common.Address) []tokenCall {
+	calls := []tokenCall{{token, totalSupplySelector}, {token, ownerSelector}}
+	for _, account := range accounts {
+		argument := common.LeftPadBytes(account.Bytes(), common.HashLength)
+		calls = append(calls,
+			tokenCall{token, slices.Concat(balanceOfSelector, argument)},
+			tokenCall{token, slices.Concat(getBlackListStatusSelector, argument)})
+	}
+	return calls
+}
+
+// readCode returns EVM code that makes calls and returns the number of the block
+// it runs on, the parent's hash and each call's word. It returns nothing when a
+// call fails or returns anything but one word.
+func readCode(calls []tokenCall) []byte {
 	const word = common.HashLength
 	size := (headWords + len(calls)) * word
 	callData := size // in memory past the answer
