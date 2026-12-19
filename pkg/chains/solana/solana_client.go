@@ -368,24 +368,49 @@ func (c *Client) nextBlock(ctx context.Context, slot uint64, client *rpc.Client)
 		return 0, 0, errNoNextBlock
 	}
 	next := (*slots)[0]
+	out, err := c.getBlockHeader(ctx, next, client)
+	if err != nil {
+		return 0, 0, err
+	}
+	return next, out.ParentSlot, nil
+}
+
+// GetBlockHeader returns the block at slot without its transactions or
+// rewards.
+func (c *Client) GetBlockHeader(ctx context.Context, slot uint64) (*Block, error) {
+	out, err := c.getBlockHeader(ctx, slot, c.client)
+	if err != nil {
+		return nil, err
+	}
+	return &Block{
+		Slot:              slot,
+		ParentSlot:        out.ParentSlot,
+		Blockhash:         out.Blockhash.String(),
+		PreviousBlockhash: out.PreviousBlockhash.String(),
+	}, nil
+}
+
+// getBlockHeader issues a getBlock call that returns no transactions or
+// rewards against either endpoint.
+func (c *Client) getBlockHeader(ctx context.Context, slot uint64, client *rpc.Client) (*rpc.GetBlockResult, error) {
 	rewards := false
-	out, err := client.GetBlockWithOpts(ctx, next, &rpc.GetBlockOpts{
+	out, err := client.GetBlockWithOpts(ctx, slot, &rpc.GetBlockOpts{
 		TransactionDetails:             rpc.TransactionDetailsNone,
 		Commitment:                     c.commitment,
 		Rewards:                        &rewards,
 		MaxSupportedTransactionVersion: c.maxTxVersion,
 	})
 	if err != nil {
-		err = classifyBlockError(fmt.Errorf("getBlock %d failed: %w", next, redactClientError(err)))
+		err = classifyBlockError(fmt.Errorf("getBlock %d failed: %w", slot, redactClientError(err)))
 	}
 	c.countRPCError(ctx, "getBlock", err)
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
 	if out == nil {
-		return 0, 0, errNotConfirmed
+		return nil, errNotConfirmed
 	}
-	return next, out.ParentSlot, nil
+	return out, nil
 }
 
 // Account is an account as getMultipleAccounts returns it: the program that
@@ -396,18 +421,19 @@ type Account struct {
 }
 
 // GetFinalAccounts reads the accounts at keys from the newest finalized slot
-// and returns them in the order of keys, nil where an account does not exist.
-func (c *Client) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) ([]*Account, error) {
+// and returns that slot, with the accounts in the order of keys and nil where
+// an account does not exist.
+func (c *Client) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) (uint64, []*Account, error) {
 	out, err := c.client.GetMultipleAccountsWithOpts(ctx, keys, &rpc.GetMultipleAccountsOpts{
 		Encoding:   solana.EncodingBase64,
 		Commitment: commitmentFinalized,
 	})
 	c.countRPCError(ctx, "getMultipleAccounts", err)
 	if err != nil {
-		return nil, fmt.Errorf("getMultipleAccounts failed: %w", redactClientError(err))
+		return 0, nil, fmt.Errorf("getMultipleAccounts failed: %w", redactClientError(err))
 	}
 	if len(out.Value) != len(keys) {
-		return nil, fmt.Errorf("getMultipleAccounts returned %d accounts for %d keys", len(out.Value), len(keys))
+		return 0, nil, fmt.Errorf("getMultipleAccounts returned %d accounts for %d keys", len(out.Value), len(keys))
 	}
 	accounts := make([]*Account, len(keys))
 	for i, account := range out.Value {
@@ -415,7 +441,7 @@ func (c *Client) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) 
 			accounts[i] = &Account{Owner: account.Owner, Data: account.Data.GetBinary()}
 		}
 	}
-	return accounts, nil
+	return out.Context.Slot, accounts, nil
 }
 
 // redactClientError routes an SDK error to the right redaction shape. The

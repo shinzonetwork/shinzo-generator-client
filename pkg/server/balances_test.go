@@ -55,9 +55,10 @@ func testRead() statement.Balances {
 // error with 502, and a read that does not encode, or a failed signature, with 500.
 func TestBalancesHandler(t *testing.T) {
 	t.Parallel()
+	// 44 characters, the longest a 32-byte address is in base58.
 	widest := make([]string, maxBalanceAccounts)
 	for i := range widest {
-		widest[i] = fmt.Sprintf("%040x", i+1)
+		widest[i] = fmt.Sprintf("%044x", i+1)
 	}
 	largest, err := json.MarshalIndent(balancesRequest{Token: testRead().Token, Accounts: widest}, "", "  ")
 	require.NoError(t, err)
@@ -83,6 +84,7 @@ func TestBalancesHandler(t *testing.T) {
 		{name: "not JSON", body: "{", wantStatus: http.StatusBadRequest, wantCode: "bad_request"},
 		{name: "an unlisted token", body: balancesBody(1), readErr: fmt.Errorf("%w: x", chains.ErrUnlistedToken), wantStatus: http.StatusBadRequest, wantCode: "bad_request", wantAsked: true},
 		{name: "an invalid account", body: balancesBody(1), readErr: fmt.Errorf("%w: x", chains.ErrInvalidAccount), wantStatus: http.StatusBadRequest, wantCode: "bad_request", wantAsked: true},
+		{name: "an account that cannot hold the token", body: balancesBody(1), readErr: fmt.Errorf("account x: %w", chains.ErrNotTokenAccount), wantStatus: http.StatusBadRequest, wantCode: "bad_request", wantAsked: true},
 		{name: "out of CPU time", body: balancesBody(1), readErr: fmt.Errorf("call failed: %w", chains.ErrCPUTimeout), wantStatus: http.StatusUnprocessableEntity, wantCode: "cpu_timeout", wantAsked: true},
 		{name: "the node fails", body: balancesBody(1), readErr: errors.New("connection refused"), wantStatus: http.StatusBadGateway, wantCode: "node_error", wantAsked: true},
 		{name: "a read out of order", body: balancesBody(1), unordered: true, wantStatus: http.StatusInternalServerError, wantCode: "internal_error", wantAsked: true},

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	solana "github.com/gagliardetto/solana-go"
+
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
@@ -24,6 +26,8 @@ type rpcClient interface {
 	GetSlot(ctx context.Context) (uint64, error)
 	GetFinalizedSlot(ctx context.Context) (uint64, error)
 	GetGenesisHash(ctx context.Context) (string, error)
+	GetBlockHeader(ctx context.Context, slot uint64) (*Block, error)
+	GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) (uint64, []*Account, error)
 	Close() error
 }
 
@@ -33,10 +37,11 @@ type rpcClient interface {
 type slotGetter func(ctx context.Context, slot uint64) (*Block, error)
 
 // Compile-time guarantees: the concrete client satisfies the test seam, and
-// Fetcher satisfies the chain-agnostic fetcher contract.
+// Fetcher satisfies the chain-agnostic fetcher and balance reader contracts.
 var (
-	_ rpcClient      = (*Client)(nil)
-	_ chains.Fetcher = (*Fetcher)(nil)
+	_ rpcClient            = (*Client)(nil)
+	_ chains.Fetcher       = (*Fetcher)(nil)
+	_ chains.BalanceReader = (*Fetcher)(nil)
 )
 
 // maxHeaderCacheEntries bounds the blockhash-to-header cache serving
@@ -95,7 +100,8 @@ type Fetcher struct {
 	// (fetchFinalBlock).
 	tokensMode bool
 
-	// tokens are the mints a tokens-mode chain lists.
+	// tokens are the mints a tokens-mode chain lists, the only ones
+	// ReadBalances reads.
 	tokens []config.Token
 
 	// skipAttempts and skipVerifyDelay carry the near-tip verification

@@ -21,10 +21,11 @@ import (
 
 const (
 	// maxBalanceAccounts is the most accounts one balances request may name, so a caller reads a larger set over
-	// several requests. The node reads them in one simulated call, two calls per account. It is not a size every node
-	// finishes within its CPU time limit: a public Tron node stopped a 100-account read at that limit. Such a read is
-	// answered 422, and the caller splits it.
-	maxBalanceAccounts = 100
+	// several requests. On Solana the node reads them with the token's mint in one getMultipleAccounts call, which
+	// takes at most 100 accounts. On Tron it reads them in one simulated call, two calls per account, and that is not
+	// a size every node finishes within its CPU time limit: a public Tron node stopped a 100-account read at that
+	// limit. Such a read is answered 422, and the caller splits it.
+	maxBalanceAccounts = 99
 	// maxBalancesRequestBytes caps a balances request's body, with room for indentation around maxBalanceAccounts
 	// addresses.
 	maxBalancesRequestBytes = 16 << 10
@@ -67,9 +68,9 @@ func (hs *HealthServer) EnableBalancesEndpoint(read BalancesRead, sign Statement
 // balancesHandler answers {token, accounts} with the read as a signed balance statement. A malformed request, or one
 // naming more than maxBalanceAccounts accounts or an account twice, is refused without asking the node, and one
 // arriving while maxConcurrentBalancesRequests are being answered is refused with 503. A token the config does not
-// list, or an account not written as the chain's statements write addresses, is answered with 400, and a read the
-// node stops at its CPU time limit with 422, so the caller can split it. Any other node error, or no answer within
-// balancesTimeout, is answered with 502.
+// list, an account not written as the chain's statements write addresses, or one that cannot hold the token, is
+// answered with 400, and a read the node stops at its CPU time limit with 422, so the caller can split it. Any other
+// node error, or no answer within balancesTimeout, is answered with 502.
 func balancesHandler(read BalancesRead, sign StatementSign) http.HandlerFunc {
 	answering := make(chan struct{}, maxConcurrentBalancesRequests)
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +92,8 @@ func balancesHandler(read BalancesRead, sign StatementSign) http.HandlerFunc {
 		defer cancel()
 		balances, err := read(ctx, req.Token, req.Accounts)
 		switch {
-		case errors.Is(err, chains.ErrUnlistedToken), errors.Is(err, chains.ErrInvalidAccount):
+		case errors.Is(err, chains.ErrUnlistedToken), errors.Is(err, chains.ErrInvalidAccount),
+			errors.Is(err, chains.ErrNotTokenAccount):
 			writeJSONError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
 		case errors.Is(err, chains.ErrCPUTimeout):
