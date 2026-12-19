@@ -221,6 +221,10 @@ func TestFetcher_NotConnected(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "fetcher not connected")
 
+	_, err = f.ReadBalances(context.Background(), "abc", nil)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "fetcher not connected")
+
 	assert.NoError(t, f.Close())
 }
 

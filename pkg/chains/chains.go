@@ -50,6 +50,9 @@ var (
 	// ErrInvalidAccount means the read names an account that is not an address written the way the chain's
 	// statements write addresses.
 	ErrInvalidAccount = errors.New("account is not an address in statement form")
+	// ErrNotTokenAccount means the read names an account that cannot hold the token: on Solana, an account that is not
+	// a token account of the token's mint.
+	ErrNotTokenAccount = errors.New("account cannot hold the token")
 	// ErrCPUTimeout means the node stopped the read at its CPU time limit. The same accounts split over smaller reads
 	// can succeed.
 	ErrCPUTimeout = errors.New("node stopped the call at its CPU time limit")
@@ -284,11 +287,12 @@ type LinkStamper interface {
 }
 
 // BalanceReader reads a listed token at the node's newest final block: its supply, the accounts with authority over
-// it, and the balances of the accounts asked for. The Tron fetcher implements it.
+// it, and the balances of the accounts asked for. The Tron and Solana fetchers implement it.
 type BalanceReader interface {
 	// ReadBalances returns the read as a balance statement. accounts must not repeat. It returns ErrUnlistedToken for a
 	// token the config does not list, ErrInvalidAccount for an account not written as the chain's statements write
-	// addresses, and ErrCPUTimeout when the node stops the read at its CPU time limit.
+	// addresses, ErrNotTokenAccount for an account that cannot hold the token, and ErrCPUTimeout when the node stops
+	// the read at its CPU time limit.
 	ReadBalances(ctx context.Context, token string, accounts []string) (statement.Balances, error)
 }
 
