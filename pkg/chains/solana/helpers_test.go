@@ -212,6 +212,8 @@ type fakeSlotClient struct {
 	genesis    string
 	genesisErr error
 
+	nextFn, archiveNextFn nextBlockGetter
+
 	blockCalls, archiveCalls, tipCalls, finalCalls, genesisCalls, closeCalls int
 }
 
@@ -230,6 +232,17 @@ func (f *fakeSlotClient) GetBlockFromArchive(ctx context.Context, slot uint64) (
 		return nil, errArchiveNotConfigured
 	}
 	return f.archiveFn(ctx, slot)
+}
+
+func (f *fakeSlotClient) NextBlock(ctx context.Context, slot uint64) (uint64, uint64, error) {
+	return f.nextFn(ctx, slot)
+}
+
+func (f *fakeSlotClient) NextBlockFromArchive(ctx context.Context, slot uint64) (uint64, uint64, error) {
+	if f.archiveNextFn == nil {
+		return 0, 0, errArchiveNotConfigured
+	}
+	return f.archiveNextFn(ctx, slot)
 }
 
 func (f *fakeSlotClient) GetSlot(context.Context) (uint64, error) {

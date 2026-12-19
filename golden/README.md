@@ -123,6 +123,9 @@ golden/
       receipts/88528390.json   /walletsolidity/gettransactioninfobyblocknum body
       proofs/88528390.json     /walletsolidity/triggerconstantcontract body under "result"
       golden/                  the same four files
+  solana-tokens/               tokens mode, USDT, on the solana case's block
+    testdata/
+      golden/                  the same four files
 ```
 
 A block and its receipts are paired by their decimal-height file stem. Both
@@ -365,6 +368,12 @@ The tron fixture has to be saved while its block is the newest final one, since
 a node answers the simulated call for that block only. The call's answer starts
 with the block's number and its parent's hash, so a fixture saved too late
 freezes no reading and fails the coverage check.
+
+The solana-tokens case lists USDT and reads the block of the solana case, which
+holds one USDT transaction. The mock server answers `getGenesisHash` with
+mainnet's, which the fetcher checks when it connects. The case's Header also
+stores the parent slot. A Solana statement carries no state, so StateCapture
+stays empty, and the Evidence has no proof.
 
 ## Adding a chain
 

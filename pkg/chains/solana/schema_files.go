@@ -42,6 +42,10 @@ const (
 	instructionCollectionFile        = "instruction.graphql"
 	tokenBalanceChangeCollectionFile = "tokenBalanceChange.graphql"
 	rewardCollectionFile             = "reward.graphql"
+	headerCollectionFile             = "header.graphql"
+	evidenceCollectionFile           = "evidence.graphql"
+	stateCaptureCollectionFile       = "stateCapture.graphql"
+	blockAttestationCollectionFile   = "blockAttestation.graphql"
 
 	blockCollectionStem              = "block"
 	blockSignatureCollectionStem     = "blockSignature"
@@ -50,6 +54,10 @@ const (
 	instructionCollectionStem        = "instruction"
 	tokenBalanceChangeCollectionStem = "tokenBalanceChange"
 	rewardCollectionStem             = "reward"
+	headerCollectionStem             = "header"
+	evidenceCollectionStem           = "evidence"
+	stateCaptureCollectionStem       = "stateCapture"
+	blockAttestationCollectionStem   = "blockAttestation"
 )
 
 // CollectionFiles implements chains.Collections. It returns the collection
@@ -66,6 +74,14 @@ func (c *CollectionNames) CollectionFiles() ([]chains.CollectionFile, error) {
 		{c.Instruction, instructionCollectionStem, instructionCollectionFile},
 		{c.TokenBalanceChange, tokenBalanceChangeCollectionStem, tokenBalanceChangeCollectionFile},
 		{c.Reward, rewardCollectionStem, rewardCollectionFile},
+	}
+	if c.tokenMode() {
+		specs = []collectionSpec{
+			{c.Header, headerCollectionStem, headerCollectionFile},
+			{c.Evidence, evidenceCollectionStem, evidenceCollectionFile},
+			{c.StateCapture, stateCaptureCollectionStem, stateCaptureCollectionFile},
+			{c.BlockAttestation, blockAttestationCollectionStem, blockAttestationCollectionFile},
+		}
 	}
 
 	files := make([]chains.CollectionFile, 0, len(specs))

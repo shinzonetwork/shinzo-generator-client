@@ -16,6 +16,10 @@ const (
 	// adapter for block fetching.
 	DefaultSolanaCommitment = "confirmed"
 
+	// finalizedCommitment is the commitment level of final blocks, the only one
+	// tokens mode reads at.
+	finalizedCommitment = "finalized"
+
 	// DefaultSolanaMaxSupportedTxVersion is the default maxSupportedTransactionVersion
 	// passed to getBlock calls. Blocks containing versioned (v0+) transactions fail
 	// with RPC error -32015 unless a supported version is declared.
@@ -44,7 +48,7 @@ type SolanaConfig struct {
 	APIKeyType string `yaml:"api_key_type"`
 	// Commitment is the Solana commitment level used for block fetching.
 	// Only "confirmed" and "finalized" are valid; block RPC methods reject
-	// "processed".
+	// "processed". Tokens mode takes "finalized" only, and defaults to it.
 	Commitment string `yaml:"commitment"`
 	// MaxSupportedTransactionVersion is passed as maxSupportedTransactionVersion
 	// on getBlock calls. 0 or negative = DefaultSolanaMaxSupportedTxVersion.
@@ -74,6 +78,9 @@ func (s *SolanaConfig) RewardsEnabled() bool {
 func applySolanaDefaults(cfg *Config) {
 	if strings.TrimSpace(cfg.Solana.Commitment) == "" {
 		cfg.Solana.Commitment = DefaultSolanaCommitment
+		if cfg.Chain.Mode == ChainModeTokens {
+			cfg.Solana.Commitment = finalizedCommitment
+		}
 	}
 	if cfg.Solana.MaxSupportedTransactionVersion <= 0 {
 		cfg.Solana.MaxSupportedTransactionVersion = DefaultSolanaMaxSupportedTxVersion
@@ -91,12 +98,15 @@ func validateSolanaConfig(cfg *Config) error {
 		return fmt.Errorf("solana adapter requires a non-empty solana.rpc_url (env: SOLANA_RPC_URL)")
 	}
 	switch cfg.Solana.Commitment {
-	case DefaultSolanaCommitment, "finalized":
+	case DefaultSolanaCommitment, finalizedCommitment:
 	default:
 		return fmt.Errorf(
 			"invalid solana.commitment %q: must be %q or %q; block RPC methods reject %q",
-			cfg.Solana.Commitment, DefaultSolanaCommitment, "finalized", "processed",
+			cfg.Solana.Commitment, DefaultSolanaCommitment, finalizedCommitment, "processed",
 		)
+	}
+	if cfg.Chain.Mode == ChainModeTokens && cfg.Solana.Commitment != finalizedCommitment {
+		return fmt.Errorf("%w: got %q", ErrCommitmentInTokensMode, cfg.Solana.Commitment)
 	}
 	// The WebSocket is an optional slot hint; a malformed URL silently degrades
 	// to polling, so a typo must fail at load rather than go unnoticed. An

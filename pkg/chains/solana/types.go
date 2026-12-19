@@ -20,9 +20,11 @@ import "github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 // Block is a Solana block as returned by a full-fidelity getBlock call. Slot
 // doubles as the fetch height across the adapter; not every slot produces a
 // block (a leader may skip it), which the fetcher surfaces as
-// ErrHeightSkipped.
+// ErrHeightSkipped. ParentSlot is below Slot-1 when the slots between were
+// skipped.
 type Block struct {
 	Slot              uint64        `json:"slot"`
+	ParentSlot        uint64        `json:"parentSlot"`
 	Blockhash         string        `json:"blockhash"`
 	PreviousBlockhash string        `json:"previousBlockhash"`
 	BlockTime         *int64        `json:"blockTime,omitempty"`

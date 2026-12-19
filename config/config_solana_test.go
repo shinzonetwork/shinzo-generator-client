@@ -189,6 +189,34 @@ func TestApplyDefaults_Solana(t *testing.T) {
 	})
 }
 
+// Tokens mode signs final blocks only, so on Solana it defaults to the finalized commitment and refuses any other.
+func TestSolanaCommitmentInTokensMode(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		commitment string
+		want       string
+		wantErr    error
+	}{
+		{name: "unset", want: "finalized"},
+		{name: "finalized", commitment: "finalized", want: "finalized"},
+		{name: "confirmed", commitment: DefaultSolanaCommitment, want: DefaultSolanaCommitment, wantErr: ErrCommitmentInTokensMode},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := solanaTestConfig()
+			cfg.Chain.Mode = ChainModeTokens
+			cfg.Chain.Tokens = []Token{{Address: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"}}
+			cfg.Solana.NodeURL = "https://solana.example"
+			cfg.Solana.Commitment = tt.commitment
+			applyDefaults(cfg)
+			require.Equal(t, tt.want, cfg.Solana.Commitment)
+			require.ErrorIs(t, validateConfig(cfg), tt.wantErr)
+		})
+	}
+}
+
 func TestSolanaConfigRewardsEnabled(t *testing.T) {
 	t.Parallel()
 	t.Run("nil rewards means enabled", func(t *testing.T) {

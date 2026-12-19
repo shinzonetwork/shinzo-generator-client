@@ -13,8 +13,9 @@ require (
 	github.com/ipfs/go-cid v0.6.2
 	github.com/joho/godotenv v1.5.1
 	github.com/libp2p/go-libp2p v0.48.0
+	github.com/mr-tron/base58 v1.3.0
 	github.com/multiformats/go-multihash v0.3.0
-	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261208195042-e3f45e8fcd8e
+	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261218223645-de101b52e078
 	github.com/sourcenetwork/defradb v1.0.1-0.20261218145450-91abd04967e5
 	github.com/sourcenetwork/immutable v0.3.0
 	github.com/stretchr/testify v1.12.1
@@ -298,7 +299,6 @@ require (
 	github.com/mitchellh/go-testing-interface v1.14.1 // indirect
 	github.com/mitchellh/mapstructure v1.5.0 // indirect
 	github.com/mostynb/zstdpool-freelist v0.0.0-20201229113212-927304c0c3b1 // indirect
-	github.com/mr-tron/base58 v1.3.0 // indirect
 	github.com/mtibben/percent v0.2.1 // indirect
 	github.com/multiformats/go-base32 v0.1.0 // indirect
 	github.com/multiformats/go-base36 v0.2.0 // indirect

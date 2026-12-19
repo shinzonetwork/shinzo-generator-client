@@ -97,6 +97,15 @@ const (
 	CommissionFieldName  = "commission"
 )
 
+// Document field names of the tokens-mode schemas.
+const (
+	ParentNumberFieldName = "parentNumber"
+	TimestampFieldName    = "timestamp"
+	RawFieldName          = "raw"
+	AssetFieldName        = "asset"
+	RecordsFieldName      = "records"
+)
+
 // defaultNetwork is the network fallback when a hand-built config leaves
 // chain.network unset. Shared by the converter's collection-prefix fallback
 // and the fetcher's genesis-check identity, matching the Tron adapter's

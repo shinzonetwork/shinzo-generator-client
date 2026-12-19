@@ -426,6 +426,49 @@ func TestGetBlock_ErrorClassification(t *testing.T) {
 	}
 }
 
+// NextBlock lists one block above the slot at the configured commitment and reads that block's parent slot without its
+// transactions or rewards. An empty list means the endpoint has no block above the slot yet.
+func TestNextBlock(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		blocks     []uint64
+		wantNext   uint64
+		wantParent uint64
+		wantErr    error
+	}{
+		{name: "a block above the slot", blocks: []uint64{105}, wantNext: 105, wantParent: 101},
+		{name: "no block above the slot yet", blocks: []uint64{}, wantErr: errNoNextBlock},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := newFakeRPCServer(t, func(method string) (int, http.Header, string) {
+				switch method {
+				case "getBlocksWithLimit":
+					return 0, nil, jsonRPCResult(t, tt.blocks)
+				case "getBlock":
+					return 0, nil, jsonRPCResult(t, map[string]any{"parentSlot": 101})
+				}
+				return 0, nil, ""
+			})
+			client := testClient(t, srv.URL, func(opts *ClientOptions) { opts.Commitment = "finalized" })
+
+			next, parent, err := client.NextBlock(context.Background(), 102)
+			require.ErrorIs(t, err, tt.wantErr)
+			require.Equal(t, tt.wantNext, next)
+			require.Equal(t, tt.wantParent, parent)
+			assert.Contains(t, srv.requestBody(t, "getBlocksWithLimit"), `"params":[103,1,{"commitment":"finalized"}]`)
+			if tt.wantErr == nil {
+				body := srv.requestBody(t, "getBlock")
+				assert.Contains(t, body, `"transactionDetails":"none"`)
+				assert.Contains(t, body, `"rewards":false`)
+				assert.Contains(t, body, `"commitment":"finalized"`)
+			}
+		})
+	}
+}
+
 func TestGetBlock_NullResultClassifiedNotConfirmed(t *testing.T) {
 	t.Parallel()
 

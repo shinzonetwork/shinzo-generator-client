@@ -266,6 +266,41 @@ func TestProcessBlocks_RetriesUnavailableNode(t *testing.T) {
 	assert.ErrorIs(t, <-errCh, context.Canceled)
 }
 
+// Heights the fetcher reports as skipped are not retried, and the run commits the heights above
+// them in order. The run starts on a skipped height and the skipped heights fill the dispatch
+// window, so no store completes before the run has moved past them. The stuck limit is set so
+// that retrying a skipped height would stop the run at once.
+func TestProcessBlocks_MovesPastSkippedHeights(t *testing.T) {
+	t.Parallel()
+	logger.InitConsoleOnly(true)
+
+	const workers = 2
+	const next = 100 + workers*DefaultWorkersAhead
+	fetcher := &testutils.MockFetcher{
+		FetchBlockFn: func(_ context.Context, height int64) (any, error) {
+			switch {
+			case height < next:
+				return nil, fmt.Errorf("slot %d: %w", height, chains.ErrHeightSkipped)
+			case height == next:
+				return &servedBlock{height: height, hash: canonicalHash(height), parentHash: canonicalHash(99)}, nil
+			}
+			return &servedBlock{height: height, hash: canonicalHash(height), parentHash: canonicalHash(height - 1)}, nil
+		},
+	}
+	p := NewConcurrentBlockProcessor(fetcher, chainConverter(), &mockBlockStorer{}, &mockReorgHandler{}, workers, 0)
+	p.RetryFailedHeights()
+	p.stuckHeightLimit = time.Nanosecond
+
+	rec := &commitRecorder{}
+	cancel, errCh := runProcessor(p, 100, rec.record)
+	defer cancel()
+
+	waitForCommits(t, rec, 2, errCh)
+	assert.Equal(t, []int64{next, next + 1}, rec.snapshot()[:2])
+	cancel()
+	assert.ErrorIs(t, <-errCh, context.Canceled)
+}
+
 // A height retried in place logs a Warn per failure until it has failed for
 // stuckHeightReportInterval, then an Error at most once per interval, and an Info when it succeeds
 // after an Error. It swaps the package logger, so it does not run in parallel.
