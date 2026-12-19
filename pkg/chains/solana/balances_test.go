@@ -79,8 +79,8 @@ func TestFetcher_ReadBalances(t *testing.T) {
 					{Role: statement.RoleMintAuthority, Address: usdtAuthority},
 				},
 				Accounts: []statement.Account{
-					{Address: heldAccount, Balance: "1807449788838198"},
-					{Address: frozenAccount, Balance: "124115246971", Frozen: true},
+					{Address: heldAccount, Owner: "A3znyaRYUvi7GbQv1pp9CqqiVo7anddU9rPKFH55V28R", Balance: "1807449788838198"},
+					{Address: frozenAccount, Owner: "3G8aCzbJDdBcdynD7PMy6vDj7HERF12XukDC2FVWyWax", Balance: "124115246971", Frozen: true},
 					{Address: closedAccount, Balance: "0"},
 				},
 			}, got)
