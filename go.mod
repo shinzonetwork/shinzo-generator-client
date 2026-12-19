@@ -16,7 +16,7 @@ require (
 	github.com/libp2p/go-libp2p v0.48.0
 	github.com/mr-tron/base58 v1.3.0
 	github.com/multiformats/go-multihash v0.3.0
-	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261219021543-a4e81ed00596
+	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261219121127-eb7dbc1596de
 	github.com/sourcenetwork/defradb v1.0.1-0.20261218145450-91abd04967e5
 	github.com/sourcenetwork/immutable v0.3.0
 	github.com/stretchr/testify v1.12.1

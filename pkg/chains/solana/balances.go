@@ -26,10 +26,10 @@ const (
 var errNotMint = stderrors.New("token is not a mint of the token program")
 
 // ReadBalances implements chains.BalanceReader in tokens mode. token and accounts are 32-byte addresses in base58, as
-// statements write them, and accounts are token accounts: one that does not exist holds nothing. The mint and the
-// accounts are read in one call at the newest finalized slot, and the statement's hashes are those of the block at
-// that slot. getBlock can answer that the block is not available yet for a slot the accounts were just read at; the
-// read then asks again every skipVerifyDelay until it gets the block or ctx ends.
+// statements write them, and accounts are token accounts: one that does not exist holds nothing and has no owner. The
+// mint and the accounts are read in one call at the newest finalized slot, and the statement's hashes are those of the
+// block at that slot. getBlock can answer that the block is not available yet for a slot the accounts were just read
+// at; the read then asks again every skipVerifyDelay until it gets the block or ctx ends.
 func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []string) (statement.Balances, error) {
 	if f.client == nil {
 		return statement.Balances{}, fmt.Errorf("fetcher not connected: call Connect(ctx) before ReadBalances")
@@ -66,11 +66,11 @@ func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []str
 	}
 	balances := statement.Balances{Chain: chain, Token: token, Number: slot, Supply: supply, Authorities: authorities}
 	for i, account := range accounts {
-		balance, frozen, err := readTokenAccount(read[i+1], mint)
+		entry, err := readTokenAccount(account, read[i+1], mint)
 		if err != nil {
 			return statement.Balances{}, fmt.Errorf("account %s: %w", account, err)
 		}
-		balances.Accounts = append(balances.Accounts, statement.Account{Address: account, Balance: balance, Frozen: frozen})
+		balances.Accounts = append(balances.Accounts, entry)
 	}
 	block, err := f.client.GetBlockHeader(ctx, slot)
 	for stderrors.Is(err, errBlockNotAvailable) {
@@ -107,21 +107,28 @@ func readMint(a *Account) (string, []statement.Authority, error) {
 	return strconv.FormatUint(mint.Supply, 10), authorities, nil
 }
 
-// readTokenAccount returns the balance of a token account of mint and whether it is frozen. An account that does not
-// exist holds nothing, and any other account is refused with chains.ErrNotTokenAccount.
-func readTokenAccount(a *Account, mint solana.PublicKey) (string, bool, error) {
+// readTokenAccount returns the statement's entry for the account at address, given a, the node's read of it: its owner
+// as the token program records it, its balance of mint and whether it is frozen. An account that does not exist (a is
+// nil) holds nothing and has no owner. An account that is not a token account of mint is refused with
+// chains.ErrNotTokenAccount.
+func readTokenAccount(address string, a *Account, mint solana.PublicKey) (statement.Account, error) {
 	if a == nil {
-		return "0", false, nil
+		return statement.Account{Address: address, Balance: "0"}, nil
 	}
 	if !a.Owner.Equals(solana.TokenProgramID) || len(a.Data) != tokenAccountSize {
-		return "", false, chains.ErrNotTokenAccount
+		return statement.Account{}, chains.ErrNotTokenAccount
 	}
 	var account tokenprogram.Account
 	if err := account.UnmarshalWithDecoder(bin.NewBinDecoder(a.Data)); err != nil {
-		return "", false, err
+		return statement.Account{}, err
 	}
 	if !account.Mint.Equals(mint) {
-		return "", false, chains.ErrNotTokenAccount
+		return statement.Account{}, chains.ErrNotTokenAccount
 	}
-	return strconv.FormatUint(account.Amount, 10), account.State == tokenprogram.Frozen, nil
+	return statement.Account{
+		Address: address,
+		Owner:   account.Owner.String(),
+		Balance: strconv.FormatUint(account.Amount, 10),
+		Frozen:  account.State == tokenprogram.Frozen,
+	}, nil
 }
