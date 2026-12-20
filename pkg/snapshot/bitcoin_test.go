@@ -201,6 +201,12 @@ func TestBitcoinSnapshot_RoundTrip(t *testing.T) {
 
 	docIDsByCol, err := c.GetDocIDsByBlockRange(context.Background(), td2.Node, 100, 104)
 	require.NoError(t, err)
+	// The coinbase docs leave out feeSat, witness and the prevout fields.
+	source, err := c.GetDocIDsByBlockRange(context.Background(), td.Node, 100, 104)
+	require.NoError(t, err)
+	for col, ids := range source {
+		assert.ElementsMatch(t, ids, docIDsByCol[col], "%s docIDs survive the round trip", col)
+	}
 	assert.Len(t, docIDsByCol[c.Collections().BlockCollection()], 5)
 	assert.Len(t, docIDsByCol[btc.DefaultCollectionTransaction], 5)
 	assert.Len(t, docIDsByCol[btc.DefaultCollectionTxInput], 5)

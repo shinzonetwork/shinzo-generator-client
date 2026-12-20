@@ -605,7 +605,7 @@ func buildNodeOptions(
 ) []options.Enumerable[options.NodeOptions] {
 	nb := options.Node().
 		SetDisableAPI(false).
-		SetDisableP2P(false)
+		SetDisableP2P(!cfg.DefraDB.P2P.Enabled)
 	nb.P2P().SetEnablePubSub(true)
 	logUnenforcedP2PLimits(cfg.DefraDB.P2P)
 	nb.Store().SetPath(cfg.DefraDB.Store.Path)
@@ -719,9 +719,14 @@ func StartDefraInstance(cfg *config.Config, schemaApplier SchemaApplier, nodeOpt
 		return nil, nil, fmt.Errorf("failed to apply schema: %w", err)
 	}
 
-	err = defraNode.DB.AddP2PCollections(ctx, collectionsOfInterest)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to add collections of interest %v: %w", collectionsOfInterest, err)
+	if cfg.DefraDB.P2P.Enabled {
+		err := defraNode.DB.AddP2PCollections(ctx, collectionsOfInterest)
+		if errors.Is(err, node.ErrHubJoinPending) {
+			logger.Sugar.Warnf("P2P collections not joined yet, the node keeps retrying: %v", err)
+		} else if err != nil {
+			_ = defraNode.Close(ctx)
+			return nil, nil, fmt.Errorf("failed to add collections of interest %v: %w", collectionsOfInterest, err)
+		}
 	}
 
 	networkHandler := initializeNetworkHandler(&ctx, defraNode, cfg)

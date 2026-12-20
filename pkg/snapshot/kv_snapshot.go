@@ -319,6 +319,8 @@ func exportDocMap(ctx context.Context, col client.Collection, rawID string) (map
 	if err != nil {
 		return nil, fmt.Errorf("document to map: %w", err)
 	}
+	// A field the doc never had reads back as nil, and importing it as null changes the docID.
+	maps.DeleteFunc(docMap, func(_ string, v any) bool { return v == nil })
 	docMap[request.DocIDFieldName] = rawID
 	docMap[request.NewDocIDFieldName] = rawID
 	return docMap, nil

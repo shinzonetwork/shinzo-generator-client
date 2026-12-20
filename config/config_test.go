@@ -820,8 +820,9 @@ func TestValidateConfig_SnapshotCoverage(t *testing.T) {
 				MaxSnapshots:  tt.maxSnapshots,
 			}
 			cfg.Pruner = PrunerConfig{
-				Enabled:   tt.prunerEnabled,
-				MaxBlocks: tt.maxBlocks,
+				Enabled:      tt.prunerEnabled,
+				MaxBlocks:    tt.maxBlocks,
+				PruneHistory: true,
 			}
 
 			err := validateConfig(cfg)
@@ -831,6 +832,28 @@ func TestValidateConfig_SnapshotCoverage(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestValidateConfig_PruneHistory(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		pruner  PrunerConfig
+		wantErr error
+	}{
+		{name: "history deleted", pruner: PrunerConfig{Enabled: true, PruneHistory: true}},
+		{name: "history kept", pruner: PrunerConfig{Enabled: true}, wantErr: ErrHistoryNotKept},
+		{name: "pruner off", pruner: PrunerConfig{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := &Config{Chain: testChain, Pruner: tt.pruner}
+			cfg.DefraDB.Embedded = true
+			cfg.Indexer.SchemaAuthMode = constants.SchemaAuthModeToken
+			require.ErrorIs(t, validateConfig(cfg), tt.wantErr)
 		})
 	}
 }
@@ -991,6 +1014,11 @@ func TestValidateConfig_PincHubs(t *testing.T) {
 func TestApplyEnvOverrides_PincHubs(t *testing.T) {
 	cfg := &Config{}
 	t.Setenv("DEFRADB_P2P_PINC_HUBS", " hub1, ,hub2 ")
+	require.NoError(t, applyEnvOverrides(cfg))
+	assert.Equal(t, []string{"hub1", "hub2"}, cfg.DefraDB.P2P.PincHubs)
+
+	// Compose sets it empty when the operator didn't, which keeps the file's hubs.
+	t.Setenv("DEFRADB_P2P_PINC_HUBS", "")
 	require.NoError(t, applyEnvOverrides(cfg))
 	assert.Equal(t, []string{"hub1", "hub2"}, cfg.DefraDB.P2P.PincHubs)
 }

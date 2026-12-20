@@ -36,32 +36,39 @@ func (h *BlockHandler) ResignBlock(ctx context.Context, in ResignInput) error {
 	if _, err := h.signBlockOverCIDs(ctx, in.BlockNumber, in.BlockHash, len(in.DocIDs), cids, in.SignatureCollection); err != nil {
 		return fmt.Errorf("block %d: sign: %w", in.BlockNumber, err)
 	}
-	if len(in.OldSignatures) == 0 {
+	if err := h.DropBlockSignatures(ctx, in.SignatureCollection, in.OldSignatures); err != nil {
+		return fmt.Errorf("block %d: %w", in.BlockNumber, err)
+	}
+	return nil
+}
+
+// DropBlockSignatures deletes the signature docs docIDs from collection.
+func (h *BlockHandler) DropBlockSignatures(ctx context.Context, collection string, docIDs []string) error {
+	if len(docIDs) == 0 {
 		return nil
 	}
-
 	txn, err := h.db.NewTxn(false)
 	if err != nil {
-		return fmt.Errorf("block %d: delete old signatures: %w", in.BlockNumber, err)
+		return fmt.Errorf("delete old signatures: %w", err)
 	}
-	col, err := txn.GetCollectionByName(ctx, in.SignatureCollection)
+	col, err := txn.GetCollectionByName(ctx, collection)
 	if err != nil {
 		txn.Discard()
-		return fmt.Errorf("block %d: get %s: %w", in.BlockNumber, in.SignatureCollection, err)
+		return fmt.Errorf("get %s: %w", collection, err)
 	}
-	for _, raw := range in.OldSignatures {
+	for _, raw := range docIDs {
 		docID, err := client.NewDocIDFromString(raw)
 		if err != nil {
 			txn.Discard()
-			return fmt.Errorf("block %d: old signature %s: %w", in.BlockNumber, raw, err)
+			return fmt.Errorf("old signature %s: %w", raw, err)
 		}
 		if _, err := col.DeleteDocument(ctx, docID); err != nil {
 			txn.Discard()
-			return fmt.Errorf("block %d: delete old signature %s: %w", in.BlockNumber, raw, err)
+			return fmt.Errorf("delete old signature %s: %w", raw, err)
 		}
 	}
 	if err := txn.Commit(); err != nil {
-		return fmt.Errorf("block %d: delete old signatures: %w", in.BlockNumber, err)
+		return fmt.Errorf("delete old signatures: %w", err)
 	}
 	return nil
 }

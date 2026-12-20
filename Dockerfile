@@ -109,6 +109,6 @@ RUN mkdir -p /app/.defra /app/keys /app/logs && \
 USER shinzo
 
 # health, p2p, graphql
-EXPOSE 8080 9171 9181
+EXPOSE 8080 9171/udp 9181
 
 CMD ["./block_poster", "-config", "config/config.yaml"]

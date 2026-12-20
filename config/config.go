@@ -75,6 +75,10 @@ var (
 	// ErrUnenforcedP2PLimit is returned for a libp2p connection limit pinc has no equivalent for.
 	ErrUnenforcedP2PLimit = errors.New("defradb.p2p allowlist_cidrs and max_conns_per_ip are not enforced under pinc: remove them")
 
+	// ErrHistoryNotKept is returned when pruning is on with prune_history false, which would delete the
+	// history the setting asks to keep.
+	ErrHistoryNotKept = errors.New("pruner.prune_history must be true: the node always deletes a pruned document's block history")
+
 	// ErrNoPincHubs is returned when P2P is on without a hub: pinc replicates through hubs, so the
 	// node would connect to its peers and still send nothing.
 	ErrNoPincHubs = errors.New("defradb.p2p.pinc_hubs is empty: P2P replication needs at least one pinc hub (`<hexid>@<ip:port>`)")
@@ -520,6 +524,10 @@ func validateConfig(cfg *Config) error {
 	// Embedded DefraDB can run on a random port when URL is empty.
 	if !cfg.DefraDB.Embedded && strings.TrimSpace(cfg.DefraDB.URL) == "" {
 		return fmt.Errorf("external DefraDB requires a non-empty url")
+	}
+
+	if cfg.Pruner.Enabled && !cfg.Pruner.PruneHistory {
+		return ErrHistoryNotKept
 	}
 
 	if cfg.Snapshot.MaxSnapshots < -1 {
@@ -1094,7 +1102,8 @@ func applyP2PLimitEnvOverrides(p2p *DefraDBP2PConfig) error {
 	if cidrs, ok := os.LookupEnv("DEFRADB_P2P_ALLOWLIST_CIDRS"); ok {
 		p2p.AllowlistCIDRs = splitCommaList(cidrs)
 	}
-	if hubs, ok := os.LookupEnv("DEFRADB_P2P_PINC_HUBS"); ok {
+	// Compose passes it through empty when it's unset, which must not clear the file's hubs.
+	if hubs := os.Getenv("DEFRADB_P2P_PINC_HUBS"); hubs != "" {
 		p2p.PincHubs = splitCommaList(hubs)
 	}
 	return nil

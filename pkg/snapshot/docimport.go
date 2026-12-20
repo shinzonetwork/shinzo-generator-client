@@ -34,20 +34,26 @@ var (
 	ErrPayloadShape = errors.New("payload is not {collection: [docs]}")
 )
 
-// collectionGetter is the part of the node's DB the document import uses.
-type collectionGetter interface {
+// importDB is the part of the node's DB the document import uses.
+type importDB interface {
 	GetCollectionByName(
 		ctx context.Context,
 		name client.CollectionName,
 		opts ...options.Enumerable[options.GetCollectionByNameOptions],
 	) (client.Collection, error)
+	ExecRequest(
+		ctx context.Context,
+		request string,
+		opts ...options.Enumerable[options.ExecRequestOptions],
+	) *client.RequestResult
 }
 
 // ImportDocs creates the docs of the backup JSON at path, parent collections first, so every link
 // names a doc that already exists and is written with its doc. BasicImport orders collections by
 // name and creates a doc whose parent isn't in yet without its link, so docs that differ only by a
-// link collide and docIDs drift. It reads the file twice and holds only IDs between batches.
-func ImportDocs(ctx context.Context, db collectionGetter, path string) (int, error) {
+// link collide and docIDs drift. It reads the file twice and holds only IDs between batches. Docs the
+// node already has, from an overlapping or interrupted import, are skipped and not counted.
+func ImportDocs(ctx context.Context, db importDB, path string) (int, error) {
 	plan, err := planImport(path)
 	if err != nil {
 		return 0, err
@@ -171,7 +177,7 @@ type collectionImport struct {
 }
 
 // importCollection creates one collection's docs in batches, pointing their links at created IDs.
-func importCollection(ctx context.Context, db collectionGetter, path string, in collectionImport) (int, error) {
+func importCollection(ctx context.Context, db importDB, path string, in collectionImport) (int, error) {
 	col, err := db.GetCollectionByName(ctx, in.Name)
 	if err != nil {
 		return 0, fmt.Errorf("get collection %s: %w", in.Name, err)
@@ -185,18 +191,42 @@ func importCollection(ctx context.Context, db collectionGetter, path string, in 
 		if len(docs) == 0 {
 			return nil
 		}
-		if err := col.AddManyDocuments(ctx, docs); err != nil {
-			return fmt.Errorf("add %d %s docs: %w", len(docs), in.Name, err)
+		stored, err := storedDocIDs(ctx, db, in.Name, slices.Concat(fileIDs...))
+		if err != nil {
+			return err
 		}
-		total += len(docs)
-		if in.Record {
-			for i, doc := range docs {
+		var (
+			newDocs    []*client.Document
+			newFileIDs [][]string
+		)
+		for i, doc := range docs {
+			j := slices.IndexFunc(fileIDs[i], func(id string) bool { return stored[id] })
+			if j < 0 {
+				newDocs = append(newDocs, doc)
+				newFileIDs = append(newFileIDs, fileIDs[i])
+				continue
+			}
+			if in.Record {
 				for _, id := range fileIDs[i] {
-					in.NewIDs[id] = doc.ID().String()
+					in.NewIDs[id] = fileIDs[i][j]
 				}
 			}
 		}
 		docs, fileIDs = docs[:0], fileIDs[:0]
+		if len(newDocs) == 0 {
+			return nil
+		}
+		if err := col.AddManyDocuments(ctx, newDocs); err != nil {
+			return fmt.Errorf("add %d %s docs: %w", len(newDocs), in.Name, err)
+		}
+		total += len(newDocs)
+		if in.Record {
+			for i, doc := range newDocs {
+				for _, id := range newFileIDs[i] {
+					in.NewIDs[id] = doc.ID().String()
+				}
+			}
+		}
 		return nil
 	}
 	err = scanDocs(path, func(name string, raw json.RawMessage) error {
@@ -218,6 +248,35 @@ func importCollection(ctx context.Context, db collectionGetter, path string, in 
 		return total, err
 	}
 	return total, flush()
+}
+
+// storedDocIDs returns which of ids the collection already holds. A deleted doc doesn't count: adding it
+// again fails the import, so an import with docs missing never passes as complete.
+func storedDocIDs(ctx context.Context, db importDB, collection string, ids []string) (map[string]bool, error) {
+	if len(ids) == 0 {
+		return map[string]bool{}, nil
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	res := db.ExecRequest(ctx, fmt.Sprintf(`query { %s(docID: %s) { %s } }`, collection, list, docIDKey))
+	if err := errors.Join(res.GQL.Errors...); err != nil {
+		return nil, fmt.Errorf("look up stored %s docs: %w", collection, err)
+	}
+	raw, err := json.Marshal(res.GQL.Data)
+	if err != nil {
+		return nil, err
+	}
+	var data map[string][]map[string]string
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, fmt.Errorf("read stored %s docs: %w", collection, err)
+	}
+	stored := make(map[string]bool, len(data[collection]))
+	for _, doc := range data[collection] {
+		stored[doc[docIDKey]] = true
+	}
+	return stored, nil
 }
 
 // newImportDoc builds a doc without its file IDs and with links pointing at created IDs, and

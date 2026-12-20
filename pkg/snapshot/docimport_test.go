@@ -71,6 +71,23 @@ func TestImportDocs_LinkOnlyDuplicates(t *testing.T) {
 	require.Equal(t, 4, n)
 	require.Equal(t, docIDs(t, src.Node, "Tx", "hash"), docIDs(t, dst.Node, "Tx", "hash"))
 	require.Equal(t, docIDs(t, src.Node, "Entry", "_txID"), docIDs(t, dst.Node, "Entry", "_txID"))
+
+	// A node holding one parent, as an interrupted import leaves it, gets the other docs only.
+	partial := testutils.SetupTestDefraDBWithSchema(t, linkedSDL)
+	require.Empty(t, partial.Node.DB.ExecRequest(ctx, `mutation { add_Tx(input: {hash: "0x1"}) { _docID } }`).GQL.Errors)
+	for _, want := range []int{3, 0} {
+		n, err = ImportDocs(ctx, partial.Node.DB, export)
+		require.NoError(t, err)
+		require.Equal(t, want, n)
+		require.Equal(t, docIDs(t, src.Node, "Entry", "_txID"), docIDs(t, partial.Node, "Entry", "_txID"))
+	}
+
+	// A deleted doc can't be added again, so the import has to fail, not pass as complete.
+	deleted := testutils.SetupTestDefraDBWithSchema(t, linkedSDL)
+	require.Empty(t, deleted.Node.DB.ExecRequest(ctx, `mutation { add_Tx(input: {hash: "0x1"}) { _docID } }`).GQL.Errors)
+	require.Empty(t, deleted.Node.DB.ExecRequest(ctx, `mutation { delete_Tx(filter: {hash: {_eq: "0x1"}}) { _docID } }`).GQL.Errors)
+	_, err = ImportDocs(ctx, deleted.Node.DB, export)
+	require.ErrorContains(t, err, "Tx docs")
 }
 
 func TestImportKV_ChainRoundTripKeepsDocIDs(t *testing.T) {

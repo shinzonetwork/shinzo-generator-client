@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
@@ -38,6 +39,24 @@ func TestStartDefra(t *testing.T) {
 	myNode, _, err := StartDefraInstance(&testConfig, &MockSchemaApplierThatSucceeds{}, nil, nil)
 	require.NoError(t, err)
 	_ = myNode.Close(context.Background())
+}
+
+func TestStartDefra_P2PDisabled(t *testing.T) {
+	testConfig := *NewDefaultConfig()
+	testConfig.DefraDB.URL = testURL
+	testConfig.DefraDB.Store.Path = filepath.Join(t.TempDir(), "store")
+	testConfig.DefraDB.KeyringSecret = testKeyringSecret
+	testConfig.DefraDB.P2P.Enabled = false
+	// Nothing answers here, so a node that tried to join it wouldn't start.
+	testConfig.DefraDB.P2P.PincHubs = []string{strings.Repeat("ab", 32) + "@127.0.0.1:9"}
+
+	myNode, network, err := StartDefraInstance(&testConfig, &MockSchemaApplierThatSucceeds{}, nil, nil, "Ignored")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = myNode.Close(context.Background()) })
+	require.False(t, network.IsNetworkActive())
+	addresses, err := myNode.DB.PeerInfo(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, addresses)
 }
 
 func TestStartDefraUsingConfig(t *testing.T) {

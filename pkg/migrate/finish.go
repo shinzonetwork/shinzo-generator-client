@@ -24,6 +24,7 @@ type docIDFinder interface {
 
 type blockResigner interface {
 	ResignBlock(ctx context.Context, in defra.ResignInput) error
+	DropBlockSignatures(ctx context.Context, collection string, docIDs []string) error
 }
 
 type fileResigner interface {
@@ -37,6 +38,8 @@ type FinishInput struct {
 	Collections chains.Collections
 	DocIDs      docIDFinder
 	Blocks      blockResigner
+	// TokensMode keeps block attestations as they are: they sign a statement, not CIDs.
+	TokensMode bool
 	// Snapshots re-signs snapshot files in SnapshotDir. Both are unset when snapshots are off.
 	Snapshots   fileResigner
 	SnapshotDir string
@@ -47,11 +50,13 @@ func (p *Pending) Finish(ctx context.Context, in FinishInput) error {
 	if _, err := snapshot.ImportKV(ctx, in.Node, p.PayloadPath()); err != nil {
 		return fmt.Errorf("import Go store export: %w", err)
 	}
-	n, err := resignBlocks(ctx, in)
-	if err != nil {
-		return err
+	n, files := 0, 0
+	var err error
+	if !in.TokensMode {
+		if n, err = resignBlocks(ctx, in); err != nil {
+			return err
+		}
 	}
-	files := 0
 	if in.Snapshots != nil && in.SnapshotDir != "" {
 		if files, err = resignSnapshots(ctx, in); err != nil {
 			return err
@@ -97,9 +102,12 @@ type oldSignature struct {
 	DocID       string `json:"_docID"`
 	BlockNumber int64  `json:"blockNumber"`
 	BlockHash   string `json:"blockHash"`
+	CIDCount    int    `json:"cidCount"`
 }
 
-// resignBlocks signs every block that came with a BlockSignature again and returns how many.
+// resignBlocks signs every whole block that came with a BlockSignature again and returns how many.
+// An interrupted prune can leave a signature with only part of its block, so one with fewer docs
+// than the signature covered loses the signature instead.
 func resignBlocks(ctx context.Context, in FinishInput) (int, error) {
 	sigCol := in.Collections.BlockSignatureCollection()
 	old, err := oldSignatures(ctx, in.Node, sigCol)
@@ -117,10 +125,11 @@ func resignBlocks(ctx context.Context, in FinishInput) (int, error) {
 	}
 	slices.Sort(blocks)
 
+	signed := 0
 	for i, b := range blocks {
 		byCol, err := in.DocIDs.GetDocIDsByBlockRange(ctx, in.Node, b, b)
 		if err != nil {
-			return i, fmt.Errorf("block %d docs: %w", b, err)
+			return signed, fmt.Errorf("block %d docs: %w", b, err)
 		}
 		var docIDs, cols []string
 		for col, ids := range byCol {
@@ -132,8 +141,17 @@ func resignBlocks(ctx context.Context, in FinishInput) (int, error) {
 		}
 		sigs := byBlock[b]
 		oldIDs := make([]string, 0, len(sigs))
+		want := 1
 		for _, s := range sigs {
 			oldIDs = append(oldIDs, s.DocID)
+			want = max(want, s.CIDCount)
+		}
+		if len(docIDs) < want {
+			logger.Sugar.Warnf("Migration: block %d has %d of its %d docs, dropping its signature", b, len(docIDs), want)
+			if err := in.Blocks.DropBlockSignatures(ctx, sigCol, oldIDs); err != nil {
+				return signed, fmt.Errorf("block %d: %w", b, err)
+			}
+			continue
 		}
 		err = in.Blocks.ResignBlock(ctx, defra.ResignInput{
 			BlockNumber:         b,
@@ -144,18 +162,19 @@ func resignBlocks(ctx context.Context, in FinishInput) (int, error) {
 			OldSignatures:       oldIDs,
 		})
 		if err != nil {
-			return i, err
+			return signed, err
 		}
+		signed++
 		if (i+1)%progressEvery == 0 {
-			logger.Sugar.Infof("Migration: signed %d of %d blocks again", i+1, len(blocks))
+			logger.Sugar.Infof("Migration: went through %d of %d blocks", i+1, len(blocks))
 		}
 	}
-	return len(blocks), nil
+	return signed, nil
 }
 
 // oldSignatures reads every BlockSignature before any is replaced, so new ones aren't picked up.
 func oldSignatures(ctx context.Context, n *node.Node, col string) ([]oldSignature, error) {
-	res := n.DB.ExecRequest(ctx, fmt.Sprintf("query { %s { _docID blockNumber blockHash } }", col))
+	res := n.DB.ExecRequest(ctx, fmt.Sprintf("query { %s { _docID blockNumber blockHash cidCount } }", col))
 	if len(res.GQL.Errors) > 0 {
 		return nil, fmt.Errorf("query %s: %w", col, res.GQL.Errors[0])
 	}

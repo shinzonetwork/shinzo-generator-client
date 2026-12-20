@@ -20,7 +20,6 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defradb"
 	indexerErrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
-	"github.com/shinzonetwork/shinzo-generator-client/pkg/migrate"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/pruner"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/server"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/signer"
@@ -357,9 +356,8 @@ func (i *ChainIndexer) StartIndexing(defraStarted bool) (err error) {
 
 	// 4. Convert a Go DefraDB store before the node opens it, then start DefraDB (uses
 	// converter.Collections() + converter.GetCollections())
-	var migration *migrate.Pending
 	if !defraStarted {
-		if migration, err = i.prepareMigration(initCtx, cfg); err != nil {
+		if err := i.migrateStore(initCtx, cfg); err != nil {
 			return err
 		}
 	}
@@ -372,11 +370,6 @@ func (i *ChainIndexer) StartIndexing(defraStarted bool) (err error) {
 	i.blockHandler, err = newBlockHandlerFn(i.defraNode, cfg.Indexer.MaxDocsPerTxn)
 	if err != nil {
 		return fmt.Errorf("failed to create block handler: %w", err)
-	}
-	if migration != nil {
-		if err := i.finishMigration(ctx, cfg, migration); err != nil {
-			return err
-		}
 	}
 
 	// 6. Resolve start height (uses converter + fetcher, no chain param)
@@ -914,6 +907,11 @@ func (i *ChainIndexer) teardownSubsystems() {
 		i.fetcher = nil
 	}
 
+	i.closeDefra()
+}
+
+// closeDefra stops P2P and closes the embedded node, if there is one.
+func (i *ChainIndexer) closeDefra() {
 	// Detach the node and network handler before closing them, so metric callbacks
 	// wont access stopped instances.
 	i.mutex.Lock()

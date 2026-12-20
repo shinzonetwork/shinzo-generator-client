@@ -31,8 +31,14 @@ func (f fakeDocIDs) GetDocIDsByBlockRange(_ context.Context, _ *node.Node, from,
 }
 
 type fakeBlocks struct {
-	got []defra.ResignInput
-	err error
+	got     []defra.ResignInput
+	dropped []string
+	err     error
+}
+
+func (f *fakeBlocks) DropBlockSignatures(_ context.Context, _ string, docIDs []string) error {
+	f.dropped = append(f.dropped, docIDs...)
+	return nil
 }
 
 func (f *fakeBlocks) ResignBlock(_ context.Context, in defra.ResignInput) error {
@@ -55,10 +61,11 @@ func (f *fakeFiles) ResignFile(_ context.Context, name string) error {
 	return f.err
 }
 
-// addSig stores a BlockSignature doc and returns its docID. root keeps docIDs apart.
+// addSig stores a BlockSignature doc over the two docs fakeDocIDs has and returns its docID. root
+// keeps docIDs apart.
 func addSig(t *testing.T, td *testutils.TestDefraDB, col string, block int64, root string) string {
 	t.Helper()
-	return addDoc(t, td, col, map[string]any{"blockNumber": block, "blockHash": "0xhash", "merkleRoot": root})
+	return addDoc(t, td, col, map[string]any{"blockNumber": block, "blockHash": "0xhash", "merkleRoot": root, "cidCount": 2})
 }
 
 func addDoc(t *testing.T, td *testutils.TestDefraDB, col string, data map[string]any) string {
@@ -151,6 +158,47 @@ func TestFinish(t *testing.T) {
 			require.Equal(t, "0xhash", b5.BlockHash)
 			require.ElementsMatch(t, []string{"block-5", "tx-5"}, b5.DocIDs, "signature docs and empty collections skipped")
 			require.ElementsMatch(t, []string{cols.Block, cols.Transaction}, b5.Collections)
+		})
+	}
+}
+
+func TestFinish_BlocksNotSignedAgain(t *testing.T) {
+	cols := evm.NewCollectionNames(evm.DefaultCollectionPrefix)
+
+	tests := []struct {
+		name       string
+		tokensMode bool
+		cidCount   int
+		wantSigned int
+		wantDrop   bool
+	}{
+		{name: "whole block", cidCount: 2, wantSigned: 1},
+		{name: "old signature without a count", cidCount: 0, wantSigned: 1},
+		{name: "half pruned block", cidCount: 3, wantDrop: true},
+		{name: "tokens mode attestation", tokensMode: true, cidCount: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			td := testutils.SetupTestDefraDB(t, cols)
+			sig := addDoc(t, td, cols.BlockSignature, map[string]any{"blockNumber": 7, "blockHash": "0xhash", "cidCount": tt.cidCount})
+			p := &Pending{workDir: filepath.Join(t.TempDir(), ".defra.migrate")}
+			writeSnapshot(t, p.PayloadPath(), 2)
+
+			blocks := &fakeBlocks{}
+			require.NoError(t, p.Finish(context.Background(), FinishInput{
+				Node:        td.Node,
+				Collections: cols,
+				DocIDs:      fakeDocIDs{cols: cols},
+				Blocks:      blocks,
+				TokensMode:  tt.tokensMode,
+			}))
+
+			require.Len(t, blocks.got, tt.wantSigned)
+			if tt.wantDrop {
+				require.Equal(t, []string{sig}, blocks.dropped)
+			} else {
+				require.Empty(t, blocks.dropped)
+			}
 		})
 	}
 }
