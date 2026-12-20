@@ -312,7 +312,7 @@ func (nh *NetworkHandler) checkPeerHealth(ctx *context.Context) {
 	}
 }
 
-// extractPeerID extracts the peer ID from a pinc `<hexid>@<ip:port>` string.
+// extractPeerID extracts the peer ID from a pinc `04.<hex>@<ip:port>` string.
 func extractPeerID(peerAddr string) string {
 	peerID, _, found := strings.Cut(peerAddr, "@")
 	if !found {

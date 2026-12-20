@@ -3,13 +3,32 @@ package defradb
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client"
 )
 
-const bootstrapPeerParts = 2 // [peerID, address] split on "@" (pinc `<hexid>@<ip:port>`)
+const bootstrapPeerParts = 2 // [peerID, address] split on "@" (pinc `04.<hex>@<ip:port>`)
+
+// pincPeer matches a defradb.rs peer. The 04. tag names its key's kind, a hybrid of Ed25519 and ML-DSA-65.
+var pincPeer = regexp.MustCompile(`^04\.[0-9a-f]{64}@[^@]+$`)
+
+// dropInvalidPeers drops, with a warning, the peers that aren't `04.<hex>@<ip:port>`. A libp2p address
+// is one of them: the new id can't be derived from the old one.
+func dropInvalidPeers(peers []string) []string {
+	out := make([]string, 0, len(peers))
+	for _, p := range peers {
+		if !pincPeer.MatchString(p) {
+			logger.Sugar.Warnf("Dropping bootstrap peer %q, want 04.<hex>@<ip:port> with the id the peer now reports", p)
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
 
 // BootstrapIntoPeers converts bootstrap peer strings into DefraDB peer info values.
 func BootstrapIntoPeers(configuredBootstrapPeers []string) ([]client.PeerInfo, []error) {

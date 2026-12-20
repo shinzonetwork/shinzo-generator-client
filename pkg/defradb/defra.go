@@ -665,7 +665,7 @@ func createAndStartNode(
 }
 
 func initializeNetworkHandler(ctx *context.Context, defraNode *node.Node, cfg *config.Config) *NetworkHandler {
-	cfg.DefraDB.P2P.BootstrapPeers = convertLegacyPeers(cfg.DefraDB.P2P.BootstrapPeers)
+	cfg.DefraDB.P2P.BootstrapPeers = dropInvalidPeers(cfg.DefraDB.P2P.BootstrapPeers)
 	networkHandler := NewNetworkHandler(ctx, defraNode, cfg)
 	if cfg.DefraDB.P2P.Enabled {
 		if err := networkHandler.StartNetwork(ctx); err != nil {

@@ -6,16 +6,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/stretchr/testify/require"
 )
 
 const (
 	testPeer1Addr = "127.0.0.1:4001"
-	testPeer1ID   = "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29"
+	testPeer1ID   = "04.3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29"
 	testPeer1Full = testPeer1ID + "@" + testPeer1Addr
 	testPeer2Addr = "192.168.1.100:4002"
-	testPeer2ID   = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+	testPeer2ID   = "04.d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
 	testPeer2Full = testPeer2ID + "@" + testPeer2Addr
 )
 
@@ -433,4 +434,15 @@ func TestConnectToPeers(t *testing.T) {
 		err = connectToPeers(&ctx, node1, node2Peers)
 		require.NoError(t, err)
 	})
+}
+
+func TestDropInvalidPeers(t *testing.T) {
+	logger.InitConsoleOnly(false)
+	got := dropInvalidPeers([]string{
+		testPeer1Full,
+		strings.TrimPrefix(testPeer1Full, "04."),
+		"/ip4/10.0.0.1/tcp/9171/p2p/12D3KooWHKLTdcAAYyemqPmenzkJ3tco9G7K7hXjAxqLbp424C3g",
+		testPeer2Full,
+	})
+	require.Equal(t, []string{testPeer1Full, testPeer2Full}, got)
 }

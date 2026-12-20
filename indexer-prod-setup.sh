@@ -30,7 +30,7 @@ services:
       # - CHAIN_ID=1
       - INDEXER_START_HEIGHT=0
       - DEFRADB_KEYRING_SECRET=pingpong
-      # Required: up to 4 pinc hubs, comma-separated <hexid>@<ip:port>
+      # Required: up to 4 pinc hubs, comma-separated 04.<hex>@<ip:port>
       - DEFRADB_P2P_PINC_HUBS=${DEFRADB_P2P_PINC_HUBS:-}
       # The store's parent is mounted, so a migration can rename the store next to itself
       - DEFRADB_STORE_PATH=/app/data/defradb

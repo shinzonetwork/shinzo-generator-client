@@ -81,7 +81,7 @@ var (
 
 	// ErrNoPincHubs is returned when P2P is on without a hub: pinc replicates through hubs, so the
 	// node would connect to its peers and still send nothing.
-	ErrNoPincHubs = errors.New("defradb.p2p.pinc_hubs is empty: P2P replication needs at least one pinc hub (`<hexid>@<ip:port>`)")
+	ErrNoPincHubs = errors.New("defradb.p2p.pinc_hubs is empty: P2P replication needs at least one pinc hub (`04.<hex>@<ip:port>`)")
 
 	// ErrTooManyPincHubs is returned for more hubs than a pinc node takes.
 	ErrTooManyPincHubs = fmt.Errorf("defradb.p2p.pinc_hubs takes at most %d hubs", maxPincHubs)
@@ -168,7 +168,7 @@ type DefraDBP2PConfig struct {
 	// MaxConnsPerIP caps concurrent connections from one IPv4 address (or IPv6 /56). Zero keeps
 	// libp2p's default of 8.
 	MaxConnsPerIP int `yaml:"max_conns_per_ip"`
-	// PincHubs are pinc hubs (`<hexid>@<ip:port>`, at most four) topic broadcasts run through.
+	// PincHubs are pinc hubs (`04.<hex>@<ip:port>`, at most four) topic broadcasts run through.
 	PincHubs []string `yaml:"pinc_hubs"`
 }
 
