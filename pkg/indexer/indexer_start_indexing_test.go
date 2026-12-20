@@ -53,7 +53,7 @@ func TestStartIndexing_ErrorPaths(t *testing.T) {
 		{
 			name: "external defra without node",
 			// External DefraDB no longer sets defraNode, so StartIndexing
-			// returns "defraNode is required" after applying schema.
+			// returns "defraNode is required" once DefraDB answers.
 			setup: func(t *testing.T) *ChainIndexer {
 				td := testutils.SetupTestDefraDB(t, evm.NewCollectionNames(evm.DefaultCollectionPrefix))
 				// The RPC reports the configured chain ID, so startup reaches DefraDB.

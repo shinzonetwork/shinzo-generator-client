@@ -443,9 +443,6 @@ func (i *ChainIndexer) initDefra(ctx context.Context, cfg *config.Config, defraS
 		if err := waitForDefraDBFn(ctx, cfg.DefraDB.URL); err != nil {
 			return ctx, err
 		}
-		if err := defradb.ApplyCollectionSchemasViaHTTP(ctx, cfg.DefraDB.URL, i.converter.Collections()); err != nil {
-			return ctx, fmt.Errorf("failed to apply schema to external DefraDB: %w", err)
-		}
 	}
 
 	if i.defraNode == nil {
@@ -1109,12 +1106,12 @@ func (i *ChainIndexer) SignMessages(message string) (server.DefraPKRegistration,
 	}
 
 	return server.DefraPKRegistration{
-		PublicKey:   nodePubKey,
-		SignedPKMsg: signedMsg,
-	}, server.PeerIDRegistration{
-		PeerID:        peerPubKey,
-		SignedPeerMsg: peerSignedMsg,
-	}, nil
+			PublicKey:   nodePubKey,
+			SignedPKMsg: signedMsg,
+		}, server.PeerIDRegistration{
+			PeerID:        peerPubKey,
+			SignedPeerMsg: peerSignedMsg,
+		}, nil
 }
 
 // SignRegistrationMessage signs a registration message using only the DefraDB identity key.
