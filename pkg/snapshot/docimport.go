@@ -1,5 +1,5 @@
-// This file has a twin in shinzo-host-client/pkg/snapshot/docimport.go. Change both, until
-// defradb.rs BasicImport orders collections by their links and both go away.
+// This file has a twin in shinzo-host-client/pkg/snapshot/docimport.go. Change both.
+// defradb.rs BasicImport can't replace them: it reads CAR block backups, not this JSON.
 
 package snapshot
 
@@ -27,8 +27,8 @@ const (
 )
 
 var (
-	// ErrRelationCycle means the payload's collections link to each other in a loop, so no
-	// collection can go first.
+	// ErrRelationCycle means the payload's collections, or docs of one collection, link to each
+	// other in a loop, so none can go first.
 	ErrRelationCycle = errors.New("collections link in a cycle")
 	// ErrPayloadShape means the payload isn't a backup JSON object of collection arrays.
 	ErrPayloadShape = errors.New("payload is not {collection: [docs]}")
@@ -51,7 +51,7 @@ type importDB interface {
 // ImportDocs creates the docs of the backup JSON at path, parent collections first, so every link
 // names a doc that already exists and is written with its doc. BasicImport orders collections by
 // name and creates a doc whose parent isn't in yet without its link, so docs that differ only by a
-// link collide and docIDs drift. It reads the file twice and holds only IDs between batches. Docs the
+// link collide and docIDs drift. It reads the file once per collection and holds only IDs between batches. Docs the
 // node already has, from an overlapping or interrupted import, are skipped and not counted.
 func ImportDocs(ctx context.Context, db importDB, path string) (int, error) {
 	plan, err := planImport(path)
@@ -62,9 +62,10 @@ func ImportDocs(ctx context.Context, db importDB, path string) (int, error) {
 	total := 0
 	for _, name := range plan.order {
 		n, err := importCollection(ctx, db, path, collectionImport{
-			Name:   name,
-			NewIDs: newIDs,
-			Record: plan.targets[name],
+			Name:        name,
+			NewIDs:      newIDs,
+			Record:      plan.targets[name],
+			SelfParents: plan.selfParents[name],
 		})
 		total += n
 		if err != nil {
@@ -74,10 +75,13 @@ func ImportDocs(ctx context.Context, db importDB, path string) (int, error) {
 	return total, nil
 }
 
-// importPlan is the collection order and which collections other docs link to.
+// importPlan is the collection order and which collections other docs link to. selfParents holds, by
+// collection, the file IDs that docs of the same collection link to, as a Solana inner instruction
+// links to its outer one.
 type importPlan struct {
-	order   []string
-	targets map[string]bool
+	order       []string
+	targets     map[string]bool
+	selfParents map[string]map[string]bool
 }
 
 // planImport indexes every doc ID by collection, then orders collections so each comes after the
@@ -110,24 +114,32 @@ func planImport(path string) (*importPlan, error) {
 
 	deps := map[string]map[string]bool{}
 	targets := map[string]bool{}
+	selfParents := map[string]map[string]bool{}
 	for col, ids := range links {
 		for _, id := range ids {
 			target, ok := owner[id]
 			if !ok {
 				continue
 			}
+			targets[target] = true
+			if target == col {
+				if selfParents[col] == nil {
+					selfParents[col] = map[string]bool{}
+				}
+				selfParents[col][id] = true
+				continue
+			}
 			if deps[col] == nil {
 				deps[col] = map[string]bool{}
 			}
 			deps[col][target] = true
-			targets[target] = true
 		}
 	}
 	order, err := topoOrder(names, deps)
 	if err != nil {
 		return nil, err
 	}
-	return &importPlan{order: order, targets: targets}, nil
+	return &importPlan{order: order, targets: targets, selfParents: selfParents}, nil
 }
 
 // topoOrder puts each name after the names it depends on, by name among the ready ones so the order
@@ -169,11 +181,13 @@ func allDone(deps map[string]bool, done map[string]bool, self string) bool {
 }
 
 // collectionImport is what importCollection needs. NewIDs maps file IDs to created IDs, and Record
-// says whether this collection's IDs go into it because other docs link to them.
+// says whether this collection's IDs go into it because other docs link to them. SelfParents holds the
+// file IDs that docs of this collection link to.
 type collectionImport struct {
-	Name   string
-	NewIDs map[string]string
-	Record bool
+	Name        string
+	NewIDs      map[string]string
+	Record      bool
+	SelfParents map[string]bool
 }
 
 // importCollection creates one collection's docs in batches, pointing their links at created IDs.
@@ -229,10 +243,31 @@ func importCollection(ctx context.Context, db importDB, path string, in collecti
 		}
 		return nil
 	}
-	err = scanDocs(path, func(name string, raw json.RawMessage) error {
+	// A doc waits for a later pass until the parents it links to in its own collection are in.
+	var (
+		index, queued, waiting int
+		done                   = map[int]bool{}
+	)
+	addDoc := func(name string, raw json.RawMessage) error {
 		if name != in.Name {
 			return nil
 		}
+		if len(in.SelfParents) > 0 {
+			index++
+			if done[index] {
+				return nil
+			}
+			wait, err := waitsForParent(raw, in)
+			if err != nil {
+				return fmt.Errorf("%s doc: %w", in.Name, err)
+			}
+			if wait {
+				waiting++
+				return nil
+			}
+			done[index] = true
+		}
+		queued++
 		doc, ids, err := newImportDoc(ctx, raw, col.Version(), in.NewIDs)
 		if err != nil {
 			return fmt.Errorf("%s doc: %w", in.Name, err)
@@ -243,11 +278,36 @@ func importCollection(ctx context.Context, db importDB, path string, in collecti
 			return flush()
 		}
 		return nil
-	})
-	if err != nil {
-		return total, err
 	}
-	return total, flush()
+	for {
+		index, queued, waiting = 0, 0, 0
+		if err := scanDocs(path, addDoc); err != nil {
+			return total, err
+		}
+		if err := flush(); err != nil {
+			return total, err
+		}
+		if waiting == 0 {
+			return total, nil
+		}
+		if queued == 0 {
+			return total, fmt.Errorf("%d %s docs: %w", waiting, in.Name, ErrRelationCycle)
+		}
+	}
+}
+
+// waitsForParent reports whether a doc links to a doc of its own collection that isn't in yet.
+func waitsForParent(raw json.RawMessage, in collectionImport) (bool, error) {
+	fields, err := underscoreFields(raw)
+	if err != nil {
+		return false, err
+	}
+	for key, target := range fields {
+		if isLinkKey(key) && in.SelfParents[target] && in.NewIDs[target] == "" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // storedDocIDs returns which of ids the collection already holds. A deleted doc doesn't count: adding it

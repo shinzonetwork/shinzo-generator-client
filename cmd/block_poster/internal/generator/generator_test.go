@@ -391,13 +391,14 @@ indexer:
 }
 
 // TestLoadBSCConfig verifies the bundled BSC config works through the same
-// -config path operators use: it must parse, pass validation with no
-// environment help, and identify BSC Mainnet on the evm adapter — the chain
+// -config path operators use: it must parse, pass validation with only the
+// pinc hub an operator has to supply, and identify BSC Mainnet on the evm adapter — the chain
 // identity every collection name (BSC__Mainnet__*) derives from.
 func TestLoadBSCConfig(t *testing.T) {
 	// CHAIN_* env overrides would masquerade as the file's own chain section,
 	// so scrub them before loading the bundled file.
 	scrubChainEnv(t)
+	t.Setenv("DEFRADB_P2P_PINC_HUBS", "hub1")
 
 	root := findProjectRoot(t)
 	cfg, err := config.LoadConfig(filepath.Join(root, "config", "config_bsc.yaml"))

@@ -855,34 +855,42 @@ func (h *BlockHandler) signBlockOverCIDs(ctx context.Context, blockNumber int64,
 		return "", fmt.Errorf("block signature failed self-verification") //nolint: err113
 	}
 
-	sigTxn, err := h.db.NewTxn(false)
+	var docID string
+	err = h.writeBatchWithRetry(ctx, blockNumber, signatureCollection, func() error {
+		sigTxn, err := h.db.NewTxn(false)
+		if err != nil {
+			return fmt.Errorf("failed to create signing transaction: %w", err) //nolint: err113
+		}
+
+		colBlockSig, err := sigTxn.GetCollectionByName(ctx, signatureCollection)
+		if err != nil {
+			sigTxn.Discard()
+			return fmt.Errorf("failed to get block signature collection: %w", err) //nolint: err113
+		}
+
+		sortedCIDs := sortedCIDStrings(cids)
+		blockSigDoc, err := h.buildBlockSignatureDocument(ctx, blockSig, blockHash, blockNumber, colBlockSig, sortedCIDs)
+		if err != nil {
+			sigTxn.Discard()
+			return fmt.Errorf("failed to build block signature document: %w", err) //nolint: err113
+		}
+
+		if err := colBlockSig.AddDocument(ctx, blockSigDoc); err != nil {
+			sigTxn.Discard()
+			return fmt.Errorf("failed to create block signature document: %w", err) //nolint: err113
+		}
+
+		if err := sigTxn.Commit(); err != nil {
+			return fmt.Errorf("failed to commit block signature: %w", err) //nolint: err113
+		}
+
+		docID = blockSigDoc.ID().String()
+		return nil
+	})
 	if err != nil {
-		return "", fmt.Errorf("failed to create signing transaction: %w", err) //nolint: err113
+		return "", err
 	}
 
-	colBlockSig, err := sigTxn.GetCollectionByName(ctx, signatureCollection)
-	if err != nil {
-		sigTxn.Discard()
-		return "", fmt.Errorf("failed to get block signature collection: %w", err) //nolint: err113
-	}
-
-	sortedCIDs := sortedCIDStrings(cids)
-	blockSigDoc, err := h.buildBlockSignatureDocument(ctx, blockSig, blockHash, blockNumber, colBlockSig, sortedCIDs)
-	if err != nil {
-		sigTxn.Discard()
-		return "", fmt.Errorf("failed to build block signature document: %w", err) //nolint: err113
-	}
-
-	if err := colBlockSig.AddDocument(ctx, blockSigDoc); err != nil {
-		sigTxn.Discard()
-		return "", fmt.Errorf("failed to create block signature document: %w", err) //nolint: err113
-	}
-
-	if err := sigTxn.Commit(); err != nil {
-		return "", fmt.Errorf("failed to commit block signature: %w", err) //nolint: err113
-	}
-
-	docID := blockSigDoc.ID().String()
 	logger.Sugar.Infof("Block %d: signed (%d docs, %d CIDs, identity: %s...)",
 		blockNumber, docCount, len(cids), truncate(string(blockSig.Header.Identity), 16)) //nolint:mnd
 

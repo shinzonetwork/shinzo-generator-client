@@ -15,6 +15,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/utils"
 	sdk "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/acp/identity"
+	"github.com/sourcenetwork/defradb/client/options"
 	"github.com/sourcenetwork/defradb/crypto"
 	"github.com/sourcenetwork/defradb/keyring"
 
@@ -635,8 +636,15 @@ func TestStartDefraAfterKeyringMigrationKeepsPeerID(t *testing.T) {
 	require.NoError(t, err)
 	libp2pKeyBytes, err := libp2pKey.Raw()
 	require.NoError(t, err)
-	expectedPeerID, err := sdk.PeerID(libp2pKeyBytes)
+	nodeOpts := options.Node().SetDisableAPI(true)
+	nodeOpts.Store().SetPath(t.TempDir())
+	nodeOpts.P2P().SetListenAddresses("/ip4/127.0.0.1/tcp/0").SetPrivateKey(libp2pKeyBytes)
+	reference, err := sdk.New(context.Background(), nodeOpts)
 	require.NoError(t, err)
+	require.NoError(t, reference.Start(context.Background()))
+	expectedPeerID := reference.PeerID()
+	require.NoError(t, reference.Close(context.Background()))
+	require.NotEmpty(t, expectedPeerID)
 
 	node, _, err := StartDefraInstance(&testConfig, &MockSchemaApplierThatSucceeds{}, nil, nil)
 	require.NoError(t, err)

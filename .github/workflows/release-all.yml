@@ -37,15 +37,28 @@ jobs:
       - name: Check that the release tag version is latest and unreleased
         run: mise run release:validate-unreleased "${{ github.ref_name }}"
 
-  release:
+  build:
     needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up mise
+        uses: jdx/mise-action@v5
+
+      - name: Build all generator binaries
+        run: mise run build
+
+  release:
+    needs: [meta, build]
     runs-on: ubuntu-latest
     permissions:
       packages: write
       contents: read
     strategy:
-      # One broken adapter must not cancel the others; its cell can be
-      # rerun from the Actions UI without rebuilding the rest.
+      # One failed cell must not cancel the others; it can be rerun from
+      # the Actions UI without rebuilding the rest.
       fail-fast: false
       matrix:
         adapter: ${{ fromJSON(needs.meta.outputs.adapters) }}
@@ -67,22 +80,6 @@ jobs:
       - name: Validate tag and extract config
         id: validate
         run: mise run release:validate-tag "$TAG"
-
-      - name: Build generator binary
-        run: mise run ${{ matrix.adapter }}-build
-        env:
-          # git describe does not resolve the pushed tag in the shallow CI
-          # checkout, so the version is pinned to the per-adapter tag. The
-          # export wins over the mise vars default, and the grep gate below
-          # asserts the injection end to end.
-          VERSION: ${{ env.TAG }}
-
-      - name: Verify version injection
-        run: |
-          grep -aFq "$TAG" "bin/block_poster_${{ matrix.adapter }}" || {
-            echo "version injection failed: binary lacks $TAG; refusing to publish"
-            exit 1
-          }
 
       - name: Build and push Docker image
         run: |

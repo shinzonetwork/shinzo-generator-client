@@ -164,3 +164,58 @@ func TestRedactHTTPError(t *testing.T) {
 		assert.Same(t, err, RedactHTTPError(err))
 	})
 }
+
+func TestRedactURLsInMessage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		message  string
+		expected string
+	}{
+		{
+			name:     "query string credential",
+			message:  "rpc call getBlock() on https://mainnet.provider.io/?api-key=s3cr3t status code: 200. could not decode body",
+			expected: "rpc call getBlock() on https://mainnet.provider.io status code: 200. could not decode body",
+		},
+		{
+			name:     "websocket query credential",
+			message:  "dial wss://dev.hub.io/provider?token=s3cr3t failed",
+			expected: "dial wss://dev.hub.io failed",
+		},
+		{
+			name:     "userinfo credential",
+			message:  "post https://key:s3cr3t@rpc.host/ refused",
+			expected: "post https://rpc.host refused",
+		},
+		{
+			name:     "plain host url is normalized but host stays visible",
+			message:  "on http://127.0.0.1:8899/ some failure",
+			expected: "on http://127.0.0.1:8899 some failure",
+		},
+		{
+			name:     "trailing punctuation stays outside the replacement",
+			message:  `on https://host.io/?api-key=s3cr3t: Post "https://host.io/?api-key=s3cr3t": refused`,
+			expected: `on https://host.io: Post "https://host.io": refused`,
+		},
+		{
+			name:     "hostless endpoint hidden",
+			message:  "dial https:/// refused",
+			expected: "dial (endpoint hidden) refused",
+		},
+		{
+			name:     "message without a url is untouched",
+			message:  "getBlock 42 failed: unexpected eof",
+			expected: "getBlock 42 failed: unexpected eof",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.expected, RedactURLsInMessage(tc.message))
+			assert.NotContains(t, RedactURLsInMessage(tc.message), "s3cr3t")
+		})
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
+	shinzoerrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
 	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client"
@@ -509,6 +510,59 @@ func TestExistingSig_CreateSigDoc_Error(t *testing.T) {
 	_, err := h.SignExisting(context.Background(), result, "0xhash", 100)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "create error")
+}
+
+func TestExistingSig_RetriesConflict(t *testing.T) {
+	t.Parallel()
+	td := setupRealCollectionVersions(t)
+	errConflict := fmt.Errorf(shinzoerrors.ErrStrTransactionConflict) //nolint:err113
+
+	tests := []struct {
+		name      string
+		addErr    error
+		commitErr error
+	}{
+		{name: "AddDocument", addErr: errConflict},
+		{name: "Commit", commitErr: errConflict},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			conflictTxn := mocks.NewTxn(t)
+			conflictTxn.EXPECT().GetCollectionByName(mock.Anything, colBlockSignature, mock.Anything).
+				Return(td.sigColWithAddDocument(t, tc.addErr), nil)
+			if tc.addErr != nil {
+				conflictTxn.EXPECT().Discard()
+			} else {
+				conflictTxn.EXPECT().Commit().Return(tc.commitErr)
+			}
+			retryTxn := mocks.NewTxn(t)
+			retryTxn.EXPECT().GetCollectionByName(mock.Anything, colBlockSignature, mock.Anything).
+				Return(td.sigColWithAddDocument(t, nil), nil)
+			retryTxn.EXPECT().Commit().Return(nil)
+
+			txns := []client.Txn{conflictTxn, retryTxn}
+			db := &mockBlockDB{
+				execReqFn: execReqFnWithDocIDs(),
+				newTxnFn: func(_ bool) (client.Txn, error) {
+					txn := txns[0]
+					txns = txns[1:]
+					return txn, nil
+				},
+			}
+			h := newMockHandler(t, db)
+			h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
+				return []cid.Cid{oneTestCID()}, nil
+			}
+			h.signBatchFn = func(_ context.Context, _ []cid.Cid) (*node.BatchSignature, error) {
+				return &node.BatchSignature{MerkleRoot: make([]byte, 32)}, nil //nolint:mnd
+			}
+			result := buildSigGroups(t, testBlock(), nil, nil)
+
+			sigDocID, err := h.SignExisting(context.Background(), result, "0xhash", 100)
+			require.NoError(t, err)
+			assert.NotEmpty(t, sigDocID)
+		})
+	}
 }
 
 func TestExistingSig_Commit_Error(t *testing.T) {

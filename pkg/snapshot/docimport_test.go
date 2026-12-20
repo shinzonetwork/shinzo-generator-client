@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/sourcenetwork/defradb/client/options"
 	"os"
 	"path/filepath"
 	"sort"
@@ -51,10 +50,46 @@ func docIDs(t *testing.T, n *node.Node, col string, fields ...string) []string {
 	return out
 }
 
+// writeExport writes db's linkedSDL docs as the backup JSON ImportDocs reads, children first.
+func writeExport(t *testing.T, db importDB) string {
+	t.Helper()
+	res := db.ExecRequest(context.Background(), `query { Entry { _docID address _txID } Tx { _docID hash } }`)
+	require.Empty(t, res.GQL.Errors)
+	raw, err := json.Marshal(res.GQL.Data)
+	require.NoError(t, err)
+	p := filepath.Join(t.TempDir(), "export.json")
+	require.NoError(t, os.WriteFile(p, raw, 0o600))
+	return p
+}
+
+// A collection can link to itself, as a Solana inner instruction does to its outer one.
+func TestImportDocs_SelfLinks(t *testing.T) {
+	ctx := context.Background()
+	const sdl = `type Step {
+	name: String
+	parent: Step @relation(name: "step_parent")
+}`
+	dst := testutils.SetupTestDefraDBWithSchema(t, sdl)
+	// Each child comes before its parent in the file.
+	p := filepath.Join(t.TempDir(), "payload.json")
+	require.NoError(t, os.WriteFile(p, []byte(`{"Step": [
+		{"_docID": "s3", "name": "c", "_parentID": "s2"},
+		{"_docID": "s2", "name": "b", "_parentID": "s1"},
+		{"_docID": "s1", "name": "a"}
+	]}`), 0o600))
+	n, err := ImportDocs(ctx, dst.Node.DB, p)
+	require.NoError(t, err)
+	require.Equal(t, 3, n)
+	res := dst.Node.DB.ExecRequest(ctx, `query { Step(filter: {name: {_eq: "c"}}) { parent { name parent { name } } } }`)
+	require.Empty(t, res.GQL.Errors)
+	raw, err := json.Marshal(res.GQL.Data)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"Step": [{"parent": {"name": "b", "parent": {"name": "a"}}}]}`, string(raw))
+}
+
 func TestImportDocs_LinkOnlyDuplicates(t *testing.T) {
 	ctx := context.Background()
-	// BasicExport is served only in development mode.
-	src := testutils.SetupTestDefraDBWithSchemaOpts(t, linkedSDL, t.TempDir(), func(nb *options.NodeOptionsBuilder) { nb.SetEnableDevelopment(true) })
+	src := testutils.SetupTestDefraDBWithSchema(t, linkedSDL)
 	for _, h := range []string{"0x1", "0x2"} {
 		require.Empty(t, src.Node.DB.ExecRequest(ctx, fmt.Sprintf(`mutation { add_Tx(input: {hash: %q}) { _docID } }`, h)).GQL.Errors)
 	}
@@ -62,8 +97,7 @@ func TestImportDocs_LinkOnlyDuplicates(t *testing.T) {
 		m := fmt.Sprintf(`mutation { add_Entry(input: {address: "0xa", tx: %q}) { _docID } }`, tx)
 		require.Empty(t, src.Node.DB.ExecRequest(ctx, m).GQL.Errors)
 	}
-	export := filepath.Join(t.TempDir(), "export.json")
-	require.NoError(t, src.Node.DB.BasicExport(ctx, export))
+	export := writeExport(t, src.Node.DB)
 
 	dst := testutils.SetupTestDefraDBWithSchema(t, linkedSDL)
 	n, err := ImportDocs(ctx, dst.Node.DB, export)
