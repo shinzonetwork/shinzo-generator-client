@@ -7,7 +7,7 @@ import (
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defradb"
-	node "github.com/sourcenetwork/defradb-go-sdk"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/sourcenetwork/defradb/acp/identity"
 	"github.com/sourcenetwork/defradb/crypto"
 )

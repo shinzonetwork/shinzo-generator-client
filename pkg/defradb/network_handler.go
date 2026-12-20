@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
-	node "github.com/sourcenetwork/defradb-go-sdk"
 )
 
 const maxPeerConnectBackoff = 30 * time.Second

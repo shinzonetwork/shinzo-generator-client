@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	node "github.com/sourcenetwork/defradb-go-sdk"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

@@ -18,7 +18,7 @@ import (
 	"strings"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
-	node "github.com/sourcenetwork/defradb-go-sdk"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 )
 
 // ErrBlockNumberCorrupt indicates that a block document exists in the store

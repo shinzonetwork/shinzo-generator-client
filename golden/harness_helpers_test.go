@@ -44,7 +44,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defracontext"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defradb"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
-	node "github.com/sourcenetwork/defradb-go-sdk"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/sourcenetwork/defradb/client/options"
 )
 

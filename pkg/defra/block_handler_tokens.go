@@ -9,8 +9,8 @@ import (
 	codecsig "github.com/shinzonetwork/shinzo-evidence-codec/sig"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
-	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/client/options"
 )
@@ -204,7 +204,7 @@ func (h *BlockHandler) purgeLeftovers(ctx context.Context, groups []chains.Docum
 
 // txnCollection returns the collection named name bound to txn. A collection from
 // txn.GetCollectionByName writes outside the transaction; one from GetCollections writes inside it.
-func txnCollection(ctx context.Context, txn client.Txn, name string) (client.Collection, error) {
+func txnCollection(ctx context.Context, txn node.Txn, name string) (client.Collection, error) {
 	cols, err := txn.GetCollections(ctx, options.GetCollections().SetCollectionName(name))
 	if err != nil {
 		return nil, fmt.Errorf("get collection %s: %w", name, err)

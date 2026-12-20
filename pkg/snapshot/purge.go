@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
-	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client"
 )
 

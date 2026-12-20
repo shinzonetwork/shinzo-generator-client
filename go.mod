@@ -16,7 +16,7 @@ require (
 	github.com/multiformats/go-multihash v0.3.0
 	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261208195042-e3f45e8fcd8e
 	github.com/sourcenetwork/defradb v1.2.0
-	github.com/sourcenetwork/defradb-go-sdk v0.0.0-20261220200857-f784eeafe5ec
+	github.com/sourcenetwork/defradb-go-sdk v0.0.0-20261209175840-26a3c60866b7
 	github.com/sourcenetwork/immutable v0.3.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/contrib/exporters/autoexport v0.73.0
@@ -473,5 +473,3 @@ require (
 tool golang.org/x/tools/cmd/deadcode
 
 replace github.com/dgraph-io/badger/v4 => github.com/shinzonetwork/badger/v4 v4.9.7-0.20261119170544-dafc7e78f1b5
-
-replace github.com/sourcenetwork/defradb-go-sdk => github.com/reecepbcups/defradb-go-sdk v0.0.0-20261220200857-f784eeafe5ec

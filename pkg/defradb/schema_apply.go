@@ -9,10 +9,10 @@ import (
 	"strings"
 
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	indexerErrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/schema"
-	node "github.com/sourcenetwork/defradb-go-sdk"
 )
 
 // SchemaApplyBackend abstracts the transport for applying a schema SDL.

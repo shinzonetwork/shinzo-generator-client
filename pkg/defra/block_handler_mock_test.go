@@ -17,9 +17,9 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	shinzoerrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
-	node "github.com/sourcenetwork/defradb-go-sdk"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/client/mocks"
 	"github.com/sourcenetwork/defradb/client/options"
@@ -44,11 +44,11 @@ func nextTestDocID() client.DocID {
 }
 
 type mockBlockDB struct {
-	newTxnFn  func(readOnly bool) (client.Txn, error)
+	newTxnFn  func(readOnly bool) (node.Txn, error)
 	execReqFn func(ctx context.Context, request string, opts ...options.Enumerable[options.ExecRequestOptions]) *client.RequestResult
 }
 
-func (m *mockBlockDB) NewTxn(readOnly bool) (client.Txn, error) {
+func (m *mockBlockDB) NewTxn(readOnly bool) (node.Txn, error) {
 	return m.newTxnFn(readOnly)
 }
 
@@ -380,7 +380,7 @@ func TestExistingSig_SigningTxn_Error(t *testing.T) {
 	t.Parallel()
 	db := &mockBlockDB{
 		execReqFn: execReqFnWithDocIDs(),
-		newTxnFn:  func(_ bool) (client.Txn, error) { return nil, fmt.Errorf("signing txn error") }, //nolint:err113
+		newTxnFn:  func(_ bool) (node.Txn, error) { return nil, fmt.Errorf("signing txn error") }, //nolint:err113
 	}
 	h := newMockHandler(t, db)
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
@@ -440,7 +440,7 @@ func TestExistingSig_GetSigCol_Error(t *testing.T) {
 
 	db := &mockBlockDB{
 		execReqFn: execReqFnWithDocIDs(),
-		newTxnFn:  func(_ bool) (client.Txn, error) { return sigTxn, nil },
+		newTxnFn:  func(_ bool) (node.Txn, error) { return sigTxn, nil },
 	}
 	h := newMockHandler(t, db)
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
@@ -467,7 +467,7 @@ func TestExistingSig_BuildSigDoc_Error(t *testing.T) {
 
 	db := &mockBlockDB{
 		execReqFn: execReqFnWithDocIDs(),
-		newTxnFn:  func(_ bool) (client.Txn, error) { return sigTxn, nil },
+		newTxnFn:  func(_ bool) (node.Txn, error) { return sigTxn, nil },
 	}
 	h := newMockHandler(t, db)
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
@@ -496,7 +496,7 @@ func TestExistingSig_CreateSigDoc_Error(t *testing.T) {
 
 	db := &mockBlockDB{
 		execReqFn: execReqFnWithDocIDs(),
-		newTxnFn:  func(_ bool) (client.Txn, error) { return sigTxn, nil },
+		newTxnFn:  func(_ bool) (node.Txn, error) { return sigTxn, nil },
 	}
 	h := newMockHandler(t, db)
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
@@ -540,10 +540,10 @@ func TestExistingSig_RetriesConflict(t *testing.T) {
 				Return(td.sigColWithAddDocument(t, nil), nil)
 			retryTxn.EXPECT().Commit().Return(nil)
 
-			txns := []client.Txn{conflictTxn, retryTxn}
+			txns := []node.Txn{conflictTxn, retryTxn}
 			db := &mockBlockDB{
 				execReqFn: execReqFnWithDocIDs(),
-				newTxnFn: func(_ bool) (client.Txn, error) {
+				newTxnFn: func(_ bool) (node.Txn, error) {
 					txn := txns[0]
 					txns = txns[1:]
 					return txn, nil
@@ -576,7 +576,7 @@ func TestExistingSig_Commit_Error(t *testing.T) {
 
 	db := &mockBlockDB{
 		execReqFn: execReqFnWithDocIDs(),
-		newTxnFn:  func(_ bool) (client.Txn, error) { return sigTxn, nil },
+		newTxnFn:  func(_ bool) (node.Txn, error) { return sigTxn, nil },
 	}
 	h := newMockHandler(t, db)
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {

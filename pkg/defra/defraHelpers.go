@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	node "github.com/sourcenetwork/defradb-go-sdk"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 )
 
 // GetPort returns the port number from a DefraDB node's API URL.

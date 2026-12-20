@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
-	node "github.com/sourcenetwork/defradb-go-sdk"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 )
 
 // SchemaApplier applies a schema to a DefraDB node.

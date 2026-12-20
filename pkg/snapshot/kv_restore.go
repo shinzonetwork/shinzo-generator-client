@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
-	node "github.com/sourcenetwork/defradb-go-sdk"
 )
 
 // ErrUnsupportedSnapshotVersion is returned for a snapshot whose payload format ImportKV cannot read.

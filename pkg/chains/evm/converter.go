@@ -18,9 +18,9 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/utils"
-	node "github.com/sourcenetwork/defradb-go-sdk"
 )
 
 // chainPrefixFromConfig derives the collection prefix (e.g. "Ethereum__Mainnet")
