@@ -603,10 +603,6 @@ func TestCheckAndSnapshot_ImportKV_EndToEnd(t *testing.T) {
 	assert.Equal(t, int64(100), importResult.StartBlock)
 	assert.Equal(t, int64(104), importResult.EndBlock)
 
-	// Rebuild indexes after bulk KV import
-	err = RebuildAllIndexes(ctx, td2.Node, evm.NewCollectionNames(evm.DefaultCollectionPrefix).AllCollections())
-	require.NoError(t, err)
-
 	// Verify the second node has the blocks
 	s2 := New(&config.SnapshotConfig{Dir: t.TempDir(), BlocksPerFile: 5}, td2.Node, newTestChainFromNode(t, td2))
 	assertBlockRange(t, td2, 100, 104)

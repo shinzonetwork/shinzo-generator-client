@@ -492,19 +492,6 @@ func (hs *HealthServer) snapshotImportHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Rebuild secondary indexes after snapshot import.
-	// ImportDocs writes through the document layer, so this is a safety net
-	// that keeps index entries consistent with the imported document data.
-	if rebuildErr := snapshot.RebuildAllIndexes(r.Context(), hs.defraNode, hs.collections.AllCollections()); rebuildErr != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"error":  rebuildErr.Error(),
-			"result": result,
-		})
-		return
-	}
-
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status": "ok",

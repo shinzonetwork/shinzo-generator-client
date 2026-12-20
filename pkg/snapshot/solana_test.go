@@ -185,7 +185,6 @@ func TestSolanaSnapshotRoundtrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, start, result.StartBlock)
 	assert.Equal(t, end, result.EndBlock)
-	require.NoError(t, RebuildAllIndexes(restoreCtx, td2.Node, fixture.cols))
 
 	conv2 := solana.NewConverter(nil)
 	lowest, err := conv2.GetLowestStoredBlockNumber(restoreCtx, td2.Node)

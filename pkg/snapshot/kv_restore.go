@@ -101,14 +101,3 @@ func importPayload(ctx context.Context, defraNode *node.Node, payload io.Reader)
 	}
 	return nil
 }
-
-// RebuildAllIndexes rebuilds indexes for all collections after bulk KV import.
-// Call this once after importing all snapshots, not after each individual import.
-func RebuildAllIndexes(ctx context.Context, defraNode *node.Node, collections []string) error {
-	for _, colName := range collections {
-		if err := defraNode.DB.RebuildCollectionIndexes(ctx, colName); err != nil {
-			return fmt.Errorf("failed to rebuild indexes for %s: %w", colName, err)
-		}
-	}
-	return nil
-}

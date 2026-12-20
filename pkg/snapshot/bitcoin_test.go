@@ -190,8 +190,6 @@ func TestBitcoinSnapshot_RoundTrip(t *testing.T) {
 	assert.Equal(t, int64(100), importResult.StartBlock)
 	assert.Equal(t, int64(104), importResult.EndBlock)
 
-	require.NoError(t, RebuildAllIndexes(context.Background(), td2.Node, c.GetCollections()))
-
 	restoredLowest, err := c.GetLowestStoredBlockNumber(context.Background(), td2.Node)
 	require.NoError(t, err)
 	assert.Equal(t, int64(100), restoredLowest)

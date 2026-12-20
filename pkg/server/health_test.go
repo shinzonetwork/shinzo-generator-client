@@ -991,11 +991,9 @@ func writeTestKVSnapshot(t *testing.T, dir string, start, end int64) string {
 	return filename
 }
 
-func TestSnapshotImportHandler_ImportError(t *testing.T) {
+func TestSnapshotImportHandler_ImportsEmptySnapshot(t *testing.T) {
 	t.Parallel()
-	// Create a valid-looking snapshot file but defraNode.DB is nil,
-	// so ImportKV will panic when calling defraNode.DB.BasicImport.
-	// We catch the panic to verify the handler reaches the ImportKV call.
+	// The snapshot holds no documents, so the import never touches the nil DB and succeeds.
 	tempDir := t.TempDir()
 	filename := writeTestKVSnapshot(t, tempDir, 0, 100)
 	s := snapshot.New(&config.SnapshotConfig{Dir: tempDir}, nil, nil)
@@ -1007,10 +1005,8 @@ func TestSnapshotImportHandler_ImportError(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/snapshots/import?file="+filename, nil)
-	// ImportKV panics because defraNode.DB is nil — this proves we reach the import call
-	assert.Panics(t, func() {
-		hs.snapshotImportHandler(rec, req)
-	})
+	hs.snapshotImportHandler(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
 // failWriter is a ResponseWriter whose Write always returns an error after the headers are sent.

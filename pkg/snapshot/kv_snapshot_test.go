@@ -91,10 +91,6 @@ func TestCreateKVSnapshot_AndImportKV_Roundtrip(t *testing.T) {
 	assert.Equal(t, int64(1000), importResult.StartBlock)
 	assert.Equal(t, int64(1004), importResult.EndBlock)
 
-	// Rebuild indexes after snapshot import
-	err = RebuildAllIndexes(ctx, td2.Node, evm.NewCollectionNames(evm.DefaultCollectionPrefix).AllCollections())
-	require.NoError(t, err)
-
 	// Verify blocks exist in the second node
 	assertBlockRange(t, td2, 1000, 1004)
 }
@@ -237,10 +233,6 @@ func TestCreateKVSnapshot_ImportKV_LargerDataSet(t *testing.T) {
 	require.NotNil(t, importResult)
 	assert.Equal(t, int64(100), importResult.StartBlock)
 	assert.Equal(t, int64(109), importResult.EndBlock)
-
-	// Rebuild indexes after snapshot import
-	err = RebuildAllIndexes(ctx, td2.Node, evm.NewCollectionNames(evm.DefaultCollectionPrefix).AllCollections())
-	require.NoError(t, err)
 
 	// Verify
 	assertBlockRange(t, td2, 100, 109)
