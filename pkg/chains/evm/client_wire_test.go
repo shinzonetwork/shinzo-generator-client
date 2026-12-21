@@ -156,7 +156,7 @@ func TestConvertRawBlock_TxIdentityFromResponse(t *testing.T) {
 	assert.Equal(t, common.HexToAddress("0x1111111111111111111111111111111111111111").Hex(), tx.From,
 		"from comes from the response, normalized to the checksummed format the typed path emitted")
 	assert.Equal(t, "113", tx.Type, "the wire hex type renders as the decimal string the typed path emitted")
-	assert.Equal(t, "0x0", tx.YParity, "yParity is passthrough in the wire's own format")
+	assert.Equal(t, "0", tx.YParity, "yParity stores as a decimal like v")
 	assert.Equal(t, "1", tx.V)
 	assert.Equal(t, "2", tx.R)
 	assert.Equal(t, "3", tx.S)
@@ -173,9 +173,9 @@ func TestConvertRawBlock_TxIdentityFromResponse(t *testing.T) {
 	assert.True(t, tx.Status, "signed payloads default to success; the receipt merge overwrites it")
 }
 
-// TestConvertRawBlock_YParityRules pins the parity passthrough: the node's
-// yParity is stored in the wire's own hex format, and a tx whose node omits
-// it (legacy rows on geth) stores empty.
+// TestConvertRawBlock_YParityRules pins the parity rule: the node's yParity
+// is stored as a decimal like v, and a tx whose node omits it (legacy rows on
+// geth) stores empty.
 func TestConvertRawBlock_YParityRules(t *testing.T) {
 	t.Parallel()
 
@@ -185,14 +185,14 @@ func TestConvertRawBlock_YParityRules(t *testing.T) {
 		wantYParity string
 	}{
 		{
-			name:        "0x0 passthrough",
+			name:        "0x0 stores as 0",
 			mutate:      func(tx map[string]any) { tx["yParity"] = "0x0" },
-			wantYParity: "0x0",
+			wantYParity: "0",
 		},
 		{
-			name:        "0x1 passthrough",
+			name:        "0x1 stores as 1",
 			mutate:      func(tx map[string]any) { tx["yParity"] = "0x1" },
-			wantYParity: "0x1",
+			wantYParity: "1",
 		},
 		{
 			name:        "absent stays empty",
@@ -369,7 +369,7 @@ func TestConvertRawBlock_EnvelopeTolerance(t *testing.T) {
 			assert.Equal(t, rawTxHash, tx.Hash, "identity comes from the response's own hash field")
 			assert.Equal(t, common.HexToAddress("0x1111111111111111111111111111111111111111").Hex(), tx.From,
 				"the from field is explicit in the response and checksummed")
-			assert.Equal(t, "0x0", tx.YParity, "yParity passthrough in the wire's own format")
+			assert.Equal(t, "0", tx.YParity, "yParity stores as a decimal like v")
 			assert.Equal(t, tc.wantType, tx.Type, "the wire hex type renders as the decimal string")
 			assert.Equal(t, tc.wantGasPrice, tx.GasPrice)
 			assert.Equal(t, tc.wantChainID, tx.ChainID)

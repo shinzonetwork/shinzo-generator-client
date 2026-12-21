@@ -328,10 +328,10 @@ the tokens cases are unaffected either way.
 ### 9 December 2026 - yParity is now a stored transaction field
 
 The transaction document gains a `yParity` field, storing what the node
-serves in the wire's own hex form (`0x0` or `0x1`), and an empty string
-when the node omits it (legacy rows on geth carry no parity field). The
-stored value matches the row's `v` on typed transactions; the field earns
-its keep on envelope types whose `v` is not the parity, where the node's
-served value is the only direct source. Existing full-mode stores were
-created without the field and need to be purged and resynced after
-upgrading.
+serves as a decimal (`0` or `1`), the same number format as `v` and the
+other quantity fields, and an empty string when the node omits it (legacy
+rows on geth carry no parity field). The stored value matches the row's
+`v` on typed transactions; the field earns its keep on envelope types
+whose `v` is not the parity, where the node's served value is the only
+direct source. Existing full-mode stores were created without the field
+and need to be purged and resynced after upgrading.

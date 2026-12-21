@@ -218,7 +218,7 @@ func assertBlockConforms(t *testing.T, tc chainConformance, height string) (map[
 		assert.Equal(t, strings.ToLower(want.Hash), strings.ToLower(got.Hash), "%s hash", label)
 		assert.Equal(t, common.HexToAddress(want.From).Hex(), got.From, "%s from", label)
 		assert.Equal(t, typ, got.Type, "%s type", label)
-		assert.Equal(t, want.YParity, got.YParity, "%s yParity", label)
+		assert.Equal(t, wireDecimal(t, want.YParity), got.YParity, "%s yParity", label)
 		if want.To == nil {
 			assert.Empty(t, got.To, "%s to (contract creation)", label)
 		} else {

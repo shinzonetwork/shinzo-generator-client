@@ -135,7 +135,8 @@ type rawAccessListEntry struct {
 
 // rawTxObject mirrors one transaction of the raw block response tolerantly.
 // Identity fields (hash, from) stay strings so a missing or malformed value
-// can be rejected explicitly; yParity stays a string for exact passthrough.
+// can be rejected explicitly; yParity is a quantity stored as a decimal,
+// like v and the other numeric fields.
 type rawTxObject struct {
 	Hash                 string               `json:"hash"`
 	Type                 *rawQuantity         `json:"type"`
@@ -153,7 +154,7 @@ type rawTxObject struct {
 	V                    *rawBig              `json:"v"`
 	R                    *rawBig              `json:"r"`
 	S                    *rawBig              `json:"s"`
-	YParity              string               `json:"yParity"`
+	YParity              *rawQuantity         `json:"yParity"`
 }
 
 // rawReceiptObject mirrors an eth_getTransactionReceipt / eth_getBlockReceipts
@@ -285,7 +286,7 @@ func convertRawTransaction(rawTx json.RawMessage, blockHash, blockNumber string,
 		V:                    bigOrEmpty(raw.V),
 		R:                    bigOrEmpty(raw.R),
 		S:                    bigOrEmpty(raw.S),
-		YParity:              raw.YParity,
+		YParity:              uint64OrEmpty(raw.YParity),
 		// Signed payloads carry no execution outcome, so status defaults to
 		// true; the fetcher's receipt merge overwrites it with the executed
 		// result.

@@ -124,7 +124,7 @@ func TestGetBlockByNumber_NonStandardEnvelope(t *testing.T) {
 	// hash, from, type, and yParity, and passthrough stores exactly those.
 	assert.Equal(t, common.HexToAddress("0x1111111111111111111111111111111111111111").Hex(), tx.From,
 		"from comes from the response, normalized to the checksummed format")
-	assert.Equal(t, "0x0", tx.YParity)
+	assert.Equal(t, "0", tx.YParity)
 	assert.Equal(t, "113", tx.Type, "0x71 becomes the decimal 113, the wire value")
 	assert.Equal(t, "1000000000", tx.GasPrice)
 	assert.Equal(t, rawBlockHash, tx.BlockHash)

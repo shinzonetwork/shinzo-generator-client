@@ -156,7 +156,7 @@ func TestLogJSONMarshaling(t *testing.T) {
 
 // TestTransactionJSONOmitsEmptyYParity pins the JSON contract: a tx whose
 // node omits yParity leaves the field out of the marshalled form, and a
-// stored parity value is present verbatim in the wire's own format.
+// stored parity value is present in the stored decimal format.
 func TestTransactionJSONOmitsEmptyYParity(t *testing.T) {
 	t.Parallel()
 
@@ -169,12 +169,12 @@ func TestTransactionJSONOmitsEmptyYParity(t *testing.T) {
 	}
 
 	txWithParity := fakeTx("0xabc")
-	txWithParity.YParity = "0x1"
+	txWithParity.YParity = "1"
 	data, err = json.Marshal(txWithParity)
 	if err != nil {
 		t.Fatalf("Failed to marshal Transaction: %v", err)
 	}
-	if !strings.Contains(string(data), `"yParity":"0x1"`) {
-		t.Errorf("a stored yParity must be present verbatim, got: %s", data)
+	if !strings.Contains(string(data), `"yParity":"1"`) {
+		t.Errorf("a stored yParity must be present, got: %s", data)
 	}
 }
