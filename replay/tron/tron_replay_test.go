@@ -8,13 +8,13 @@ import (
 	"time"
 )
 
-// tronSpec pins the Tron suite: the shipped config_tron.yml production runs,
+// tronSpec pins the Tron suite: the shipped config_tron.yaml production runs,
 // the TEST_TRON_* env knob namespace, the tron_blocks_*.json fixture glob, and
 // Tron's 3s block interval, which is a hard acceptance bar, not an
 // informational number.
 var tronSpec = tronReplaySpec{
 	chainLabel:         "Tron",
-	configPath:         "../../config/config_tron.yml",
+	configPath:         "../../config/config_tron.yaml",
 	expectedNetwork:    "Mainnet",
 	envPrefix:          "TEST_TRON",
 	fixtureGlob:        "tron_blocks_*.json",

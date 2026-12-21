@@ -66,12 +66,11 @@ func (m *mockHealthChecker) SignMessages(_ string) (DefraPKRegistration, PeerIDR
 type testSignFailedError struct{}
 
 var (
-	errP2P              = errors.New("p2p error")    //nolint:err113
-	errQueryFailed      = errors.New("query failed") //nolint:err113
-	testDefraPublicKey  = "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-	testDefraSignedMsg  = "0xsigned-pk"
-	testIndexerPeerID   = "12D3KooWTestPeer"
-	testRegistrationMsg = "0x5368696e7a6f204e6574776f726b2047656e657261746f7220726567697374726174696f6e"
+	errP2P             = errors.New("p2p error")    //nolint:err113
+	errQueryFailed     = errors.New("query failed") //nolint:err113
+	testDefraPublicKey = "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+	testDefraSignedMsg = "0xsigned-pk"
+	testIndexerPeerID  = "12D3KooWTestPeer"
 )
 
 func (testSignFailedError) Error() string { return "sign failed" }
@@ -391,19 +390,36 @@ func TestRegistrationAppHandler_Redirect(t *testing.T) {
 	redirectURL, err := url.Parse(rec.Header().Get("Location"))
 	require.NoError(t, err)
 	assert.Equal(t, "https", redirectURL.Scheme)
-	assert.Equal(t, "registration.shinzo.network", redirectURL.Host)
-	assert.Equal(t, "/generator-registration", redirectURL.Path)
+	assert.Equal(t, "app.shinzo.network", redirectURL.Host)
+	assert.Equal(t, "/participate/generator/register", redirectURL.Path)
+	assert.Equal(t, url.Values{"node": {"http://indexer.example.com"}}, redirectURL.Query())
+}
 
-	query := redirectURL.Query()
-	assert.Equal(t, testRegistrationMsg, query.Get("signedMessage"))
-	assert.Equal(t, testDefraPublicKey, query.Get("defraPublicKey"))
-	assert.Equal(t, "0xsigned123", query.Get("defraPublicKeySignedMessage"))
-	assert.Equal(t, "/ip4/35.239.160.177/tcp/9171/p2p/"+testIndexerPeerID, query.Get("connectionString"))
-	assert.Equal(t, "ethereum", query.Get("sourceChain"))
-	assert.Equal(t, "1", query.Get("sourceChainId"))
-	assert.Empty(t, query.Get("role"))
-	assert.Empty(t, query.Get("peerId"))
-	assert.Empty(t, query.Get("peerSignedMessage"))
+func TestDeriveNodeOrigin(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		host    string
+		headers map[string]string
+		want    string
+	}{
+		{name: "public IPv4 with port", host: "35.239.160.177:8080", want: "http://35.239.160.177:8080"},
+		{name: "forwarded host and proto", host: "10.0.0.5:8080", headers: map[string]string{"X-Forwarded-Host": "gen.example.com", "X-Forwarded-Proto": "https"}, want: "https://gen.example.com"},
+		{name: "localhost", host: "localhost:8080", want: ""},
+		{name: "private IPv4", host: "192.168.1.10:8080", want: ""},
+		{name: "loopback", host: "127.0.0.1:8080", want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(http.MethodGet, "/registration-app", nil)
+			req.Host = tc.host
+			for key, value := range tc.headers {
+				req.Header.Set(key, value)
+			}
+			assert.Equal(t, tc.want, deriveNodeOrigin(req))
+		})
+	}
 }
 
 // --- metricsHandler ---

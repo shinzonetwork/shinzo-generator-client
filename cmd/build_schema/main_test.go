@@ -75,6 +75,32 @@ func TestRun_ExplicitEVMAdapter(t *testing.T) {
 	assert.Contains(t, buf.String(), "Ethereum__Mainnet__Block")
 }
 
+func TestRun_SolanaAdapter(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	require.NoError(t, run([]string{"build_schema", "--chain", "Solana", "--network", "Devnet", "--adapter", config.SolanaAdapter}, &buf))
+	assert.Contains(t, buf.String(), "Solana__Devnet__Block")
+	assert.NotContains(t, buf.String(), evm.DefaultCollectionPrefix)
+}
+
+func TestRun_SolanaSingleFile(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	require.NoError(t, run([]string{"build_schema", "--chain", "Solana", "--network", "Mainnet", "--adapter", config.SolanaAdapter, "--file", "block.graphql"}, &buf))
+	assert.Contains(t, buf.String(), "type Solana__Mainnet__Block")
+	assert.NotContains(t, buf.String(), "type Solana__Mainnet__Transaction")
+}
+
+func TestRun_SolanaListFiles(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	require.NoError(t, run([]string{"build_schema", "--chain", "Solana", "--network", "Mainnet", "--adapter", config.SolanaAdapter, "--list-files"}, &buf))
+	output := strings.TrimSpace(buf.String())
+	assert.NotEmpty(t, output)
+	assert.Contains(t, output, "transaction.graphql")
+	assert.NotContains(t, output, "accessListEntry.graphql")
+}
+
 func TestRun_ExplicitTronAdapter(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
@@ -106,7 +132,13 @@ func TestRun_Mode(t *testing.T) {
 	err = run([]string{"build_schema", "--chain", "Bsc", "--network", "Mainnet", "--mode", "logs"}, &buf)
 	require.ErrorIs(t, err, config.ErrInvalidChainMode)
 
-	err = run([]string{"build_schema", "--chain", "Tron", "--network", "Mainnet", "--adapter", config.TronChainAdapter, "--mode", "tokens"}, &buf)
+	buf.Reset()
+	require.NoError(t, run([]string{"build_schema", "--chain", "Tron", "--network", "Nile", "--adapter", config.TronChainAdapter, "--mode", "tokens"}, &buf))
+	expected, err = tron.NewTokenCollectionNames("Tron__Nile").MergedSDL()
+	require.NoError(t, err)
+	assert.Equal(t, expected, buf.String())
+
+	err = run([]string{"build_schema", "--chain", "Bitcoin", "--network", "Mainnet", "--adapter", config.BitcoinAdapter, "--mode", "tokens"}, &buf)
 	require.ErrorIs(t, err, config.ErrInvalidChainMode)
 }
 
@@ -116,7 +148,7 @@ func TestRun_UnknownAdapterFails(t *testing.T) {
 	err := run([]string{"build_schema", "--chain", "Ethereum", "--network", "Mainnet", "--adapter", "litecoin"}, &buf)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `chain adapter "litecoin" not supported`)
-	assert.Contains(t, err.Error(), "evm, tron, bitcoin")
+	assert.Contains(t, err.Error(), "evm, tron, bitcoin, solana")
 	assert.Empty(t, buf.String())
 }
 

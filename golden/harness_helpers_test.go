@@ -10,7 +10,7 @@ package golden
 // runs once per receipt mode its spec declares: the evm spec exercises both
 // the batch receipt path and the per-tx fallback and the two runs must
 // freeze identical documents, while a chain with a single receipts path
-// (tron) runs once. The freeze is the no-unintended-change gate for the
+// (tron, solana) runs once. The freeze is the no-unintended-change gate for the
 // typed pipeline: regenerate deliberately with -golden-update and review
 // the diff before committing it.
 //
@@ -131,6 +131,7 @@ type chainCase struct {
 func goldenCases() []chainCase {
 	ethereumTokens := tokensConfig("Ethereum", 1, 4)
 	bscTokens := tokensConfig("Bsc", 56, 10)
+	tronTokens := tronTokensConfig()
 	return []chainCase{
 		{
 			folder: "ethereum",
@@ -160,6 +161,18 @@ func goldenCases() []chainCase {
 			spec: tronSpec{},
 		},
 		{
+			folder: "solana",
+			cfg: &config.Config{
+				Chain: config.ChainConfig{Name: "Solana", Network: "Mainnet"},
+				Indexer: config.IndexerConfig{
+					MaxDocsPerTxn:      1000,
+					MaxTxDocsPerBatch:  100,
+					MaxLogDocsPerBatch: 100,
+				},
+			},
+			spec: solanaSpec{},
+		},
+		{
 			folder: "bitcoin",
 			cfg: &config.Config{
 				Chain: config.ChainConfig{Name: "Bitcoin", Network: "Mainnet"},
@@ -175,6 +188,7 @@ func goldenCases() []chainCase {
 		{folder: "ethereum-tokens", cfg: ethereumTokens, spec: evmTokensSpec{cfg: ethereumTokens}},
 		// BSC 132610290 is a multiple of 10, so it carries USD1's supply.
 		{folder: "bsc-tokens", cfg: bscTokens, spec: evmTokensSpec{cfg: bscTokens, captures: 1}},
+		{folder: "tron-tokens", cfg: tronTokens, spec: tronTokensSpec{cfg: tronTokens}},
 	}
 }
 
@@ -268,8 +282,8 @@ func runChainGolden(t *testing.T, tc chainCase, mode receiptMode, writeGoldens b
 // shape verbatim so served responses carry the same payload a real node
 // returns. hash holds the chain's block addressing key: the EVM block hash
 // or the tron blockID, derived by the chain's meta parser. proofRaw is the
-// block's eth_getProof answer, present only for a block a tokens-mode case
-// captures supply at.
+// block's eth_getProof answer, or on tron the simulated call's, present only
+// for a block a tokens-mode case captures supply at.
 type chainFixture struct {
 	height      int64
 	hash        string

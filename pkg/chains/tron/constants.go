@@ -71,6 +71,15 @@ const (
 	WitnessSignatureFieldName = "witnessSignature"
 )
 
+// Document field names of the tokens-mode schemas.
+const (
+	RawFieldName     = "raw"
+	AssetFieldName   = "asset"
+	RecordsFieldName = "records"
+	ProofFieldName   = "proof"
+	ValueFieldName   = "value"
+)
+
 // Collection-name fallbacks, mirrored from the EVM converter, applied when
 // config leaves chain.name or chain.network empty.
 const (

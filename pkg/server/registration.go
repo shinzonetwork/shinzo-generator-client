@@ -15,7 +15,7 @@ import (
 
 const (
 	registrationMessage = "Shinzo Network Generator registration"
-	registrationAppHost = "registration.shinzo.network"
+	registrationAppHost = "app.shinzo.network"
 	defaultP2PPort      = "9171"
 )
 
@@ -74,7 +74,8 @@ func (hs *HealthServer) getRegistrationData(r *http.Request) (*DisplayRegistrati
 	return registration, nil
 }
 
-// registrationAppHandler redirects to the registration app with registration data as query params.
+// registrationAppHandler redirects to the registration app with this node's public address.
+// The app reads the registration data from the node itself.
 func (hs *HealthServer) registrationAppHandler(w http.ResponseWriter, r *http.Request) {
 	registration, err := hs.getRegistrationData(r)
 	if err != nil || registration == nil || !registration.Enabled {
@@ -82,25 +83,54 @@ func (hs *HealthServer) registrationAppHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	http.Redirect(w, r, buildRegistrationAppURL(registration), http.StatusTemporaryRedirect)
+	http.Redirect(w, r, buildRegistrationAppURL(deriveNodeOrigin(r)), http.StatusTemporaryRedirect)
 }
 
-func buildRegistrationAppURL(registration *DisplayRegistration) string {
+func buildRegistrationAppURL(nodeOrigin string) string {
 	redirectURL := url.URL{
 		Scheme: "https",
 		Host:   registrationAppHost,
-		Path:   "/generator-registration",
+		Path:   "/participate/generator/register",
 	}
-	query := redirectURL.Query()
-	query.Set("signedMessage", registration.Message)
-	query.Set("defraPublicKey", registration.DefraPKRegistration.PublicKey)
-	query.Set("defraPublicKeySignedMessage", registration.DefraPKRegistration.SignedPKMsg)
-	query.Set("connectionString", registration.ConnectionString)
-	query.Set("sourceChain", registration.SourceChain)
-	query.Set("sourceChainId", fmt.Sprintf("%d", registration.SourceChainID))
-	redirectURL.RawQuery = query.Encode()
+	if nodeOrigin != "" {
+		redirectURL.RawQuery = url.Values{"node": {nodeOrigin}}.Encode()
+	}
 
 	return redirectURL.String()
+}
+
+// deriveNodeOrigin returns the public origin the request reached this node on.
+// Returns empty for localhost and other addresses that are not reachable from outside.
+func deriveNodeOrigin(r *http.Request) string {
+	proto := firstForwardedValue(r.Header.Get("X-Forwarded-Proto"))
+	if proto == "" {
+		proto = "http"
+		if r.TLS != nil {
+			proto = "https"
+		}
+	}
+	host := firstForwardedValue(r.Header.Get("X-Forwarded-Host"))
+	if host == "" {
+		host = r.Host
+	}
+	if !isPublicHost(host) {
+		return ""
+	}
+	return proto + "://" + host
+}
+
+// isPublicHost accepts hostnames and public IPv4 addresses, with or without a port.
+func isPublicHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return false
+	}
+	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+		return isPublicIP4(ip)
+	}
+	return true
 }
 
 func deriveDID(publicKeyHex string) (string, error) {

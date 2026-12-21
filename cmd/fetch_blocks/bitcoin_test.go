@@ -120,7 +120,7 @@ func TestParseFlagsAdapterBitcoin(t *testing.T) {
 
 	t.Run("unknown adapter still rejected", func(t *testing.T) {
 		t.Parallel()
-		_, err := parseFlags([]string{"--chain", "x", "--network", "mainnet", "--adapter", "solana"})
+		_, err := parseFlags([]string{"--chain", "x", "--network", "mainnet", "--adapter", "litecoin"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), adapterBitcoin, "the rejection must list every supported adapter")
 	})

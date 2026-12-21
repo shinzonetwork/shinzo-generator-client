@@ -42,6 +42,14 @@ var (
 	// of at most 32 bytes.
 	ErrInvalidSupplySlot = errors.New("chain.tokens supply_slot must be a 0x-prefixed hex storage slot of at most 32 bytes")
 
+	// ErrTokenKeyNotRead is returned for a chain.tokens key the chain's adapter does not read:
+	// supply_slot on tron, wallets on evm.
+	ErrTokenKeyNotRead = errors.New("the chain's adapter does not read this token key")
+
+	// ErrDuplicateWallet is returned when a token lists one wallet twice, in either letter case, with or
+	// without 0x.
+	ErrDuplicateWallet = errors.New("a token lists a wallet twice")
+
 	// ErrInvalidStateCaptureInterval is returned in tokens mode when chain.state_capture_interval is below 1.
 	ErrInvalidStateCaptureInterval = errors.New("chain.state_capture_interval must be at least 1 in tokens mode")
 
@@ -51,6 +59,10 @@ var (
 
 	// ErrInvalidChainTokensEnv is returned for a CHAIN_TOKENS entry that is not address:supply_slot.
 	ErrInvalidChainTokensEnv = errors.New("CHAIN_TOKENS entries must be address:supply_slot")
+
+	// ErrChainTokensEnvDropsWallets is returned when CHAIN_TOKENS is set and the config file's chain.tokens list
+	// wallets, which CHAIN_TOKENS cannot express.
+	ErrChainTokensEnvDropsWallets = errors.New("CHAIN_TOKENS cannot list wallets, so it cannot replace chain.tokens that list some")
 
 	// ErrSnapshotsInTokensMode is returned when snapshots are enabled in tokens mode, whose schema has
 	// no SnapshotSignature table to sign them in.
@@ -87,7 +99,7 @@ var (
 	Version = DevVersion //nolint:gochecknoglobals // set at build time via -ldflags
 	// SupportedChainAdapters is the adapter allowlist consumed by validateConfig.
 	// Later chain integrations append their adapter and union this list.
-	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
+	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter, SolanaAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
 )
 
 var (
@@ -179,15 +191,17 @@ type ChainConfig struct {
 	Hub                     string  `yaml:"hub"`                        // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
 	Adapter                 string  `yaml:"adapter"`                    // chain adapter: "evm" (default), "tron" , or "bitcoin". Future: "cosmos", etc. (env: CHAIN_ADAPTER)
 	Mode                    string  `yaml:"mode"`                       // the chain mode; empty means ChainModeFull (env: CHAIN_MODE)
-	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: each token's address and supply slot (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated)
+	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: the tokens to track (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated; the slot is empty on tron)
 	StateCaptureInterval    int64   `yaml:"state_capture_interval"`     // tokens mode: blocks between total-supply captures, at least 1 (env: CHAIN_STATE_CAPTURE_INTERVAL)
 	FinalizedPollIntervalMs int64   `yaml:"finalized_poll_interval_ms"` // tokens mode: milliseconds between finalized-height polls once dispatch has reached that height; 0 means 1 s (env: CHAIN_FINALIZED_POLL_INTERVAL_MS)
 }
 
-// Token is one chain.tokens entry: a token contract and the slot holding its total supply.
+// Token is one chain.tokens entry. Addresses are 20 bytes of hex, either case, with or without 0x; a
+// Tron address is without its 41 prefix.
 type Token struct {
-	Address    string `yaml:"address"`     // the contract's 20-byte hex address, either case, with or without 0x
-	SupplySlot string `yaml:"supply_slot"` // the storage slot of the token's total supply, 0x-prefixed hex
+	Address    string   `yaml:"address"`     // the contract's address
+	SupplySlot string   `yaml:"supply_slot"` // evm: the storage slot of the token's total supply, 0x-prefixed hex
+	Wallets    []string `yaml:"wallets"`     // tron: the addresses whose balances are read with the total supply
 }
 
 // GethConfig represents Geth node configuration.
@@ -205,12 +219,14 @@ type GethConfig struct {
 type TronConfig struct {
 	NodeURL     string `yaml:"node_url"`     // FullNode HTTP base URL, e.g. "https://api.trongrid.io" (env: TRON_RPC_URL)
 	SolidityURL string `yaml:"solidity_url"` // SolidityNode base URL; empty = same host as node_url, TronGrid serves /walletsolidity/* there (env: TRON_SOLIDITY_RPC_URL)
-	APIKey      string `yaml:"api_key"`      // Sent on every request when set; header name from api_key_type, default TRON-PRO-API-KEY (env: TRON_API_KEY)
-	// APIKeyType overrides the header name the API key rides in. Empty keeps
+	GRPCURL     string `yaml:"grpc_url"`     // tokens mode: SolidityNode gRPC endpoint, https://host:port, or http:// for one without TLS (env: TRON_GRPC_URL)
+	GRPCAPIKey  string `yaml:"grpc_api_key"` // Sent on every gRPC call when set, under the same header name as api_key (env: TRON_GRPC_API_KEY)
+	APIKey      string `yaml:"api_key"`      // Sent on every HTTP request when set; header name from api_key_type, default TRON-PRO-API-KEY (env: TRON_API_KEY)
+	// APIKeyType overrides the header name the API keys ride in. Empty keeps
 	// the TronGrid standard TRON-PRO-API-KEY; custom gateways use their own
 	// header name (env: TRON_API_KEY_TYPE).
 	APIKeyType string `yaml:"api_key_type"`
-	// DialTimeoutSeconds bounds the HTTP client timeout when positive.
+	// DialTimeoutSeconds bounds each HTTP and gRPC call when positive.
 	// 0 or negative = DefaultTronDialTimeoutSeconds (env: TRON_DIAL_TIMEOUT_SECONDS).
 	DialTimeoutSeconds int `yaml:"dial_timeout_seconds"`
 }
@@ -327,8 +343,9 @@ type Config struct {
 	Chain     ChainConfig     `yaml:"chain"`
 	DefraDB   DefraDBConfig   `yaml:"defradb"`
 	Geth      GethConfig      `yaml:"geth"`
-	Tron      TronConfig      `yaml:"tron"`    // inert when chain.adapter is set to "evm" or "bitcoin"
-	Bitcoin   BitcoinConfig   `yaml:"bitcoin"` // inert when chain.adapter is "evm" or "tron"
+	Tron      TronConfig      `yaml:"tron"`    // inert when chain.adapter is not set to "tron"
+	Bitcoin   BitcoinConfig   `yaml:"bitcoin"` // inert when chain.adapter is not set to "bitcoin"
+	Solana    SolanaConfig    `yaml:"solana"`  // inert when chain.adapter is not set to "solana"
 	Indexer   IndexerConfig   `yaml:"indexer"`
 	Pruner    PrunerConfig    `yaml:"pruner"`
 	Snapshot  SnapshotConfig  `yaml:"snapshot"`
@@ -371,15 +388,19 @@ func LoadConfig(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// applyDefaults sets default values for optional configuration.
+// applyDefaults sets default values for optional configuration. Chain
+// name/network are deliberately NOT defaulted: the collection prefix is
+// built from both, so validateConfig rejects a config missing either one
+// instead of inventing a prefix the operator never configured.
 func applyDefaults(cfg *Config) {
 	// The adapter default comes first so the chain-name default below can
 	// follow the adapter: a Tron or Bitcoin deployment that omits chain.name
 	// must not end up with collection prefixes built from another adapter's
-	// SDL. Only these two adapters name their chain; an EVM deployment must
-	// set chain.name itself, and validateChainConfig rejects an unnamed one.
-	// The literals stay local to config: the depguard boundary forbids
-	// importing pkg/chains here, and "Ethereum" was hardcoded the same way.
+	// SDL. Only these two adapters name their chain; EVM and Solana
+	// deployments must set chain.name themselves, and validateChainConfig
+	// rejects an unnamed one. The literals stay local to config: the depguard
+	// boundary forbids importing pkg/chains here, and "Ethereum" was
+	// hardcoded the same way.
 	if cfg.Chain.Adapter == "" {
 		cfg.Chain.Adapter = DefaultChainAdapter
 	}
@@ -408,6 +429,9 @@ func applyDefaults(cfg *Config) {
 	if cfg.Indexer.SchemaAuthMode == "" {
 		cfg.Indexer.SchemaAuthMode = constants.SchemaAuthModeToken
 	}
+
+	// Solana defaults (inert when chain.adapter is evm).
+	applySolanaDefaults(cfg)
 
 	// Tron defaults. Applied unconditionally; inert when chain.adapter is evm.
 	if cfg.Tron.DialTimeoutSeconds <= 0 {
@@ -438,11 +462,21 @@ func validateConfig(cfg *Config) error {
 		return fmt.Errorf("chain adapter %q not yet implemented: supported adapters are %s",
 			cfg.Chain.Adapter, strings.Join(SupportedChainAdapters, ", "))
 	}
+
 	if cfg.Chain.Adapter == TronChainAdapter && strings.TrimSpace(cfg.Tron.NodeURL) == "" {
 		return fmt.Errorf("tron adapter requires a non-empty tron.node_url (env: TRON_RPC_URL)")
 	}
+	if cfg.Chain.Adapter == TronChainAdapter && cfg.Chain.Mode == ChainModeTokens && strings.TrimSpace(cfg.Tron.GRPCURL) == "" {
+		return fmt.Errorf("tron adapter requires a non-empty tron.grpc_url in tokens mode (env: TRON_GRPC_URL)")
+	}
 	if cfg.Chain.Adapter == BitcoinAdapter {
 		if err := validateBitcoinConfig(&cfg.Bitcoin); err != nil {
+			return err
+		}
+	}
+
+	if cfg.Chain.Adapter == SolanaAdapter {
+		if err := validateSolanaConfig(cfg); err != nil {
 			return err
 		}
 	}
@@ -553,8 +587,8 @@ func validateChainMode(c ChainConfig) error {
 			return fmt.Errorf("chain.finalized_poll_interval_ms: %w", ErrTokenKeyInFullMode)
 		}
 	case ChainModeTokens:
-		if c.Adapter != DefaultChainAdapter {
-			return fmt.Errorf("%w: tokens mode runs only with the %s adapter, got %q", ErrInvalidChainMode, DefaultChainAdapter, c.Adapter)
+		if !SupportsTokensMode(c.Adapter) {
+			return fmt.Errorf("%w: the %q adapter has no tokens mode", ErrInvalidChainMode, c.Adapter)
 		}
 		if len(c.Tokens) == 0 {
 			return ErrNoTokens
@@ -569,8 +603,8 @@ func validateChainMode(c ChainConfig) error {
 				return fmt.Errorf("%w: %q", ErrDuplicateToken, t.Address)
 			}
 			seen[addr] = true
-			if _, err := codecevm.ParseStorageKey(t.SupplySlot); err != nil {
-				return fmt.Errorf("%w: token %s: %w", ErrInvalidSupplySlot, t.Address, err)
+			if err := validateToken(c.Adapter, t); err != nil {
+				return fmt.Errorf("token %s: %w", t.Address, err)
 			}
 		}
 		if c.StateCaptureInterval < 1 {
@@ -581,6 +615,44 @@ func validateChainMode(c ChainConfig) error {
 		}
 	default:
 		return fmt.Errorf("%w: got %q", ErrInvalidChainMode, c.Mode)
+	}
+	return nil
+}
+
+// SupportsTokensMode reports whether adapter can run in tokens mode.
+func SupportsTokensMode(adapter string) bool {
+	return adapter == DefaultChainAdapter || adapter == TronChainAdapter
+}
+
+// validateToken checks the keys adapter reads a token's supply with: the proven storage slot on evm,
+// and on tron, which proves no storage, the wallets read along with the supply.
+func validateToken(adapter string, t Token) error {
+	if adapter == TronChainAdapter {
+		if t.SupplySlot != "" {
+			return fmt.Errorf("supply_slot: %w", ErrTokenKeyNotRead)
+		}
+		return validateWallets(t.Wallets)
+	}
+	if len(t.Wallets) > 0 {
+		return fmt.Errorf("wallets: %w", ErrTokenKeyNotRead)
+	}
+	if _, err := codecevm.ParseStorageKey(t.SupplySlot); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidSupplySlot, err)
+	}
+	return nil
+}
+
+func validateWallets(wallets []string) error {
+	seen := make(map[string]bool, len(wallets))
+	for _, w := range wallets {
+		wallet, err := ContractAddress(w)
+		if err != nil {
+			return err
+		}
+		if seen[wallet] {
+			return fmt.Errorf("%w: %q", ErrDuplicateWallet, w)
+		}
+		seen[wallet] = true
 	}
 	return nil
 }
@@ -706,7 +778,7 @@ func envPositiveInt(name string) (int, bool, error) {
 	return n, true, nil
 }
 
-// applyChainEnvOverrides applies chain, Geth, and Bitcoin environment variable overrides.
+// applyChainEnvOverrides applies chain and adapter-specific environment variable overrides.
 func applyChainEnvOverrides(cfg *Config) error {
 	if chainName := os.Getenv("CHAIN_NAME"); chainName != "" {
 		cfg.Chain.Name = chainName
@@ -735,6 +807,7 @@ func applyChainEnvOverrides(cfg *Config) error {
 	if err != nil {
 		return err
 	}
+	applySolanaEnvOverrides(cfg)
 	return nil
 }
 
@@ -771,6 +844,12 @@ func applyTronEnvOverrides(cfg *Config) {
 	if tronSolidityURL := os.Getenv("TRON_SOLIDITY_RPC_URL"); tronSolidityURL != "" {
 		cfg.Tron.SolidityURL = tronSolidityURL
 	}
+	if tronGRPCURL := os.Getenv("TRON_GRPC_URL"); tronGRPCURL != "" {
+		cfg.Tron.GRPCURL = tronGRPCURL
+	}
+	if tronGRPCAPIKey := os.Getenv("TRON_GRPC_API_KEY"); tronGRPCAPIKey != "" {
+		cfg.Tron.GRPCAPIKey = tronGRPCAPIKey
+	}
 	if tronAPIKey := os.Getenv("TRON_API_KEY"); tronAPIKey != "" {
 		cfg.Tron.APIKey = tronAPIKey
 	}
@@ -791,6 +870,11 @@ func applyTokensEnvOverrides(cfg *Config) error {
 		cfg.Chain.Mode = mode
 	}
 	if raw := os.Getenv("CHAIN_TOKENS"); raw != "" {
+		for _, t := range cfg.Chain.Tokens {
+			if len(t.Wallets) > 0 {
+				return fmt.Errorf("%w: token %q", ErrChainTokensEnvDropsWallets, t.Address)
+			}
+		}
 		var tokens []Token
 		for entry := range strings.SplitSeq(raw, ",") {
 			address, slot, ok := strings.Cut(entry, ":")
