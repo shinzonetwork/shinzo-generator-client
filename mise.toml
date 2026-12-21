@@ -129,22 +129,37 @@ run = [
 ]
 
 [task_templates."test:golden-update"]
-vars = { test = "TestGoldenTypedPath/ethereum" }
-run = "go test -tags=integration ./golden/... -run {{ vars.test }} -golden-update -count=1 -v"
+vars = { test = "TestGoldenTypedPath/^ethereum$" }
+run = "go test -tags=integration ./golden/... -run '{{ vars.test }}' -golden-update -count=1 -v"
 
 [tasks.ethereum-golden-update]
 description = "Updating Ethereum golden fixture."
 extends = "test:golden-update"
 
+[tasks.ethereum-tokens-golden-update]
+description = "Updating Ethereum tokens mode golden fixture."
+extends = "test:golden-update"
+vars = { test = "TestGoldenTypedPath/ethereum-tokens" }
+
 [tasks.bsc-golden-update]
 description = "Updating BSC golden fixture."
 extends = "test:golden-update"
-vars = { test = "TestGoldenTypedPath/bsc" }
+vars = { test = "TestGoldenTypedPath/^bsc$" }
+
+[tasks.bsc-tokens-golden-update]
+description = "Updating BSC tokens mode golden fixture."
+extends = "test:golden-update"
+vars = { test = "TestGoldenTypedPath/bsc-tokens" }
 
 [tasks.tron-golden-update]
 description = "Updating Tron golden fixture."
 extends = "test:golden-update"
-vars = { test = "TestGoldenTypedPath/tron" }
+vars = { test = "TestGoldenTypedPath/^tron$" }
+
+[tasks.tron-tokens-golden-update]
+description = "Updating Tron tokens mode golden fixture."
+extends = "test:golden-update"
+vars = { test = "TestGoldenTypedPath/tron-tokens" }
 
 [tasks.bitcoin-golden-update]
 description = "Updating Bitcoin golden fixture."
