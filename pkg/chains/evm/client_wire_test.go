@@ -543,6 +543,53 @@ func TestConvertRawReceipt_StatusAndFeeRules(t *testing.T) {
 	}
 }
 
+// TestConvertRawReceipt_RequiresTransactionHash pins the identity rule: a
+// receipt without a transaction hash is refused, because the receipt merge
+// keys on it and an unidentified receipt would keep the success default.
+// go-ethereum marshals an unset hash as the zero value rather than an absent
+// field, so both shapes are refused; a malformed hash already fails the
+// decode itself, pinned here so the boundary is documented.
+func TestConvertRawReceipt_RequiresTransactionHash(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		mutate  func(receipt map[string]any)
+		wantErr string
+	}{
+		{
+			name:    "absent field",
+			mutate:  func(receipt map[string]any) { delete(receipt, "transactionHash") },
+			wantErr: "raw receipt has no transaction hash",
+		},
+		{
+			name:    "null field",
+			mutate:  func(receipt map[string]any) { receipt["transactionHash"] = nil },
+			wantErr: "raw receipt has no transaction hash",
+		},
+		{
+			name:    "zero hash",
+			mutate:  func(receipt map[string]any) { receipt["transactionHash"] = common.Hash{}.Hex() },
+			wantErr: "raw receipt has no transaction hash",
+		},
+		{
+			name:    "malformed hash",
+			mutate:  func(receipt map[string]any) { receipt["transactionHash"] = "0x123" },
+			wantErr: "failed to decode raw receipt",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			receipt := baseRawReceipt()
+			tc.mutate(receipt)
+			_, err := convertRawReceipt(receiptFixture(t, receipt))
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantErr)
+		})
+	}
+}
+
 func TestConvertRawReceipt_ContractAddress(t *testing.T) {
 	t.Parallel()
 
@@ -781,6 +828,11 @@ func TestAttachBlockConsensus_UnknownEnvelopeFails(t *testing.T) {
 func TestAttachReceiptConsensus(t *testing.T) {
 	t.Parallel()
 	geth := &ethtypes.Receipt{
+		// The hash rides on the wire form only: the consensus encoding the
+		// receipts root covers does not include it, so the roundtrip below
+		// is unaffected by its value. It must be set, because the raw
+		// conversion refuses a receipt without its identity.
+		TxHash:            common.HexToHash(rawTxHash),
 		Status:            ethtypes.ReceiptStatusSuccessful,
 		CumulativeGasUsed: 21000,
 		GasUsed:           21000,

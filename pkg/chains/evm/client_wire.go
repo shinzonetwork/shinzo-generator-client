@@ -162,7 +162,9 @@ type rawTxObject struct {
 // and the post-state root is hex-decoded so only a non-empty value reads as
 // pre-Byzantium success: go-ethereum marshals the field without omitempty, so
 // a post-Byzantium receipt arrives with "root":"0x" (getReceiptStatus's
-// semantic, gated on length).
+// semantic, gated on length). The transaction hash is the one field that is
+// not optional: it is the receipt's identity, and a receipt without it is
+// refused (see convertRawReceipt).
 type rawReceiptObject struct {
 	TransactionHash   *common.Hash      `json:"transactionHash"`
 	TransactionIndex  *rawQuantity      `json:"transactionIndex"`
@@ -323,11 +325,19 @@ const (
 )
 
 // convertRawReceipt unmarshals one raw receipt response object and applies
-// the normalization pass, producing today's exact stored formats.
+// the normalization pass, producing today's exact stored formats. The
+// transaction hash is mandatory: the receipt merge keys on it, so a receipt
+// without one can never be matched to its transaction and the fetch would
+// keep the success default instead of the execution outcome.
 func convertRawReceipt(raw json.RawMessage) (*TransactionReceipt, error) {
 	var rawReceipt rawReceiptObject
 	if err := json.Unmarshal(raw, &rawReceipt); err != nil {
 		return nil, fmt.Errorf("failed to decode raw receipt: %w", err)
+	}
+	// go-ethereum marshals an unset hash as the zero value rather than an
+	// absent field, so both shapes mean "unidentified" and are refused.
+	if rawReceipt.TransactionHash == nil || *rawReceipt.TransactionHash == (common.Hash{}) {
+		return nil, fmt.Errorf("raw receipt has no transaction hash")
 	}
 
 	logs := make([]Log, 0, len(rawReceipt.Logs))

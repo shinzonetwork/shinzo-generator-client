@@ -263,6 +263,45 @@ func TestFetchBlockMergesReceiptOutcome(t *testing.T) {
 	assert.Equal(t, rawTxHash, bundle.Receipts[0].TransactionHash)
 }
 
+// receiptWithoutTransactionHash is the receipt a broken node serves: the
+// fixture transaction's outcome without the hash that identifies it.
+func receiptWithoutTransactionHash() map[string]any {
+	receipt := rawPathFailedReceiptResponse()
+	delete(receipt, "transactionHash")
+	return receipt
+}
+
+// TestFetchBlock_ReceiptWithoutTransactionHashFailsTheFetch pins the
+// regression the receipt identity rule closes: a node serving a failed
+// receipt without its transaction hash used to leave the transaction stored
+// as successful, because the batch was rejected as incomplete coverage but
+// the per-transaction path only verified the block hash, so the merge kept
+// the conversion default. The conversion now refuses the receipt on both
+// paths, so the fetch fails and nothing is stored.
+func TestFetchBlock_ReceiptWithoutTransactionHashFailsTheFetch(t *testing.T) {
+	t.Parallel()
+	server := newMockRPCServer(func(method string, _ json.RawMessage) (any, error) {
+		switch method {
+		case ethGetBlockByNumber:
+			return rawZksyncBlockResponse(), nil
+		case ethGetBlockReceipts:
+			return []any{receiptWithoutTransactionHash()}, nil
+		case ethGetTransactionReceipt:
+			return receiptWithoutTransactionHash(), nil
+		default:
+			return "0x1", nil
+		}
+	})
+	defer server.Close()
+
+	client := newSinglePathClient(t, server.URL)
+	f := NewFetcher(client, 8)
+
+	_, err := f.FetchBlock(context.Background(), testBlockNumber)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "transaction receipts could not be fetched")
+}
+
 // --- consensus twins follow the mode ---
 
 // TestGetBlockByNumber_ConsensusTwinsFollowTheMode pins the mode gating: a
