@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -439,4 +440,22 @@ func TestInitHealthServer_BalancesEndpoint(t *testing.T) {
 			}
 		})
 	}
+}
+
+// StartIndexing gives the block handler the node identity, so a statement signed on a context that
+// carries none, as a balances request's does, is signed with the node's key.
+func TestStartIndexing_SignsStatementsWithNodeIdentity(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	logger.InitConsoleOnly(true)
+	indexer := startSignMessagesIndexer(t, "test-secret-for-statements-123", testDefraRandomURL, testDefraP2PDisabled,
+		func() *httptest.Server { return newMockRPCServerForIntegration(make(chan struct{}, 100)) })
+
+	signer, _, err := indexer.blockHandler.SignStatement(context.Background(), []byte("statement"))
+	require.NoError(t, err)
+	nodeKey, err := indexer.GetNodePublicKey()
+	require.NoError(t, err)
+	assert.Equal(t, nodeKey, signer)
 }

@@ -563,6 +563,11 @@ func newSchemaAuthenticator(cfg *config.Config) (server.Authenticator, error) {
 
 // initServices starts the health server, pruner, and snapshotter if configured.
 func (i *ChainIndexer) initServices(ctx context.Context, cfg *config.Config) error {
+	// The balances endpoint signs on a request's context, which carries no identity, so the block
+	// handler keeps the node's.
+	if id, ok := defracontext.IdentityFrom(ctx); ok {
+		i.blockHandler.SetNodeIdentity(id)
+	}
 	if cfg.Indexer.HealthServerPort > 0 {
 		if err := i.initHealthServer(cfg); err != nil {
 			return err
