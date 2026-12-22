@@ -1,6 +1,6 @@
 module github.com/shinzonetwork/shinzo-generator-client
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/TBD54566975/ssi-sdk v0.0.4-alpha
