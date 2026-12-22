@@ -183,7 +183,7 @@ func TestFetcher_CaptureSupply(t *testing.T) {
 				return p.Proof, nil
 			})
 			counts := countSupplyMetrics(t, f)
-			block := &Block{Hash: p.BlockHash, Header: &ethtypes.Header{Root: tt.stateRoot}}
+			block := &Block{Hash: p.BlockHash, StateRoot: tt.stateRoot.Hex()}
 
 			captures, err := f.captureSupply(context.Background(), 26307825, block)
 			require.NoError(t, err)
@@ -235,7 +235,7 @@ func TestFetcher_CaptureSupplyWaitsBetweenAttempts(t *testing.T) {
 				})
 				f.captureRetryDelay = time.Second
 
-				_, err := f.captureSupply(ctx, 26307825, &Block{Hash: p.BlockHash, Header: &ethtypes.Header{Root: p.StateRoot}})
+				_, err := f.captureSupply(ctx, 26307825, &Block{Hash: p.BlockHash, StateRoot: p.StateRoot.Hex()})
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Equal(t, tt.wantAt, at)
 			})
@@ -254,7 +254,7 @@ func TestFetcher_CaptureSupplyStops(t *testing.T) {
 		return codecevm.AccountProof{}, context.Canceled
 	})
 	counts := countSupplyMetrics(t, f)
-	_, err := f.captureSupply(ctx, 26307825, &Block{Hash: p.BlockHash, Header: &ethtypes.Header{Root: p.StateRoot}})
+	_, err := f.captureSupply(ctx, 26307825, &Block{Hash: p.BlockHash, StateRoot: p.StateRoot.Hex()})
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, counts())
 }
@@ -395,6 +395,53 @@ func TestFetcher_FetchBlock_TokensModeChecksRoots(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+// Tokens mode fails the fetch loudly when the consensus forms the root check
+// and the evidence build read are missing, instead of dereferencing nil. This
+// is what keeps a chain whose consensus encodings the codec cannot reach from
+// producing unverifiable evidence.
+func TestFetcher_FetchBlock_MissingConsensusTwins(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		block   *Block
+		wantMsg string
+	}{
+		{
+			name:    "header did not decode",
+			block:   fakeBlock(100),
+			wantMsg: "did not decode into go-ethereum's consensus form",
+		},
+		{
+			name: "receipt without its consensus form",
+			block: func() *Block {
+				block := fakeBlock(100)
+				block.Header = &ethtypes.Header{}
+				block.Transactions = []Transaction{fakeTx("0x1111111111111111111111111111111111111111111111111111111111111111")}
+				return block
+			}(),
+			wantMsg: "has no consensus form",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			receipts := []*TransactionReceipt{}
+			if len(tt.block.Transactions) > 0 {
+				receipts = []*TransactionReceipt{fakeReceipt(tt.block.Transactions[0].Hash, 100)}
+			}
+			f := NewFetcher(&fakeRPCClient{
+				block:          tt.block,
+				receiptsByHash: map[string][]*TransactionReceipt{tt.block.Hash: receipts},
+			}, 1)
+			f.tokensMode = true
+
+			_, err := f.FetchBlock(context.Background(), 100)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantMsg)
 		})
 	}
 }

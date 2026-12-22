@@ -511,6 +511,38 @@ func TestGetTransactionReceipt_Error(t *testing.T) {
 	assert.Error(t, err)
 }
 
+// TestGetTransactionReceipt_MissingTransactionHashRefused pins the identity
+// rule at the client boundary: a receipt the node serves without its
+// transaction hash cannot be matched to a transaction, so the call errors
+// instead of returning a receipt whose merge would keep the success default.
+func TestGetTransactionReceipt_MissingTransactionHashRefused(t *testing.T) {
+	t.Parallel()
+	server := newMockRPCServer(func(method string, _ json.RawMessage) (any, error) {
+		if method == ethGetTransactionReceipt {
+			return map[string]any{
+				TransactionIndexFieldName:      "0x0",
+				constants.BlockHashFieldName:   "0x0000000000000000000000000000000000000000000000000000000000000001",
+				constants.BlockNumberFieldName: "0x64",
+				CumulativeGasUsedFieldName:     "0x5208",
+				GasUsedFieldName:               "0x5208",
+				"logs":                         []any{},
+				LogsBloomFieldName:             "0x" + fmt.Sprintf("%0512x", 0),
+				StatusFieldName:                "0x1",
+			}, nil
+		}
+		return "0x1", nil
+	})
+	defer server.Close()
+
+	client, err := NewEthereumClient(t.Context(), server.URL, "", "", "X-Api-Key", 0)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	_, err = client.GetTransactionReceipt(context.Background(), "0x0000000000000000000000000000000000000000000000000000000000000abc")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "raw receipt has no transaction hash")
+}
+
 // --- GetBlockReceipts with mock server ---
 
 func TestGetBlockReceipts_Success(t *testing.T) {
@@ -601,6 +633,51 @@ func TestGetBlockReceipts_Error(t *testing.T) {
 
 	_, err = client.GetBlockReceipts(context.Background(), fakeHash("missing"))
 	assert.Error(t, err)
+}
+
+// TestGetBlockReceipts_MissingTransactionHashRefused pins the identity rule
+// on the batch path: the identifying receipt in the batch fails the whole
+// call, naming the offending receipt index, instead of a batch the fetcher
+// would have to reject downstream.
+func TestGetBlockReceipts_MissingTransactionHashRefused(t *testing.T) {
+	t.Parallel()
+	server := newMockRPCServer(func(method string, _ json.RawMessage) (any, error) {
+		if method != ethGetBlockReceipts {
+			return "0x1", nil
+		}
+		identified := map[string]any{
+			TransactionHashFieldName:       "0x0000000000000000000000000000000000000000000000000000000000000abc",
+			TransactionIndexFieldName:      "0x0",
+			constants.BlockHashFieldName:   "0x0000000000000000000000000000000000000000000000000000000000000001",
+			constants.BlockNumberFieldName: "0x64",
+			CumulativeGasUsedFieldName:     "0x5208",
+			GasUsedFieldName:               "0x5208",
+			"logs":                         []any{},
+			LogsBloomFieldName:             "0x" + fmt.Sprintf("%0512x", 0),
+			StatusFieldName:                "0x1",
+		}
+		unidentified := map[string]any{
+			TransactionIndexFieldName:      "0x1",
+			constants.BlockHashFieldName:   "0x0000000000000000000000000000000000000000000000000000000000000001",
+			constants.BlockNumberFieldName: "0x64",
+			CumulativeGasUsedFieldName:     "0xa410",
+			GasUsedFieldName:               "0x5208",
+			"logs":                         []any{},
+			LogsBloomFieldName:             "0x" + fmt.Sprintf("%0512x", 0),
+			StatusFieldName:                "0x1",
+		}
+		return []any{identified, unidentified}, nil
+	})
+	defer server.Close()
+
+	client, err := NewEthereumClient(t.Context(), server.URL, "", "", "X-Api-Key", 0)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	_, err = client.GetBlockReceipts(context.Background(), fakeHash("pinned"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "receipt 1")
+	assert.Contains(t, err.Error(), "raw receipt has no transaction hash")
 }
 
 // --- GetLatestBlockNumber error path ---
