@@ -413,6 +413,23 @@ func TestSetCycleObserver_ReportsCycleFacts(t *testing.T) {
 	assert.Equal(t, int64(0), events[1].Invalid)
 	assert.Equal(t, int64(0), events[1].Parked)
 	assert.NoError(t, events[1].Err)
+
+	// A regular cycle that prunes reports its delta as well, and the sum of
+	// all emitted block deltas matches the cumulative pruned-block metric.
+	for i := int64(9); i <= 10; i++ {
+		insertTestBlock(t, n, i, 0)
+	}
+	require.NoError(t, p.timedCycle(ctx, p.runPrune))
+	require.Len(t, events, 3)
+	assert.Equal(t, int64(2), events[2].Blocks)
+	assert.Equal(t, int64(2), events[2].Docs)
+	assert.NoError(t, events[2].Err)
+
+	var emittedBlocks int64
+	for _, ev := range events {
+		emittedBlocks += ev.Blocks
+	}
+	assert.Equal(t, p.GetMetrics().TotalBlocksPruned, emittedBlocks)
 }
 
 // A parked malformed docID is retried every cycle and stays parked when the
@@ -1455,8 +1472,18 @@ func TestRunIndexerQueuePrune_ParksOnPurgeFailure(t *testing.T) {
 	require.NoError(t, q.TrackBlockDocIDs(3,
 		docIDPrefix+"-550e8400-e29b-41d4-a716-446655440003", nil, ""))
 
-	err := p.runIndexerQueuePrune(context.Background(), q)
+	var events []CycleEvent
+	p.SetCycleObserver(func(ev CycleEvent) { events = append(events, ev) })
+
+	ctx := context.Background()
+	err := p.timedCycle(ctx, p.runPrune)
 	require.Error(t, err, "the bogus-collection purge must fail the cycle")
+	require.Len(t, events, 1)
+	assert.Equal(t, int64(2), events[0].Blocks)
+	assert.Equal(t, int64(2), events[0].Docs)
+	assert.Error(t, events[0].Err)
+	assert.Equal(t, p.GetMetrics().TotalDocsPruned, events[0].Docs,
+		"the failed drain still counts the docIDs it requested")
 
 	assert.Equal(t, 1, q.Len(), "only the newest entry survives the drain")
 	assert.Equal(t, int64(2), p.totalBlocksPruned, "the drained blocks were counted exactly once")
@@ -1473,8 +1500,16 @@ func TestRunIndexerQueuePrune_ParksOnPurgeFailure(t *testing.T) {
 
 	// The next cycle retries the parked docIDs uncounted, fails again on the
 	// same collection and parks them back, without counting anything twice.
-	err = p.runIndexerQueuePrune(context.Background(), q)
+	err = p.timedCycle(ctx, p.runPrune)
 	assert.NoError(t, err)
+	require.Len(t, events, 2)
+	assert.Equal(t, int64(0), events[1].Docs)
+	assert.NoError(t, events[1].Err)
+	var emittedDocs int64
+	for _, ev := range events {
+		emittedDocs += ev.Docs
+	}
+	assert.Equal(t, p.GetMetrics().TotalDocsPruned, emittedDocs)
 	assert.Equal(t, int64(2), p.totalBlocksPruned, "the retry must not count")
 	assert.Equal(t, int64(2), p.totalDocsPruned)
 	assert.Equal(t, 3, q.PendingCount(), "a failed retry keeps the docIDs parked")

@@ -1,8 +1,12 @@
 package indexer
 
 import (
+	"context"
+	"time"
+
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/pruner"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/snapshot"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric"
 )
 
@@ -10,18 +14,51 @@ import (
 // indexer meter scope. It takes the meter as an argument so tests can supply
 // instruments backed by a manual reader without replacing the global provider.
 type serviceMetrics struct {
-	meter metric.Meter
+	meter               metric.Meter
+	prunerCycleDuration metric.Float64Histogram
+	prunerCycleBlocks   metric.Int64Counter
+	prunerCycleDocs     metric.Int64Counter
 }
 
 // newServiceMetrics builds the bridge that turns pruner and snapshotter cycle
 // events into OTel measurements.
 func newServiceMetrics(meter metric.Meter) *serviceMetrics {
-	return &serviceMetrics{meter: meter}
+	prunerCycleDuration, err := meter.Float64Histogram("shinzo.pruner.cycle.duration",
+		metric.WithDescription("Duration of every completed pruner cycle, including zero-work and failed cycles."),
+		metric.WithUnit("ms"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
+	prunerCycleBlocks, err := meter.Int64Counter("shinzo.pruner.cycle.blocks",
+		metric.WithDescription("Blocks removed by each completed pruner cycle."),
+		metric.WithUnit("{block}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
+	prunerCycleDocs, err := meter.Int64Counter("shinzo.pruner.cycle.docs",
+		metric.WithDescription("Documents removed by each completed pruner cycle."),
+		metric.WithUnit("{doc}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
+
+	return &serviceMetrics{
+		meter:               meter,
+		prunerCycleDuration: prunerCycleDuration,
+		prunerCycleBlocks:   prunerCycleBlocks,
+		prunerCycleDocs:     prunerCycleDocs,
+	}
 }
 
 // observePrunerCycle exports one completed prune cycle. It runs on the pruner
 // loop goroutine and must stay cheap: only instrument calls belong here.
-func (m *serviceMetrics) observePrunerCycle(_ pruner.CycleEvent) {
+func (m *serviceMetrics) observePrunerCycle(ev pruner.CycleEvent) {
+	m.prunerCycleDuration.Record(context.Background(), float64(ev.Duration)/float64(time.Millisecond))
+	m.prunerCycleBlocks.Add(context.Background(), ev.Blocks)
+	m.prunerCycleDocs.Add(context.Background(), ev.Docs)
 }
 
 // observeSnapshotCycle exports one completed snapshot cycle. It runs on the
