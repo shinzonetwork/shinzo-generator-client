@@ -17,12 +17,12 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	shinzoerrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/client/mocks"
 	"github.com/sourcenetwork/defradb/client/options"
-	"github.com/sourcenetwork/defradb/node"
 )
 
 const (
@@ -44,11 +44,11 @@ func nextTestDocID() client.DocID {
 }
 
 type mockBlockDB struct {
-	newTxnFn  func(readOnly bool) (client.Txn, error)
+	newTxnFn  func(readOnly bool) (node.Txn, error)
 	execReqFn func(ctx context.Context, request string, opts ...options.Enumerable[options.ExecRequestOptions]) *client.RequestResult
 }
 
-func (m *mockBlockDB) NewTxn(readOnly bool) (client.Txn, error) {
+func (m *mockBlockDB) NewTxn(readOnly bool) (node.Txn, error) {
 	return m.newTxnFn(readOnly)
 }
 
@@ -141,7 +141,7 @@ func newMockHandler(t *testing.T, db *mockBlockDB) *BlockHandler {
 	return &BlockHandler{
 		db:            db,
 		maxDocsPerTxn: 1000,
-		signBatchFn: func(_ context.Context, _ *node.BatchCIDCollector) (*node.BatchSignature, error) {
+		signBatchFn: func(_ context.Context, _ []cid.Cid) (*node.BatchSignature, error) {
 			return nil, nil
 		},
 		verifyBatchSigFn: func(_ *node.BatchSignature, _ []cid.Cid) (bool, error) {
@@ -225,38 +225,6 @@ func TestWriteBatchWithRetry(t *testing.T) {
 		})
 		require.Error(t, err)
 		assert.Equal(t, 1, calls)
-	})
-
-	t.Run("rolls back a discarded attempt's CIDs", func(t *testing.T) {
-		collector := node.NewBatchCIDCollector()
-		collector.Add(oneTestCID())
-		ctx := node.ContextWithBatchSigning(context.Background(), collector)
-
-		calls := 0
-		err := h.writeBatchWithRetry(ctx, 100, "log", func() error {
-			collector.Add(oneTestCID())
-			calls++
-			if calls == 1 {
-				return fmt.Errorf("transaction conflict") //nolint:err113
-			}
-			return nil
-		})
-		require.NoError(t, err)
-		assert.Equal(t, 2, calls)
-		assert.Equal(t, 2, collector.Len())
-	})
-
-	t.Run("rolls back CIDs when the write fails with already-exists", func(t *testing.T) {
-		collector := node.NewBatchCIDCollector()
-		collector.Add(oneTestCID())
-		ctx := node.ContextWithBatchSigning(context.Background(), collector)
-
-		err := h.writeBatchWithRetry(ctx, 100, "access-list-entry", func() error {
-			collector.Add(oneTestCID())         // a discarded attempt's CIDs
-			return fmt.Errorf("already exists") //nolint:err113
-		})
-		require.Error(t, err)
-		assert.Equal(t, 1, collector.Len(), "the failed attempt's CIDs must be rolled back even when the write reports a fallback outcome")
 	})
 
 	t.Run("returns ctx.Err() when ctx is cancelled during backoff", func(t *testing.T) {
@@ -412,13 +380,13 @@ func TestExistingSig_SigningTxn_Error(t *testing.T) {
 	t.Parallel()
 	db := &mockBlockDB{
 		execReqFn: execReqFnWithDocIDs(),
-		newTxnFn:  func(_ bool) (client.Txn, error) { return nil, fmt.Errorf("signing txn error") }, //nolint:err113
+		newTxnFn:  func(_ bool) (node.Txn, error) { return nil, fmt.Errorf("signing txn error") }, //nolint:err113
 	}
 	h := newMockHandler(t, db)
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
 		return []cid.Cid{oneTestCID()}, nil
 	}
-	h.signBatchFn = func(_ context.Context, _ *node.BatchCIDCollector) (*node.BatchSignature, error) {
+	h.signBatchFn = func(_ context.Context, _ []cid.Cid) (*node.BatchSignature, error) {
 		return &node.BatchSignature{MerkleRoot: make([]byte, 32)}, nil //nolint:mnd
 	}
 	result := buildSigGroups(t, testBlock(), nil, nil)
@@ -437,7 +405,7 @@ func TestExistingSig_SignBlock_Error(t *testing.T) {
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
 		return []cid.Cid{oneTestCID()}, nil
 	}
-	h.signBatchFn = func(_ context.Context, _ *node.BatchCIDCollector) (*node.BatchSignature, error) {
+	h.signBatchFn = func(_ context.Context, _ []cid.Cid) (*node.BatchSignature, error) {
 		return nil, fmt.Errorf("sign error") //nolint:err113
 	}
 	result := buildSigGroups(t, testBlock(), nil, nil)
@@ -472,13 +440,13 @@ func TestExistingSig_GetSigCol_Error(t *testing.T) {
 
 	db := &mockBlockDB{
 		execReqFn: execReqFnWithDocIDs(),
-		newTxnFn:  func(_ bool) (client.Txn, error) { return sigTxn, nil },
+		newTxnFn:  func(_ bool) (node.Txn, error) { return sigTxn, nil },
 	}
 	h := newMockHandler(t, db)
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
 		return []cid.Cid{oneTestCID()}, nil
 	}
-	h.signBatchFn = func(_ context.Context, _ *node.BatchCIDCollector) (*node.BatchSignature, error) {
+	h.signBatchFn = func(_ context.Context, _ []cid.Cid) (*node.BatchSignature, error) {
 		return &node.BatchSignature{MerkleRoot: make([]byte, 32)}, nil //nolint:mnd
 	}
 	result := buildSigGroups(t, testBlock(), nil, nil)
@@ -499,13 +467,13 @@ func TestExistingSig_BuildSigDoc_Error(t *testing.T) {
 
 	db := &mockBlockDB{
 		execReqFn: execReqFnWithDocIDs(),
-		newTxnFn:  func(_ bool) (client.Txn, error) { return sigTxn, nil },
+		newTxnFn:  func(_ bool) (node.Txn, error) { return sigTxn, nil },
 	}
 	h := newMockHandler(t, db)
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
 		return []cid.Cid{oneTestCID()}, nil
 	}
-	h.signBatchFn = func(_ context.Context, _ *node.BatchCIDCollector) (*node.BatchSignature, error) {
+	h.signBatchFn = func(_ context.Context, _ []cid.Cid) (*node.BatchSignature, error) {
 		return &node.BatchSignature{MerkleRoot: make([]byte, 32)}, nil //nolint:mnd
 	}
 	result := buildSigGroups(t, testBlock(), nil, nil)
@@ -528,13 +496,13 @@ func TestExistingSig_CreateSigDoc_Error(t *testing.T) {
 
 	db := &mockBlockDB{
 		execReqFn: execReqFnWithDocIDs(),
-		newTxnFn:  func(_ bool) (client.Txn, error) { return sigTxn, nil },
+		newTxnFn:  func(_ bool) (node.Txn, error) { return sigTxn, nil },
 	}
 	h := newMockHandler(t, db)
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
 		return []cid.Cid{oneTestCID()}, nil
 	}
-	h.signBatchFn = func(_ context.Context, _ *node.BatchCIDCollector) (*node.BatchSignature, error) {
+	h.signBatchFn = func(_ context.Context, _ []cid.Cid) (*node.BatchSignature, error) {
 		return &node.BatchSignature{MerkleRoot: make([]byte, 32)}, nil //nolint:mnd
 	}
 	result := buildSigGroups(t, testBlock(), nil, nil)
@@ -572,10 +540,10 @@ func TestExistingSig_RetriesConflict(t *testing.T) {
 				Return(td.sigColWithAddDocument(t, nil), nil)
 			retryTxn.EXPECT().Commit().Return(nil)
 
-			txns := []client.Txn{conflictTxn, retryTxn}
+			txns := []node.Txn{conflictTxn, retryTxn}
 			db := &mockBlockDB{
 				execReqFn: execReqFnWithDocIDs(),
-				newTxnFn: func(_ bool) (client.Txn, error) {
+				newTxnFn: func(_ bool) (node.Txn, error) {
 					txn := txns[0]
 					txns = txns[1:]
 					return txn, nil
@@ -585,7 +553,7 @@ func TestExistingSig_RetriesConflict(t *testing.T) {
 			h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
 				return []cid.Cid{oneTestCID()}, nil
 			}
-			h.signBatchFn = func(_ context.Context, _ *node.BatchCIDCollector) (*node.BatchSignature, error) {
+			h.signBatchFn = func(_ context.Context, _ []cid.Cid) (*node.BatchSignature, error) {
 				return &node.BatchSignature{MerkleRoot: make([]byte, 32)}, nil //nolint:mnd
 			}
 			result := buildSigGroups(t, testBlock(), nil, nil)
@@ -608,13 +576,13 @@ func TestExistingSig_Commit_Error(t *testing.T) {
 
 	db := &mockBlockDB{
 		execReqFn: execReqFnWithDocIDs(),
-		newTxnFn:  func(_ bool) (client.Txn, error) { return sigTxn, nil },
+		newTxnFn:  func(_ bool) (node.Txn, error) { return sigTxn, nil },
 	}
 	h := newMockHandler(t, db)
 	h.collectDocCIDsFn = func(_ context.Context, _ []string, _ []string) ([]cid.Cid, error) {
 		return []cid.Cid{oneTestCID()}, nil
 	}
-	h.signBatchFn = func(_ context.Context, _ *node.BatchCIDCollector) (*node.BatchSignature, error) {
+	h.signBatchFn = func(_ context.Context, _ []cid.Cid) (*node.BatchSignature, error) {
 		return &node.BatchSignature{MerkleRoot: make([]byte, 32)}, nil //nolint:mnd
 	}
 	result := buildSigGroups(t, testBlock(), nil, nil)

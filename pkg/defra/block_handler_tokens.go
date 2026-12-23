@@ -9,10 +9,10 @@ import (
 	codecsig "github.com/shinzonetwork/shinzo-evidence-codec/sig"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/client/options"
-	"github.com/sourcenetwork/defradb/node"
 )
 
 // What Store returns for a block stored block-last when a header is already stored at its height.
@@ -70,10 +70,8 @@ func (h *BlockHandler) storeBlockLast(ctx context.Context, result chains.Convers
 		return nil, err
 	}
 
-	// A batch CID collector in ctx stops defradb from signing each block with the node's key. A
-	// document's ID is the CID of the block that adds it, so these documents get the same IDs on
-	// every node.
-	ctx = node.ContextWithBatchSigning(ctx, node.NewBatchCIDCollector())
+	// The node starts with signing disabled, so blocks carry no node signature. A document's ID
+	// is the CID of the block that adds it, so these documents get the same IDs on every node.
 	creation := &BlockCreationResult{
 		BlockNumber:              blockInt,
 		BlockSignatureCollection: result.SignatureCollection,
@@ -187,7 +185,12 @@ func (h *BlockHandler) purgeLeftovers(ctx context.Context, groups []chains.Docum
 			txn.Discard()
 			return err
 		}
-		if err := col.PurgeByDocIDs(ctx, docIDs, false); err != nil {
+		sdkCol, ok := col.(*node.Collection)
+		if !ok {
+			txn.Discard()
+			return fmt.Errorf("collection %s is %T, not purgeable", g.Collection, col)
+		}
+		if err := sdkCol.PurgeByDocIDs(ctx, docIDs, false); err != nil {
 			txn.Discard()
 			return fmt.Errorf("purge %d documents a failed attempt left in %s at block %d: %w", len(docIDs), g.Collection, blockNumber, err)
 		}
@@ -201,7 +204,7 @@ func (h *BlockHandler) purgeLeftovers(ctx context.Context, groups []chains.Docum
 
 // txnCollection returns the collection named name bound to txn. A collection from
 // txn.GetCollectionByName writes outside the transaction; one from GetCollections writes inside it.
-func txnCollection(ctx context.Context, txn client.Txn, name string) (client.Collection, error) {
+func txnCollection(ctx context.Context, txn node.Txn, name string) (client.Collection, error) {
 	cols, err := txn.GetCollections(ctx, options.GetCollections().SetCollectionName(name))
 	if err != nil {
 		return nil, fmt.Errorf("get collection %s: %w", name, err)

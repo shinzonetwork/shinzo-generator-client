@@ -13,9 +13,9 @@ import (
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
-	"github.com/sourcenetwork/defradb/node"
 )
 
 // queryChunkSize is the number of blocks queried per GraphQL request.

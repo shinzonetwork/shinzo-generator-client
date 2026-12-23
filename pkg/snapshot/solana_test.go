@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/crypto"
 	"github.com/stretchr/testify/assert"
@@ -184,7 +185,6 @@ func TestSolanaSnapshotRoundtrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, start, result.StartBlock)
 	assert.Equal(t, end, result.EndBlock)
-	require.NoError(t, RebuildAllIndexes(restoreCtx, td2.Node, fixture.cols))
 
 	conv2 := solana.NewConverter(nil)
 	lowest, err := conv2.GetLowestStoredBlockNumber(restoreCtx, td2.Node)
@@ -239,7 +239,7 @@ func TestSolanaSnapshotSkipsPurgedRanges(t *testing.T) {
 			}
 			colObj, err := td.Node.DB.GetCollectionByName(ctx, col)
 			require.NoError(t, err)
-			require.NoError(t, colObj.PurgeByDocIDs(ctx, purgeIDs, true))
+			require.NoError(t, colObj.(*node.Collection).PurgeByDocIDs(ctx, purgeIDs, true))
 		}
 	}
 

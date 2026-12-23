@@ -2,7 +2,6 @@ package indexer
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -27,11 +26,9 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/snapshot"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/utils"
 
-	"github.com/libp2p/go-libp2p/core/peer"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/sourcenetwork/defradb/acp/identity"
-	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/crypto"
-	"github.com/sourcenetwork/defradb/node"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -197,10 +194,10 @@ func (i *ChainIndexer) observePeers(ctx context.Context, o metric.Int64Observer)
 	if err != nil {
 		return nil //nolint:nilerr // no need to send err to OTEL
 	}
-	peers, _ := defradb.BootstrapIntoPeers(addrs)
-	unique := make(map[string]struct{}, len(peers))
-	for _, p := range peers {
-		unique[p.ID] = struct{}{}
+	unique := make(map[string]struct{}, len(addrs))
+	for _, addr := range addrs {
+		peerID, _, _ := strings.Cut(addr, "@")
+		unique[peerID] = struct{}{}
 	}
 	o.Observe(int64(len(unique)))
 	return nil
@@ -357,7 +354,13 @@ func (i *ChainIndexer) StartIndexing(defraStarted bool) (err error) {
 			cfg.Chain.Name, cfg.Chain.Network, cfg.Chain.ChainID, err)
 	}
 
-	// 4. Start DefraDB (uses converter.Collections() + converter.GetCollections())
+	// 4. Convert a Go DefraDB store before the node opens it, then start DefraDB (uses
+	// converter.Collections() + converter.GetCollections())
+	if !defraStarted {
+		if err := i.migrateStore(initCtx, cfg); err != nil {
+			return err
+		}
+	}
 	ctx, err = i.initDefra(initCtx, cfg, defraStarted)
 	if err != nil {
 		return err
@@ -400,7 +403,7 @@ func (i *ChainIndexer) initDefra(ctx context.Context, cfg *config.Config, defraS
 		logger.Sugar.Debugf("P2P config: ListenAddr: '%s', BootstrapPeers: %v, Enabled: %t",
 			cfg.DefraDB.P2P.ListenAddr, cfg.DefraDB.P2P.BootstrapPeers, cfg.DefraDB.P2P.Enabled)
 
-		var replicationFilter client.ReplicationFilter
+		var replicationFilter node.ReplicationFilter
 		if !cfg.DefraDB.P2P.AcceptIncoming {
 			replicationFilter = &indexerReplicationFilter{}
 		}
@@ -439,9 +442,6 @@ func (i *ChainIndexer) initDefra(ctx context.Context, cfg *config.Config, defraS
 	} else {
 		if err := waitForDefraDBFn(ctx, cfg.DefraDB.URL); err != nil {
 			return ctx, err
-		}
-		if err := defradb.ApplyCollectionSchemasViaHTTP(ctx, cfg.DefraDB.URL, i.converter.Collections()); err != nil {
-			return ctx, fmt.Errorf("failed to apply schema to external DefraDB: %w", err)
 		}
 	}
 
@@ -904,6 +904,11 @@ func (i *ChainIndexer) teardownSubsystems() {
 		i.fetcher = nil
 	}
 
+	i.closeDefra()
+}
+
+// closeDefra stops P2P and closes the embedded node, if there is one.
+func (i *ChainIndexer) closeDefra() {
 	// Detach the node and network handler before closing them, so metric callbacks
 	// wont access stopped instances.
 	i.mutex.Lock()
@@ -977,19 +982,14 @@ func (i *ChainIndexer) GetPeerInfo() (*server.P2PInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error fetching own peer info: %w", err)
 	}
-	ownPeers, _ := defradb.BootstrapIntoPeers(ownAddresses)
 
 	var selfInfo *server.PeerInfo
-	if len(ownPeers) > 0 {
-		// Collect all addresses for our own peer ID.
-		var addresses []string
-		for _, p := range ownPeers {
-			addresses = append(addresses, p.Addresses...)
-		}
+	if selfID := i.defraNode.PeerID(); selfID != "" {
+		// pinc reports bare ip:port listen addresses; the id comes from the P2P key.
 		selfInfo = &server.PeerInfo{
-			ID:        ownPeers[0].ID,
-			Addresses: addresses,
-			PublicKey: extractPublicKeyFromPeerID(ownPeers[0].ID),
+			ID:        selfID,
+			Addresses: ownAddresses,
+			PublicKey: extractPublicKeyFromPeerID(selfID),
 		}
 	}
 
@@ -998,19 +998,22 @@ func (i *ChainIndexer) GetPeerInfo() (*server.P2PInfo, error) {
 	if err != nil {
 		activePeerStrings = nil // P2P not available, treat as no peers.
 	}
-	activePeers, _ := defradb.BootstrapIntoPeers(activePeerStrings)
 
-	// Deduplicate peers by ID and merge addresses.
+	// Deduplicate peers by ID and merge addresses. pinc lists bare ids, so
+	// addresses are only present for `<id>@<ip:port>` entries.
 	peerMap := make(map[string]*server.PeerInfo)
-	for _, peer := range activePeers {
-		if existing, ok := peerMap[peer.ID]; ok {
-			existing.Addresses = append(existing.Addresses, peer.Addresses...)
-		} else {
-			peerMap[peer.ID] = &server.PeerInfo{
-				ID:        peer.ID,
-				Addresses: peer.Addresses,
-				PublicKey: extractPublicKeyFromPeerID(peer.ID),
+	for _, activePeer := range activePeerStrings {
+		peerID, address, hasAddress := strings.Cut(activePeer, "@")
+		existing, ok := peerMap[peerID]
+		if !ok {
+			existing = &server.PeerInfo{
+				ID:        peerID,
+				PublicKey: extractPublicKeyFromPeerID(peerID),
 			}
+			peerMap[peerID] = existing
+		}
+		if hasAddress {
+			existing.Addresses = append(existing.Addresses, address)
 		}
 	}
 	serverPeerInfo := make([]server.PeerInfo, 0, len(peerMap))
@@ -1025,31 +1028,9 @@ func (i *ChainIndexer) GetPeerInfo() (*server.P2PInfo, error) {
 	}, nil
 }
 
-// extractPublicKeyFromPeerID attempts to extract the public key from a libp2p PeerID.
+// extractPublicKeyFromPeerID returns the hex public key a pinc peer id is.
 func extractPublicKeyFromPeerID(peerID string) string {
-	// Parse the PeerID string into a libp2p peer.ID
-	id, err := peer.Decode(peerID)
-	if err != nil {
-		logger.Sugar.Warnf("Failed to decode PeerID %s: %v", peerID, err)
-		return ""
-	}
-
-	// Extract the public key from the PeerID.
-	pubKey, err := id.ExtractPublicKey()
-	if err != nil {
-		logger.Sugar.Warnf("Failed to extract public key from PeerID %s: %v", peerID, err)
-		return ""
-	}
-
-	// Convert public key to bytes and then to hex string.
-	pubKeyBytes, err := pubKey.Raw()
-	if err != nil {
-		logger.Sugar.Warnf("Failed to get raw bytes from public key: %v", err)
-		return ""
-	}
-
-	// Return hex-encoded public key.
-	return hex.EncodeToString(pubKeyBytes)
+	return peerID
 }
 
 // updateBlockInfo updates the current block and last processed time.
@@ -1125,12 +1106,12 @@ func (i *ChainIndexer) SignMessages(message string) (server.DefraPKRegistration,
 	}
 
 	return server.DefraPKRegistration{
-		PublicKey:   nodePubKey,
-		SignedPKMsg: signedMsg,
-	}, server.PeerIDRegistration{
-		PeerID:        peerPubKey,
-		SignedPeerMsg: peerSignedMsg,
-	}, nil
+			PublicKey:   nodePubKey,
+			SignedPKMsg: signedMsg,
+		}, server.PeerIDRegistration{
+			PeerID:        peerPubKey,
+			SignedPeerMsg: peerSignedMsg,
+		}, nil
 }
 
 // SignRegistrationMessage signs a registration message using only the DefraDB identity key.

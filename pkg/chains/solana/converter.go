@@ -9,7 +9,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
-	"github.com/sourcenetwork/defradb/node"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 )
 
 // defaultChainName is the fallback chain name when config is empty.

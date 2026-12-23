@@ -6,17 +6,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/stretchr/testify/require"
 )
 
 const (
 	testPeer1Addr = "127.0.0.1:4001"
-	testPeer1ID   = "12D3KooWBh1N2rLJc9Rj7Z3rX9Y8uMvN2pQ4sT7wX1yB6eF9hK3mP5sA8"
-	testPeer1Full = testPeer1Addr + "/p2p/" + testPeer1ID
+	testPeer1ID   = "04.3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29"
+	testPeer1Full = testPeer1ID + "@" + testPeer1Addr
 	testPeer2Addr = "192.168.1.100:4002"
-	testPeer2ID   = "12D3KooWEj8q4q5r6s7t8u9v0w1x2y3z4a5b6c7d8e9f0g1h2i3j4k5l6m"
-	testPeer2Full = testPeer2Addr + "/p2p/" + testPeer2ID
+	testPeer2ID   = "04.d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+	testPeer2Full = testPeer2ID + "@" + testPeer2Addr
 )
 
 func TestBootstrapIntoPeers(t *testing.T) {
@@ -53,14 +54,20 @@ func TestBootstrapIntoPeers(t *testing.T) {
 			expectedErrors: 0,
 		},
 		{
-			name:           "invalid peer format - missing /p2p/",
+			name:           "invalid peer format - missing @",
 			input:          []string{"127.0.0.1:4001"},
 			expectedPeers:  []client.PeerInfo{},
 			expectedErrors: 1,
 		},
 		{
-			name:           "invalid peer format - multiple /p2p/",
-			input:          []string{"127.0.0.1:4001/p2p/12D3KooWBh1N2rLJc9Rj7Z3rX9Y8uMvN2pQ4sT7wX1yB6eF9hK3mP5sA8/p2p/extra"},
+			name:           "invalid peer format - multiple @",
+			input:          []string{testPeer1Full + "@extra"},
+			expectedPeers:  []client.PeerInfo{},
+			expectedErrors: 1,
+		},
+		{
+			name:           "invalid peer format - empty id",
+			input:          []string{"@" + testPeer1Addr},
 			expectedPeers:  []client.PeerInfo{},
 			expectedErrors: 1,
 		},
@@ -413,14 +420,29 @@ func TestConnectToPeers(t *testing.T) {
 		require.NoError(t, err)
 
 		// Now connect node2 to node1 using our connectToPeers function
-		err = connectToPeers(&ctx, node2, node1PeerInfo)
+		node1Peers, errs := PeersIntoBootstrap([]client.PeerInfo{{ID: node1.PeerID(), Addresses: node1PeerInfo}})
+		require.Empty(t, errs)
+		err = connectToPeers(&ctx, node2, node1Peers)
 		require.NoError(t, err)
 
 		// Test connecting node1 to node2 as well (bidirectional connection)
 		node2PeerInfo, err := node2.DB.PeerInfo(ctx)
 		require.NoError(t, err)
 
-		err = connectToPeers(&ctx, node1, node2PeerInfo)
+		node2Peers, errs := PeersIntoBootstrap([]client.PeerInfo{{ID: node2.PeerID(), Addresses: node2PeerInfo}})
+		require.Empty(t, errs)
+		err = connectToPeers(&ctx, node1, node2Peers)
 		require.NoError(t, err)
 	})
+}
+
+func TestDropInvalidPeers(t *testing.T) {
+	logger.InitConsoleOnly(false)
+	got := dropInvalidPeers([]string{
+		testPeer1Full,
+		strings.TrimPrefix(testPeer1Full, "04."),
+		"/ip4/10.0.0.1/tcp/9171/p2p/12D3KooWHKLTdcAAYyemqPmenzkJ3tco9G7K7hXjAxqLbp424C3g",
+		testPeer2Full,
+	})
+	require.Equal(t, []string{testPeer1Full, testPeer2Full}, got)
 }

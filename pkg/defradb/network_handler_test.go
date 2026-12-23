@@ -216,29 +216,19 @@ func TestExtractPeerID(t *testing.T) {
 		expected  string
 	}{
 		{
-			name:      "standard multiaddr with p2p",
-			multiaddr: "/ip4/34.10.129.37/tcp/9171/p2p/12D3KooWJXpGMpV2wGS6q3pU1j9E8J4nbprzMoudeQTRLoXmMy8x",
-			expected:  "12D3KooWJXpGMpV2wGS6q3pU1j9E8J4nbprzMoudeQTRLoXmMy8x",
+			name:      "pinc peer string",
+			multiaddr: "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29@34.10.129.37:9171",
+			expected:  "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29",
 		},
 		{
-			name:      "localhost multiaddr",
-			multiaddr: "/ip4/127.0.0.1/tcp/4001/p2p/12D3KooWTestPeer1",
-			expected:  "12D3KooWTestPeer1",
-		},
-		{
-			name:      "multiaddr without p2p",
-			multiaddr: "/ip4/192.168.1.1/tcp/9171",
+			name:      "address without id",
+			multiaddr: "192.168.1.1:9171",
 			expected:  "",
 		},
 		{
 			name:      "empty string",
 			multiaddr: "",
 			expected:  "",
-		},
-		{
-			name:      "just peer ID",
-			multiaddr: "/p2p/12D3KooWSimplePeerID",
-			expected:  "12D3KooWSimplePeerID",
 		},
 	}
 

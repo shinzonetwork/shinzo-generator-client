@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -415,7 +416,7 @@ func TestReorgRoller_QueueRetainedOrphansAreHardPurgeable(t *testing.T) {
 			require.NoError(t, parseErr)
 			purgeIDs = append(purgeIDs, parsed)
 		}
-		require.NoError(t, col.PurgeByDocIDs(ctx, purgeIDs, true),
+		require.NoError(t, col.(*node.Collection).PurgeByDocIDs(ctx, purgeIDs, true),
 			"the purge must reclaim the soft-deleted docs of %s", colName)
 	}
 

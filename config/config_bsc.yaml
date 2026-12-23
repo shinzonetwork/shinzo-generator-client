@@ -39,14 +39,7 @@ defradb:
     resource_memory_mib: 10240
     resource_file_descriptors: 8192   # Must be <= the process ulimit -n
     max_streams_per_peer: 4096        # Per direction. Must exceed 256, the unscaled base, or it is a no-op.
-    # Per-IP connection cap. libp2p allows 8 concurrent connections per IPv4 address (and per
-    # IPv6 /56) and closes the rest at accept; dialers see "failed to negotiate security
-    # protocol: EOF". Every host behind one source-NAT address shares that budget. 0 (default)
-    # keeps libp2p's 8. Env: DEFRADB_P2P_MAX_CONNS_PER_IP.
-    max_conns_per_ip: 8
-    # CIDRs whose connections bypass the resource manager's limits, including the per-IP cap.
-    # Invalid entries fail startup. Env: DEFRADB_P2P_ALLOWLIST_CIDRS
-    allowlist_cidrs: ["10.244.0.0/16"]   # k8s pod network, all in-cluster hosts share one NAT IP
+    pinc_hubs: []                     # Required while enabled, up to 4 `04.<hex>@<ip:port>`. Env: DEFRADB_P2P_PINC_HUBS (comma-separated)
   store:
     path: "./.defra-bsc"
     # Badger memory configuration
@@ -93,7 +86,7 @@ pruner:
   max_blocks_per_cycle: 100  # Max blocks one prune cycle may delete. BSC produces ~67 blocks per 30s interval, so the cap must exceed that or retention drifts upward indefinitely.
   prune_threshold: 1        # Trigger pruning when exceeding max_blocks by this amount
   interval_seconds: 30      # How often to check and prune
-  prune_history: true       # Walk DAG chains to delete historical block versions (2-3x slower)
+  prune_history: true       # Must be true: the node always deletes a pruned document's block history
 snapshot:
   enabled: true             # Set to true to enable automatic snapshots before pruning
   dir: "./.defra-bsc/snapshots" # Directory to store snapshot files

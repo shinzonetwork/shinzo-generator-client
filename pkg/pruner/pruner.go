@@ -11,10 +11,10 @@ import (
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	pkgerrors "github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/sourcenetwork/defradb/client"
-	"github.com/sourcenetwork/defradb/node"
 )
 
 // ErrNoBlocks indicates that the query succeeded but no blocks were found.
@@ -650,36 +650,40 @@ func (p *Pruner) pruneBlockRange(ctx context.Context, startBlock, endBlock int64
 	return totalPurged, purgeErr
 }
 
-// purgeByDocIDsByCollection purges documents from each collection in the map,
-// iterating collection names in sorted order. Returns the total purged count
-// and a joined error of any per-collection failures.
+// purgeByDocIDsByCollection purges the collections in the map side by side:
+// they share no field blocks, so their purges don't conflict. Returns the
+// total purged count and a joined error of any per-collection failures.
 func (p *Pruner) purgeByDocIDsByCollection(ctx context.Context, docIDsByCollection map[string][]string) (int64, error) {
 	startTime := time.Now()
-	totalPurged := int64(0)
-	var errs []error
-
 	cols := make([]string, 0, len(docIDsByCollection))
 	for col := range docIDsByCollection {
 		cols = append(cols, col)
 	}
 	sort.Strings(cols)
 
-	for _, colName := range cols {
-		docIDs := docIDsByCollection[colName]
-		if len(docIDs) == 0 {
-			continue
-		}
-		purged, err := p.purgeByDocIDs(ctx, colName, docIDs)
-		totalPurged += purged
-		if err != nil {
-			errs = append(errs, fmt.Errorf("purge %s: %w", colName, err))
-		}
+	purged := make([]int64, len(cols))
+	errs := make([]error, len(cols))
+	var wg sync.WaitGroup
+	for i, colName := range cols {
+		wg.Go(func() {
+			n, err := p.purgeByDocIDs(ctx, colName, docIDsByCollection[colName])
+			purged[i] = n
+			if err != nil {
+				errs[i] = fmt.Errorf("purge %s: %w", colName, err)
+			}
+		})
+	}
+	wg.Wait()
+
+	totalPurged := int64(0)
+	for _, n := range purged {
+		totalPurged += n
 	}
 
 	logger.Sugar.Infof("Purge complete: removed %d docs in %v", totalPurged, time.Since(startTime))
 
-	if len(errs) > 0 {
-		return totalPurged, fmt.Errorf("collection purge errors: %w", errors.Join(errs...))
+	if err := errors.Join(errs...); err != nil {
+		return totalPurged, fmt.Errorf("collection purge errors: %w", err)
 	}
 	return totalPurged, nil
 }
@@ -714,7 +718,11 @@ func (p *Pruner) purgeByDocIDs(ctx context.Context, collectionName string, docID
 		clientDocIDs = append(clientDocIDs, docID)
 	}
 
-	if err := col.PurgeByDocIDs(ctx, clientDocIDs, p.cfg.PruneHistory); err != nil {
+	sdkCol, ok := col.(*node.Collection)
+	if !ok {
+		return 0, fmt.Errorf("collection %s is %T, not purgeable", collectionName, col)
+	}
+	if err := sdkCol.PurgeByDocIDs(ctx, clientDocIDs, p.cfg.PruneHistory); err != nil {
 		return 0, err
 	}
 

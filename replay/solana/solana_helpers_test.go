@@ -30,8 +30,8 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/schema"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
 	"github.com/shinzonetwork/shinzo-generator-client/replay"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/sourcenetwork/defradb/client/options"
-	"github.com/sourcenetwork/defradb/node"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -662,16 +662,12 @@ func runSolanaReplay(t *testing.T, spec solanaReplaySpec) {
 
 	// The node runs with the production bootstrap's node options: the
 	// identity comes from the real file keyring at {storePath}/keys and is
-	// set as the node identity, and badger gets the value-log file size the
-	// shipped config carries (defra.go reads the same field). P2P stays off
+	// set as the node identity. P2P stays off
 	// to keep the measurement free of libp2p background traffic.
 	nodeIdent, err := defradb.GetOrCreateNodeIdentity(cfg)
 	require.NoError(t, err, "open the replay keyring")
 	td := testutils.SetupTestDefraDBWithSchemaOpts(t, sdl, storePath,
 		func(nb *options.NodeOptionsBuilder) { nb.DB().SetNodeIdentity(nodeIdent) },
-		func(nb *options.NodeOptionsBuilder) {
-			nb.Store().SetBadgerFileSize(defradb.ValueLogFileSizeBytes(cfg))
-		},
 	)
 
 	// The signing identity is required: the BlockSignature correctness

@@ -326,6 +326,7 @@ func TestLoadConfig_RepositorySolanaConfigFile(t *testing.T) {
 	// would.
 	t.Setenv("SOLANA_RPC_URL", "http://localhost:8899")
 	t.Setenv("SCHEMA_AUTH_MODE", "token")
+	t.Setenv("DEFRADB_P2P_PINC_HUBS", "hub1")
 
 	cfg, err := LoadConfig("config_solana.yaml")
 	require.NoError(t, err)

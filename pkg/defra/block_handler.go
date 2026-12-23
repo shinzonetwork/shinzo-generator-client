@@ -13,13 +13,13 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defracontext"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/sourcenetwork/defradb/acp/identity"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/client/options"
 	"github.com/sourcenetwork/defradb/crypto"
-	"github.com/sourcenetwork/defradb/node"
 )
 
 var errNoIdentity = stderrors.New("no identity available for signing") //nolint:gochecknoglobals
@@ -31,7 +31,7 @@ const docIDFieldName = "_docID"
 
 // blockDB abstracts the DB operations used by BlockHandler for testability.
 type blockDB interface {
-	NewTxn(readOnly bool) (client.Txn, error)
+	NewTxn(readOnly bool) (node.Txn, error)
 	ExecRequest(ctx context.Context, request string, opts ...options.Enumerable[options.ExecRequestOptions]) *client.RequestResult
 }
 
@@ -72,7 +72,7 @@ type BlockHandler struct {
 	nodeIdentity  identity.Identity     // Node identity for signing.
 
 	// Injectable functions for testability (set to defaults in NewBlockHandler).
-	signBatchFn      func(ctx context.Context, collector *node.BatchCIDCollector) (*node.BatchSignature, error)
+	signBatchFn      func(ctx context.Context, cids []cid.Cid) (*node.BatchSignature, error)
 	verifyBatchSigFn func(sig *node.BatchSignature, cids []cid.Cid) (bool, error)
 	collectDocCIDsFn func(ctx context.Context, docIDs []string, collectionNames []string) ([]cid.Cid, error)
 	maxCIDRetries    int
@@ -124,13 +124,12 @@ func (h *BlockHandler) fullIdentity(ctx context.Context) (identity.FullIdentity,
 }
 
 // defaultSignBatch signs the collected CIDs using the node identity.
-func (h *BlockHandler) defaultSignBatch(ctx context.Context, collector *node.BatchCIDCollector) (*node.BatchSignature, error) {
+func (h *BlockHandler) defaultSignBatch(ctx context.Context, cids []cid.Cid) (*node.BatchSignature, error) {
 	fullIdent, err := h.fullIdentity(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	cids := collector.GetCIDs()
 	merkleRoot := node.ComputeMerkleRoot(cids)
 
 	sigValue, err := fullIdent.PrivateKey().Sign(merkleRoot)
@@ -173,7 +172,8 @@ func buildDocIDJSONArray(docIDs []string) string {
 
 // extractCIDsFromCollection queries a single collection and returns all CIDs found.
 func (h *BlockHandler) extractCIDsFromCollection(ctx context.Context, colName, idsJSON string) []cid.Cid {
-	query := `query { ` + colName + `(filter: {` + docIDFieldName + `: {_in: ` + idsJSON + `}}) { _version { cid } } }`
+	// The docID argument is a point lookup. A _docID filter scans the whole collection.
+	query := `query { ` + colName + `(docID: ` + idsJSON + `) { _version { cid } } }`
 	result := h.db.ExecRequest(ctx, query)
 	if len(result.GQL.Errors) > 0 {
 		return nil
@@ -297,9 +297,6 @@ func (h *BlockHandler) Store(
 	blockGroup := result.Groups[0]
 	blockData := blockGroup.Docs[0]
 
-	collector := node.NewBatchCIDCollector()
-	ctx = node.ContextWithBatchSigning(ctx, collector)
-
 	// Block group — same protocol as every other group. Its stamp is
 	// field-wise a no-op (the block doc carries no link fields) and the
 	// recordDocIDs call below harvests the block docID. A stamp failure here
@@ -341,7 +338,7 @@ func (h *BlockHandler) Store(
 		}
 	}
 
-	blockSigDocID := h.signStoredBlock(ctx, blockInt, blockHash, allDocIDs, batchErrors, result.SignatureCollection, collector)
+	blockSigDocID := h.signStoredBlock(ctx, blockInt, blockHash, allDocIDs, batchErrors, result.SignatureCollection, groupCollectionNames(result.Groups))
 
 	creationResult := &BlockCreationResult{
 		BlockNumber:              blockInt,
@@ -461,7 +458,7 @@ func (h *BlockHandler) signStoredBlock(
 	allDocIDs []string,
 	batchErrors []error,
 	signatureCollection string,
-	collector *node.BatchCIDCollector,
+	collectionNames []string,
 ) string {
 	for _, be := range batchErrors {
 		logger.Sugar.Warnf("Block %d: batch write error: %v", blockInt, be)
@@ -473,7 +470,11 @@ func (h *BlockHandler) signStoredBlock(
 		return ""
 	}
 
-	cids := collector.GetCIDs()
+	cids, err := h.waitForCIDs(ctx, blockInt, allDocIDs, collectionNames)
+	if err != nil {
+		logger.Sugar.Warnf("Block %d: not signing, collecting CIDs: %v", blockInt, err)
+		return ""
+	}
 	if len(cids) != len(allDocIDs) {
 		logger.Sugar.Warnf("Block %d: not signing, collected %d CIDs for %d documents",
 			blockInt, len(cids), len(allDocIDs))
@@ -486,6 +487,20 @@ func (h *BlockHandler) signStoredBlock(
 		return ""
 	}
 	return sigID
+}
+
+// groupCollectionNames returns each group's collection name once, in group order.
+func groupCollectionNames(groups []chains.DocumentGroup) []string {
+	seen := make(map[string]bool, len(groups))
+	names := make([]string, 0, len(groups))
+	for _, g := range groups {
+		if seen[g.Collection] {
+			continue
+		}
+		seen[g.Collection] = true
+		names = append(names, g.Collection)
+	}
+	return names
 }
 
 // storeBlockDoc creates the block document in its own transaction.
@@ -562,8 +577,7 @@ func (h *BlockHandler) createDocBatch(
 // with a distinct "previously stored" error that deliberately does not match
 // IsErrAlreadyExists — that text stays reserved for genuinely-existing
 // blocks, so Store records a real batch error, fail-fasts, and the block
-// fails truthfully instead of being reported as indexed. writeBatchWithRetry
-// rolls the batch's collector CIDs back on the error.
+// fails truthfully instead of being reported as indexed.
 func (h *BlockHandler) createDocsInTxn(
 	ctx context.Context,
 	blockInt int64,
@@ -825,12 +839,7 @@ func (h *BlockHandler) waitForCIDs(ctx context.Context, blockNumber int64, allDo
 // docCount is the number of documents the CIDs cover and is used only for logging.
 // signatureCollection names the collection where the signature document is stored.
 func (h *BlockHandler) signBlockOverCIDs(ctx context.Context, blockNumber int64, blockHash string, docCount int, cids []cid.Cid, signatureCollection string) (string, error) {
-	collector := node.NewBatchCIDCollector()
-	for _, c := range cids {
-		collector.Add(c)
-	}
-
-	blockSig, err := h.signBatchFn(ctx, collector)
+	blockSig, err := h.signBatchFn(ctx, cids)
 	if err != nil {
 		return "", fmt.Errorf("failed to sign block: %w", err) //nolint: err113
 	}
@@ -906,21 +915,12 @@ const (
 )
 
 // writeBatchWithRetry runs write, retrying on a transaction conflict up to maxBatchRetries with
-// backoff. A discarded attempt's collected CIDs are rolled back so the collector reflects only
-// committed writes. kind names the batch for the retry log.
+// backoff. kind names the batch for the retry log.
 func (h *BlockHandler) writeBatchWithRetry(ctx context.Context, blockInt int64, kind string, write func() error) error {
-	collector := node.BatchSigningCollectorFromContext(ctx)
 	for attempt := range maxBatchRetries {
-		mark := 0
-		if collector != nil {
-			mark = collector.Len()
-		}
 		err := write()
 		if err == nil {
 			return nil
-		}
-		if collector != nil {
-			collector.Truncate(mark)
 		}
 		if !errors.IsErrTransactionConflict(err) {
 			return err

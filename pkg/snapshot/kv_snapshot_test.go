@@ -13,9 +13,9 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
 	"github.com/sourcenetwork/defradb/crypto"
-	"github.com/sourcenetwork/defradb/node"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,7 +56,7 @@ func TestCreateKVSnapshot_HeaderValid(t *testing.T) {
 	header := readSnapshotHeader(t, filePath)
 
 	assert.Equal(t, constants.HeaderMagicValue, header.Magic)
-	assert.Equal(t, 1, header.Version)
+	assert.Equal(t, kvSnapshotVersion, header.Version)
 	assert.Equal(t, int64(2000), header.StartBlock)
 	assert.Equal(t, int64(2004), header.EndBlock)
 	assert.NotEmpty(t, header.CreatedAt)
@@ -91,10 +91,6 @@ func TestCreateKVSnapshot_AndImportKV_Roundtrip(t *testing.T) {
 	assert.Equal(t, int64(1000), importResult.StartBlock)
 	assert.Equal(t, int64(1004), importResult.EndBlock)
 
-	// Rebuild indexes after bulk KV import
-	err = RebuildAllIndexes(ctx, td2.Node, evm.NewCollectionNames(evm.DefaultCollectionPrefix).AllCollections())
-	require.NoError(t, err)
-
 	// Verify blocks exist in the second node
 	assertBlockRange(t, td2, 1000, 1004)
 }
@@ -106,7 +102,7 @@ func TestCreateKVSnapshot_EmptyRange(t *testing.T) {
 	snapshotDir := s.cfg.Dir
 
 	// Creating a snapshot for a range with no blocks should still succeed
-	// (it creates an empty snapshot with just header + EOF marker)
+	// (it creates an empty snapshot with just the header and an empty payload)
 	err := s.createKVSnapshot(ctx, 5000, 5999)
 	require.NoError(t, err)
 
@@ -238,10 +234,6 @@ func TestCreateKVSnapshot_ImportKV_LargerDataSet(t *testing.T) {
 	assert.Equal(t, int64(100), importResult.StartBlock)
 	assert.Equal(t, int64(109), importResult.EndBlock)
 
-	// Rebuild indexes after bulk KV import
-	err = RebuildAllIndexes(ctx, td2.Node, evm.NewCollectionNames(evm.DefaultCollectionPrefix).AllCollections())
-	require.NoError(t, err)
-
 	// Verify
 	assertBlockRange(t, td2, 100, 109)
 }
@@ -253,7 +245,7 @@ func TestCreateKVSnapshot_ImportKV_LargerDataSet(t *testing.T) {
 func TestKVSnapshotHeader_JSONRoundTrip(t *testing.T) {
 	header := kvSnapshotHeader{
 		Magic:               constants.HeaderMagicValue,
-		Version:             1,
+		Version:             kvSnapshotVersion,
 		StartBlock:          1000,
 		EndBlock:            1999,
 		CreatedAt:           "2024-01-15T12:00:00Z",
@@ -271,7 +263,7 @@ func TestKVSnapshotHeader_JSONRoundTrip(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// createKVSnapshot: ExportDocKVs error (use a collection with docs but
+// createKVSnapshot: export error (use a collection with docs but
 // where export might fail - hard to trigger, so we test the happy path
 // for completeness)
 // ---------------------------------------------------------------------------
@@ -493,7 +485,7 @@ func TestCreateKVSnapshot_WithIdentityInsertedBlocks(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// createKVSnapshot: ExportDocKVs error via canceled context
+// createKVSnapshot: export error via canceled context
 // (kv_snapshot.go error paths in export)
 // ---------------------------------------------------------------------------
 
@@ -513,7 +505,7 @@ func TestCreateKVSnapshot_ExportError(t *testing.T) {
 	assert.Empty(t, tmpFiles)
 }
 
-func TestExportCollectionKVs_UsesChainGetDocIDsByBlockRange(t *testing.T) {
+func TestExportCollectionDocs_UsesChainGetDocIDsByBlockRange(t *testing.T) {
 	td := testutils.SetupTestDefraDB(t, evm.NewCollectionNames(evm.DefaultCollectionPrefix))
 	insertTestBlocks(t, td, 100, 102)
 

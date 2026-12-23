@@ -6,14 +6,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
-	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
+	sdk "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/utils"
 	"github.com/sourcenetwork/defradb/acp/identity"
+	"github.com/sourcenetwork/defradb/client/options"
 	"github.com/sourcenetwork/defradb/crypto"
 	"github.com/sourcenetwork/defradb/keyring"
 
@@ -38,6 +40,24 @@ func TestStartDefra(t *testing.T) {
 	myNode, _, err := StartDefraInstance(&testConfig, &MockSchemaApplierThatSucceeds{}, nil, nil)
 	require.NoError(t, err)
 	_ = myNode.Close(context.Background())
+}
+
+func TestStartDefra_P2PDisabled(t *testing.T) {
+	testConfig := *NewDefaultConfig()
+	testConfig.DefraDB.URL = testURL
+	testConfig.DefraDB.Store.Path = filepath.Join(t.TempDir(), "store")
+	testConfig.DefraDB.KeyringSecret = testKeyringSecret
+	testConfig.DefraDB.P2P.Enabled = false
+	// Nothing answers here, so a node that tried to join it wouldn't start.
+	testConfig.DefraDB.P2P.PincHubs = []string{strings.Repeat("ab", 32) + "@127.0.0.1:9"}
+
+	myNode, network, err := StartDefraInstance(&testConfig, &MockSchemaApplierThatSucceeds{}, nil, nil, "Ignored")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = myNode.Close(context.Background()) })
+	require.False(t, network.IsNetworkActive())
+	addresses, err := myNode.DB.PeerInfo(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, addresses)
 }
 
 func TestStartDefraUsingConfig(t *testing.T) {
@@ -614,18 +634,22 @@ func TestStartDefraAfterKeyringMigrationKeepsPeerID(t *testing.T) {
 	require.True(t, ok)
 	libp2pKey, err := CreateLibP2PKeyFromIdentity(seedFull)
 	require.NoError(t, err)
-	expectedPeerID, err := peer.IDFromPrivateKey(libp2pKey)
+	libp2pKeyBytes, err := libp2pKey.Raw()
 	require.NoError(t, err)
+	nodeOpts := options.Node().SetDisableAPI(true)
+	nodeOpts.Store().SetPath(t.TempDir())
+	nodeOpts.P2P().SetListenAddresses("/ip4/127.0.0.1/tcp/0").SetPrivateKey(libp2pKeyBytes)
+	reference, err := sdk.New(context.Background(), nodeOpts)
+	require.NoError(t, err)
+	require.NoError(t, reference.Start(context.Background()))
+	expectedPeerID := reference.PeerID()
+	require.NoError(t, reference.Close(context.Background()))
+	require.NotEmpty(t, expectedPeerID)
 
 	node, _, err := StartDefraInstance(&testConfig, &MockSchemaApplierThatSucceeds{}, nil, nil)
 	require.NoError(t, err)
 
-	peerInfo, err := node.DB.PeerInfo(context.Background())
-	require.NoError(t, err)
-	require.NotEmpty(t, peerInfo)
-	addrInfo, err := peer.AddrInfoFromString(peerInfo[0])
-	require.NoError(t, err)
-	require.Equal(t, expectedPeerID, addrInfo.ID)
+	require.Equal(t, expectedPeerID, node.PeerID())
 	require.NoError(t, node.Close(context.Background()))
 
 	// The legacy keyring was migrated beside the store.
@@ -638,12 +662,7 @@ func TestStartDefraAfterKeyringMigrationKeepsPeerID(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = node.Close(context.Background()) }()
 
-	newPeerInfo, err := node.DB.PeerInfo(context.Background())
-	require.NoError(t, err)
-	require.NotEmpty(t, newPeerInfo)
-	newAddrInfo, err := peer.AddrInfoFromString(newPeerInfo[0])
-	require.NoError(t, err)
-	require.Equal(t, expectedPeerID, newAddrInfo.ID)
+	require.Equal(t, expectedPeerID, node.PeerID())
 }
 
 // ─── CreateLibP2PKeyFromIdentity tests ──────────────────────────────────────

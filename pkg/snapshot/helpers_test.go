@@ -163,14 +163,6 @@ func writeKVSnapHeader(gw *gzip.Writer, header kvSnapshotHeader) error {
 	return err
 }
 
-// writeKVSnapEOF writes the EOF marker (key_len = 0) of a .kvsnap.gz file.
-func writeKVSnapEOF(gw *gzip.Writer) error {
-	var lenBuf [4]byte
-	binary.BigEndian.PutUint32(lenBuf[:], 0)
-	_, err := gw.Write(lenBuf[:])
-	return err
-}
-
 // writeKVSnapGz is a helper that creates a .kvsnap.gz file with raw gzipped bytes.
 func writeKVSnapGz(t *testing.T, dir, name string, writeContent func(gw *gzip.Writer)) string {
 	t.Helper()

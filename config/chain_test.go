@@ -235,6 +235,7 @@ func TestApplyChainEnvOverrides_FileWallets(t *testing.T) {
 // The container image runs with the shipped config, so it must name a chain the generator accepts.
 func TestLoadConfig_ShippedConfig(t *testing.T) {
 	t.Setenv("SCHEMA_AUTH_MODE", "none")
+	t.Setenv("DEFRADB_P2P_PINC_HUBS", "hub1")
 	cfg, err := LoadConfig("config.yaml")
 	require.NoError(t, err)
 	require.Equal(t, uint64(1), cfg.Chain.ChainID)

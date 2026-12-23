@@ -6,6 +6,7 @@ package indexer
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -28,11 +29,11 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/server"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
 	"github.com/sourcenetwork/defradb/client/options"
-	"github.com/sourcenetwork/defradb/node"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -622,6 +623,16 @@ func createClosedTestDefraNode(t *testing.T) *node.Node {
 // This allows PeerInfo() to return actual multiaddresses for the self info paths.
 // ---------------------------------------------------------------------------.
 
+// newTestP2PKey returns a fresh Ed25519 key so the node's pinc peer id is known.
+func newTestP2PKey(t *testing.T) []byte {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("generate p2p key: %v", err)
+	}
+	return priv
+}
+
 func setupTestDefraDBWithP2P(t *testing.T) *node.Node {
 	t.Helper()
 	logger.InitConsoleOnly(true)
@@ -634,6 +645,7 @@ func setupTestDefraDBWithP2P(t *testing.T) *node.Node {
 		SetDisableP2P(false)
 	opts.Store().SetPath(tmpDir)
 	opts.P2P().SetListenAddresses("/ip4/127.0.0.1/tcp/0")
+	opts.P2P().SetPrivateKey(newTestP2PKey(t))
 
 	defraNode, err := node.New(ctx, opts)
 	if err != nil {
@@ -670,6 +682,7 @@ func setupTestDefraDBWithMultiAddr(t *testing.T) *node.Node {
 	opts.Store().SetPath(tmpDir)
 	// Two listen addresses → same peer ID appears with two addresses in ActivePeers.
 	opts.P2P().SetListenAddresses("/ip4/127.0.0.1/tcp/0", "/ip4/127.0.0.1/tcp/0")
+	opts.P2P().SetPrivateKey(newTestP2PKey(t))
 
 	defraNode, err := node.New(ctx, opts)
 	if err != nil {

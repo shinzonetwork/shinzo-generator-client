@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/snapshot"
-	"github.com/sourcenetwork/defradb/node"
 	"github.com/stretchr/testify/assert"
 )
 

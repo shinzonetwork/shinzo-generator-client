@@ -27,9 +27,9 @@ import (
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/snapshot"
-	"github.com/sourcenetwork/defradb/node"
 )
 
 //go:embed health_status_page.html
@@ -488,20 +488,6 @@ func (hs *HealthServer) snapshotImportHandler(w http.ResponseWriter, r *http.Req
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"error":  err.Error(), //nolint:goconst
 			"result": result,      //nolint:goconst
-		})
-		return
-	}
-
-	// Rebuild secondary indexes after bulk KV import.
-	// ImportRawKVs writes raw KV pairs directly to the rootstore, bypassing
-	// the document layer. Index entries are not included in the export, so
-	// we must rebuild them from the imported document data.
-	if rebuildErr := snapshot.RebuildAllIndexes(r.Context(), hs.defraNode, hs.collections.AllCollections()); rebuildErr != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"error":  rebuildErr.Error(),
-			"result": result,
 		})
 		return
 	}

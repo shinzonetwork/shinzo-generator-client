@@ -17,7 +17,7 @@ services:
     mem_limit: 16g 
     mem_reservation: 13g
     ports: 
-      - "9171:9171" #open ports to connect with hosts.
+      - "9171:9171/udp" #open ports to connect with hosts.
     environment:
       # Ethereum Node Configuration
       - GETH_RPC_URL=${GETH_RPC_URL}
@@ -28,6 +28,11 @@ services:
       
       # DefraDB Configuration (embedded)
       - DEFRADB_KEYRING_SECRET=${DEFRADB_KEYRING_SECRET:-}
+      # Required: up to 4 pinc hubs, comma-separated 04.<hex>@<ip:port>
+      - DEFRADB_P2P_PINC_HUBS=${DEFRADB_P2P_PINC_HUBS:-}
+      # The store's parent is mounted, so a migration can rename the store next to itself
+      - DEFRADB_STORE_PATH=/app/data/defradb
+      - SNAPSHOT_DIR=/app/data/defradb/snapshots
       
       # Generator Configuration
       - INDEXER_START_HEIGHT=${INDEXER_START_HEIGHT:-0}
@@ -50,8 +55,7 @@ services:
         max-size: "50m"
         max-file: "3"
     volumes:
-      - ~/shinzo-data/defradb:/app/.defra
-      - ~/shinzo-data/keys:/app/keys
+      - ~/shinzo-data:/app/data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 30s

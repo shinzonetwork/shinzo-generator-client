@@ -14,12 +14,10 @@ services:
     mem_limit: 16g
     mem_reservation: 13g
     ports:
-      - "9171:9171"
+      - "9171:9171/udp"
       - "8080:8080"
     volumes:
-      - ./shinzo-data/defradb:/app/.defra
-      - ./shinzo-data/keys:/app/keys
-      - ./shinzo-data/lens:/app/.defra/lens
+      - ./shinzo-data:/app/data
     environment:
       - GETH_RPC_URL=https://json-rpc.che8qim8flet1lfjpapfmtl42.blockchainnodeengine.com
       - GETH_WS_URL=ws://ws.che8qim8flet1lfjpapfmtl42.blockchainnodeengine.com
@@ -32,6 +30,11 @@ services:
       # - CHAIN_ID=1
       - INDEXER_START_HEIGHT=0
       - DEFRADB_KEYRING_SECRET=pingpong
+      # Required: up to 4 pinc hubs, comma-separated 04.<hex>@<ip:port>
+      - DEFRADB_P2P_PINC_HUBS=${DEFRADB_P2P_PINC_HUBS:-}
+      # The store's parent is mounted, so a migration can rename the store next to itself
+      - DEFRADB_STORE_PATH=/app/data/defradb
+      - SNAPSHOT_DIR=/app/data/defradb/snapshots
       - GOMEMLIMIT=14GiB
       - SNAPSHOT_ENABLED=false
       - LOG_LEVEL=error

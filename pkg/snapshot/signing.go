@@ -9,11 +9,11 @@ import (
 
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defracontext"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/sourcenetwork/defradb/acp/identity"
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/crypto"
-	"github.com/sourcenetwork/defradb/node"
 )
 
 // SnapshotSignatureData holds the cryptographic signature for a snapshot file.
@@ -31,6 +31,14 @@ type SnapshotSignatureData struct {
 	SignatureValue      string   `json:"signature_value"`
 	CreatedAt           string   `json:"created_at"`
 	BlockSigMerkleRoots []string `json:"block_sig_merkle_roots,omitempty"`
+}
+
+// SnapshotSigningMessage is what a snapshot signature signs: the merkle root, then the sha256 of
+// the decompressed file. The hash isn't stored, a host recomputes it from the file it downloaded,
+// and it covers the header so the block range is signed too.
+func SnapshotSigningMessage(merkleRoot, contentHash []byte) []byte {
+	msg := make([]byte, 0, len(merkleRoot)+len(contentHash))
+	return append(append(msg, merkleRoot...), contentHash...)
 }
 
 // ComputeSnapshotMerkleRoot computes a Merkle root from per-block block signature
@@ -314,9 +322,19 @@ func parseBlockSigMerkleRoots(raw any) []string {
 	}
 }
 
-// signSnapshotWithRoots signs a snapshot using pre-queried block sig roots.
-// This avoids re-querying roots (which could race with concurrent block commits).
-func (s *Snapshotter) signSnapshotWithRoots(ctx context.Context, snapshotFilename string, startBlock, endBlock int64, roots [][]byte, blockCount int) error {
+// signInput is what signSnapshotWithRoots needs.
+type signInput struct {
+	Filename   string
+	StartBlock int64
+	EndBlock   int64
+	// Roots are the pre-queried block sig roots, so a concurrent block commit can't change them.
+	Roots       [][]byte
+	ContentHash []byte
+}
+
+// signSnapshotWithRoots signs a snapshot over its block sig roots and content hash.
+func (s *Snapshotter) signSnapshotWithRoots(ctx context.Context, in signInput) error {
+	startBlock, endBlock, roots := in.StartBlock, in.EndBlock, in.Roots
 	if len(roots) == 0 {
 		logger.Sugar.Warnf("Snapshot signing: no block signatures found for blocks %d-%d, skipping signing", startBlock, endBlock)
 		return nil
@@ -329,7 +347,7 @@ func (s *Snapshotter) signSnapshotWithRoots(ctx context.Context, snapshotFilenam
 	}
 
 	// Sign
-	sigType, sigIdentity, sigValue, err := signMerkleRoot(ctx, snapshotRoot)
+	sigType, sigIdentity, sigValue, err := signMerkleRoot(ctx, SnapshotSigningMessage(snapshotRoot, in.ContentHash))
 	if err != nil {
 		logger.Sugar.Warnf("Snapshot signing: %v, skipping signing", err)
 		return nil
@@ -343,11 +361,11 @@ func (s *Snapshotter) signSnapshotWithRoots(ctx context.Context, snapshotFilenam
 
 	sig := &SnapshotSignatureData{
 		Version:             1,
-		SnapshotFile:        snapshotFilename,
+		SnapshotFile:        in.Filename,
 		StartBlock:          startBlock,
 		EndBlock:            endBlock,
 		MerkleRoot:          hex.EncodeToString(snapshotRoot),
-		BlockCount:          blockCount,
+		BlockCount:          len(roots),
 		SignatureType:       sigType,
 		SignatureIdentity:   sigIdentity,
 		SignatureValue:      hex.EncodeToString(sigValue),
@@ -361,6 +379,6 @@ func (s *Snapshotter) signSnapshotWithRoots(ctx context.Context, snapshotFilenam
 	}
 
 	logger.Sugar.Infof("Snapshot signed: %s (merkle: %s, blocks: %d, signer: %s)",
-		snapshotFilename, sig.MerkleRoot[:16]+"...", blockCount, sigIdentity[:16]+"...")
+		in.Filename, sig.MerkleRoot[:16]+"...", len(roots), sigIdentity[:16]+"...")
 	return nil
 }

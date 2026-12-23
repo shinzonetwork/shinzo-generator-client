@@ -5,15 +5,19 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
+	node "github.com/shinzonetwork/shinzo-generator-client/pkg/defrasdk"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
-	"github.com/sourcenetwork/defradb/node"
 )
+
+// ErrUnsupportedSnapshotVersion is returned for a snapshot whose payload format ImportKV cannot read.
+var ErrUnsupportedSnapshotVersion = errors.New("unsupported snapshot version")
 
 // ImportResult holds the block range of an import operation.
 type ImportResult struct {
@@ -21,7 +25,7 @@ type ImportResult struct {
 	EndBlock   int64 `json:"end_block"`
 }
 
-// ImportKV reads a .kvsnap.gz file and writes KV pairs directly to the rootstore.
+// ImportKV reads a v2 .kvsnap.gz file and imports its documents with ImportDocs.
 func ImportKV(ctx context.Context, defraNode *node.Node, filePath string) (*ImportResult, error) {
 	f, err := os.Open(filepath.Clean(filePath))
 	if err != nil {
@@ -59,13 +63,16 @@ func ImportKV(ctx context.Context, defraNode *node.Node, filePath string) (*Impo
 	logger.Sugar.Infof("Importing KV snapshot: blocks %d-%d (version=%d, created=%s)",
 		header.StartBlock, header.EndBlock, header.Version, header.CreatedAt)
 
-	count, err := defraNode.DB.ImportRawKVs(ctx, gr)
-	if err != nil {
-		return nil, fmt.Errorf("import raw KVs: %w", err) //nolint: err113
+	if header.Version != kvSnapshotVersion {
+		return nil, fmt.Errorf("%w: got version %d, want %d; convert it with tools/defra-migrate",
+			ErrUnsupportedSnapshotVersion, header.Version, kvSnapshotVersion)
 	}
 
-	logger.Sugar.Infof("KV import complete: %d KV pairs imported for blocks %d-%d",
-		count, header.StartBlock, header.EndBlock)
+	if err := importPayload(ctx, defraNode, gr); err != nil {
+		return nil, err
+	}
+
+	logger.Sugar.Infof("KV import complete for blocks %d-%d", header.StartBlock, header.EndBlock)
 
 	return &ImportResult{
 		StartBlock: header.StartBlock,
@@ -73,13 +80,24 @@ func ImportKV(ctx context.Context, defraNode *node.Node, filePath string) (*Impo
 	}, nil
 }
 
-// RebuildAllIndexes rebuilds indexes for all collections after bulk KV import.
-// Call this once after importing all snapshots, not after each individual import.
-func RebuildAllIndexes(ctx context.Context, defraNode *node.Node, collections []string) error {
-	for _, colName := range collections {
-		if err := defraNode.DB.RebuildCollectionIndexes(ctx, colName); err != nil {
-			return fmt.Errorf("failed to rebuild indexes for %s: %w", colName, err)
-		}
+// importPayload spools the payload to a temp file, since ImportDocs reads it more than once.
+func importPayload(ctx context.Context, defraNode *node.Node, payload io.Reader) error {
+	tmp, err := os.CreateTemp("", "kvsnap-*.json")
+	if err != nil {
+		return fmt.Errorf("create temp payload: %w", err)
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+
+	if _, err := io.Copy(tmp, payload); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write temp payload: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp payload: %w", err)
+	}
+
+	if _, err := ImportDocs(ctx, defraNode.DB, tmp.Name()); err != nil {
+		return fmt.Errorf("import docs: %w", err)
 	}
 	return nil
 }
