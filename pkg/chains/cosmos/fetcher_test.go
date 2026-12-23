@@ -2,7 +2,9 @@ package cosmos
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -166,3 +168,101 @@ func TestFetcherFetchBlock_CosmosPrunedIsNotNotFound(t *testing.T) {
 		})
 	}
 }
+
+func TestConvertEvents_DropsIndexFlag(t *testing.T) {
+	t.Parallel()
+	// The same event from two nodes with different index-events settings.
+	var indexed, unindexed []abciEvent
+	require.NoError(t, json.Unmarshal([]byte(`[{"type":"transfer","attributes":[{"key":"amount","value":"5ukava","index":true}]}]`), &indexed))
+	require.NoError(t, json.Unmarshal([]byte(`[{"type":"transfer","attributes":[{"key":"amount","value":"5ukava","index":false}]}]`), &unindexed))
+
+	got := convertEvents(indexed)
+	assert.Equal(t, convertEvents(unindexed), got)
+	assert.JSONEq(t, `[{"key":"amount","value":"5ukava"}]`, got[0].Attributes)
+}
+
+func TestClientFetchBlock_FixtureAttributesHaveNoIndexFlag(t *testing.T) {
+	t.Parallel()
+	for _, height := range []int64{5708560, 23208969} {
+		block := fetchFixtureBlock(t, height)
+		for _, ev := range block.FinalizeEvents {
+			assert.NotContains(t, ev.Attributes, `"index"`)
+		}
+		for _, tx := range block.Transactions {
+			for _, ev := range tx.Events {
+				assert.NotContains(t, ev.Attributes, `"index"`)
+			}
+		}
+	}
+}
+
+// chainServer answers CometBFT /status with network and REST blocks/latest
+// with chainID, and serves the fixtures otherwise.
+func chainServer(t *testing.T, network, chainID string) *httptest.Server {
+	t.Helper()
+	fixtures := newFixtureServer(t, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/status":
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":-1,"result":{"node_info":{"network":%q}}}`, network)
+		case "/cosmos/base/tendermint/v1beta1/blocks/latest":
+			_, _ = fmt.Fprintf(w, `{"block":{"header":{"chain_id":%q}}}`, chainID)
+		default:
+			fixtures.Config.Handler.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestClientConnect_SameChain(t *testing.T) {
+	t.Parallel()
+	server := chainServer(t, "91273001", "91273001")
+	client := NewClient(server.URL, server.URL, 0)
+	require.NoError(t, client.Connect(context.Background()))
+
+	_, err := client.FetchBlock(context.Background(), lagHeight)
+	require.NoError(t, err, "the fixture block is on chain 91273001")
+}
+
+func TestClientConnect_DifferentChainsFail(t *testing.T) {
+	t.Parallel()
+	// rpc_url on Kava, lcd_url on ShinzoHub testnet.
+	server := chainServer(t, "kava_2222-10", "91273001")
+	err := NewClient(server.URL, server.URL, 0).Connect(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "kava_2222-10")
+	assert.Contains(t, err.Error(), "91273001")
+}
+
+func TestClientConnect_NoNetworkFails(t *testing.T) {
+	t.Parallel()
+	server := chainServer(t, "", "")
+	require.Error(t, NewClient(server.URL, server.URL, 0).Connect(context.Background()))
+}
+
+func TestClientFetchBlock_BlockFromAnotherChainFails(t *testing.T) {
+	t.Parallel()
+	// Both endpoints report Kava, but the REST block served is ShinzoHub's.
+	server := chainServer(t, "kava_2222-10", "kava_2222-10")
+	client := NewClient(server.URL, server.URL, 0)
+	require.NoError(t, client.Connect(context.Background()))
+
+	_, err := client.FetchBlock(context.Background(), lagHeight)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "REST returned chain")
+}
+
+func TestFetcherConnect_ChecksCosmosChain(t *testing.T) {
+	t.Parallel()
+	server := chainServer(t, "kava_2222-10", "91273001")
+	fetcher := NewFetcher(connectingEVM{}, NewClient(server.URL, server.URL, 0))
+	require.Error(t, fetcher.Connect(context.Background()))
+}
+
+// connectingEVM is an EVM side whose Connect succeeds.
+type connectingEVM struct {
+	chains.Fetcher
+}
+
+func (connectingEVM) Connect(context.Context) error { return nil }

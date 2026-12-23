@@ -584,7 +584,7 @@ func TestValidateConfig_InvalidChainAdapter(t *testing.T) {
 	}{
 		{"evm valid", DefaultChainAdapter, "", false, ""},
 		{"solana valid", SolanaAdapter, "http://localhost:8899", false, ""},
-		{"cosmos rejected", "cosmos", "", true, "not yet implemented"},
+		{"polkadot rejected", "polkadot", "", true, "not yet implemented"},
 		{"empty rejected", "", "", true, "not yet implemented"},
 	}
 	for _, tt := range tests {
@@ -640,7 +640,7 @@ func TestLoadConfig_InvalidChainAdapter(t *testing.T) {
 
 	configContent := `
 chain:
-  adapter: "cosmos"
+  adapter: "polkadot"
 defradb:
   embedded: true
 indexer:
