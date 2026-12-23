@@ -27,7 +27,8 @@ type rpcClient interface {
 	GetFinalizedSlot(ctx context.Context) (uint64, error)
 	GetGenesisHash(ctx context.Context) (string, error)
 	GetBlockHeader(ctx context.Context, slot uint64) (*Block, error)
-	GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) (uint64, []*Account, error)
+	GetFinalAccounts(ctx context.Context, keys []solana.PublicKey, minSlot uint64) (uint64, []*Account, error)
+	GetFinalTokenAccounts(ctx context.Context, owner, mint solana.PublicKey) (uint64, []solana.PublicKey, error)
 	Close() error
 }
 

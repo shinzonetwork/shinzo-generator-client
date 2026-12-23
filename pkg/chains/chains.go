@@ -56,6 +56,12 @@ var (
 	// ErrCPUTimeout means the node stopped the read at its CPU time limit. The same accounts split over smaller reads
 	// can succeed.
 	ErrCPUTimeout = errors.New("node stopped the call at its CPU time limit")
+	// ErrTooManyAccounts means the accounts asked for and the accounts found for the owners asked for are more than one
+	// call of the node reads. Fewer accounts or owners at a time can succeed, unless one owner alone holds more.
+	ErrTooManyAccounts = errors.New("more accounts than one call of the node reads")
+	// ErrOwnersUnsupported means the read names owners on a chain where the accounts that hold the token are the
+	// wallets themselves.
+	ErrOwnersUnsupported = errors.New("owners are read only on solana")
 )
 
 // CollectionFile pairs a collection's identity with its schema SDL. Every
@@ -289,11 +295,13 @@ type LinkStamper interface {
 // BalanceReader reads a listed token at the node's newest final block: its supply, the accounts with authority over
 // it, and the balances of the accounts asked for. The Tron and Solana fetchers implement it.
 type BalanceReader interface {
-	// ReadBalances returns the read as a balance statement. accounts must not repeat. It returns ErrUnlistedToken for a
-	// token the config does not list, ErrInvalidAccount for an account not written as the chain's statements write
-	// addresses, ErrNotTokenAccount for an account that cannot hold the token, and ErrCPUTimeout when the node stops
-	// the read at its CPU time limit.
-	ReadBalances(ctx context.Context, token string, accounts []string) (statement.Balances, error)
+	// ReadBalances returns the read as a balance statement. accounts and owners must not repeat. owners are read on
+	// Solana only, where the read also covers each owner's token accounts of the token. It returns ErrUnlistedToken for
+	// a token the config does not list, ErrInvalidAccount for an account or owner not written as the chain's statements
+	// write addresses, ErrNotTokenAccount for an account that cannot hold the token, ErrOwnersUnsupported for owners on
+	// another chain, ErrTooManyAccounts when the accounts and the owners' accounts are more than one call of the node
+	// reads, and ErrCPUTimeout when the node stops the read at its CPU time limit.
+	ReadBalances(ctx context.Context, token string, accounts, owners []string) (statement.Balances, error)
 }
 
 // StateProver answers a read of an account and its storage slots at a block with the node's

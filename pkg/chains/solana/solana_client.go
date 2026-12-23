@@ -422,12 +422,17 @@ type Account struct {
 
 // GetFinalAccounts reads the accounts at keys from the newest finalized slot
 // and returns that slot, with the accounts in the order of keys and nil where
-// an account does not exist.
-func (c *Client) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) (uint64, []*Account, error) {
-	out, err := c.client.GetMultipleAccountsWithOpts(ctx, keys, &rpc.GetMultipleAccountsOpts{
+// an account does not exist. A minSlot above zero makes the node refuse the
+// read until its newest finalized slot reaches minSlot.
+func (c *Client) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey, minSlot uint64) (uint64, []*Account, error) {
+	opts := &rpc.GetMultipleAccountsOpts{
 		Encoding:   solana.EncodingBase64,
 		Commitment: commitmentFinalized,
-	})
+	}
+	if minSlot > 0 {
+		opts.MinContextSlot = &minSlot
+	}
+	out, err := c.client.GetMultipleAccountsWithOpts(ctx, keys, opts)
 	c.countRPCError(ctx, "getMultipleAccounts", err)
 	if err != nil {
 		return 0, nil, fmt.Errorf("getMultipleAccounts failed: %w", redactClientError(err))
@@ -442,6 +447,28 @@ func (c *Client) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) 
 		}
 	}
 	return out.Context.Slot, accounts, nil
+}
+
+// GetFinalTokenAccounts returns the addresses of owner's token accounts of
+// mint at the newest finalized slot, and that slot.
+func (c *Client) GetFinalTokenAccounts(ctx context.Context, owner, mint solana.PublicKey) (uint64, []solana.PublicKey, error) {
+	// Only the addresses are used, so the node sends none of the accounts'
+	// data.
+	var none uint64
+	out, err := c.client.GetTokenAccountsByOwner(ctx, owner, &rpc.GetTokenAccountsConfig{Mint: &mint}, &rpc.GetTokenAccountsOpts{
+		Commitment: commitmentFinalized,
+		Encoding:   solana.EncodingBase64,
+		DataSlice:  &rpc.DataSlice{Offset: &none, Length: &none},
+	})
+	c.countRPCError(ctx, "getTokenAccountsByOwner", err)
+	if err != nil {
+		return 0, nil, fmt.Errorf("getTokenAccountsByOwner failed: %w", redactClientError(err))
+	}
+	keys := make([]solana.PublicKey, len(out.Value))
+	for i, account := range out.Value {
+		keys[i] = account.Pubkey
+	}
+	return out.Context.Slot, keys, nil
 }
 
 // redactClientError routes an SDK error to the right redaction shape. The

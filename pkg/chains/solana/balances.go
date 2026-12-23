@@ -22,15 +22,20 @@ const (
 	tokenAccountSize = 165
 )
 
+// maxAccountsPerCall is the most accounts one getMultipleAccounts call reads.
+const maxAccountsPerCall = 100
+
 // errNotMint means a listed token's address does not hold a mint of the token program.
 var errNotMint = stderrors.New("token is not a mint of the token program")
 
-// ReadBalances implements chains.BalanceReader in tokens mode. token and accounts are 32-byte addresses in base58, as
-// statements write them, and accounts are token accounts: one that does not exist holds nothing and has no owner. The
-// mint and the accounts are read in one call at the newest finalized slot, and the statement's hashes are those of the
-// block at that slot. getBlock can answer that the block is not available yet for a slot the accounts were just read
-// at; the read then asks again every skipVerifyDelay until it gets the block or ctx ends.
-func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []string) (statement.Balances, error) {
+// ReadBalances implements chains.BalanceReader in tokens mode. token, accounts and owners are 32-byte addresses in
+// base58, as statements write them, and accounts are token accounts: one that does not exist holds nothing and has no
+// owner. Each owner's token accounts of token are looked up first, and the read covers them too, keeping those one of
+// owners still holds when it runs. The mint and the accounts are read in one call at the newest finalized slot, no
+// earlier than any lookup, and the statement's hashes are those of the block at that slot. getBlock can answer that the
+// block is not available yet for a slot the accounts were just read at; the read then asks again every
+// skipVerifyDelay until it gets the block or ctx ends.
+func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts, owners []string) (statement.Balances, error) {
 	if f.client == nil {
 		return statement.Balances{}, fmt.Errorf("fetcher not connected: call Connect(ctx) before ReadBalances")
 	}
@@ -45,18 +50,12 @@ func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []str
 	if err != nil {
 		return statement.Balances{}, fmt.Errorf("token %s: %w", token, err)
 	}
-	// A statement lists accounts in ascending order of their addresses as written.
-	accounts = slices.Sorted(slices.Values(accounts))
-	keys := []solana.PublicKey{mint}
-	for _, account := range accounts {
-		key, err := solana.PublicKeyFromBase58(account)
-		if err != nil {
-			return statement.Balances{}, fmt.Errorf("%w: %q", chains.ErrInvalidAccount, account)
-		}
-		keys = append(keys, key)
+	lookupSlot, keys, err := f.accountsToRead(ctx, mint, accounts, owners)
+	if err != nil {
+		return statement.Balances{}, err
 	}
 
-	slot, read, err := f.client.GetFinalAccounts(ctx, keys)
+	slot, read, err := f.client.GetFinalAccounts(ctx, append([]solana.PublicKey{mint}, keys...), lookupSlot)
 	if err != nil {
 		return statement.Balances{}, err
 	}
@@ -65,10 +64,17 @@ func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []str
 		return statement.Balances{}, fmt.Errorf("token %s: %w", token, err)
 	}
 	balances := statement.Balances{Chain: chain, Token: token, Number: slot, Supply: supply, Authorities: authorities}
-	for i, account := range accounts {
-		entry, err := readTokenAccount(account, read[i+1], mint)
+	balances.Owners = slices.Sorted(slices.Values(owners))
+	for i, key := range keys {
+		address := key.String()
+		entry, err := readTokenAccount(address, read[i+1], mint)
 		if err != nil {
-			return statement.Balances{}, fmt.Errorf("account %s: %w", account, err)
+			return statement.Balances{}, fmt.Errorf("account %s: %w", address, err)
+		}
+		// An account found for an owner is left out when it was closed, or passed to an owner not asked for, before
+		// the read.
+		if !slices.Contains(accounts, address) && !slices.Contains(owners, entry.Owner) {
+			continue
 		}
 		balances.Accounts = append(balances.Accounts, entry)
 	}
@@ -84,6 +90,48 @@ func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []str
 	}
 	balances.Hash, balances.ParentHash = block.Blockhash, block.PreviousBlockhash
 	return balances, nil
+}
+
+// publicKeys parses addresses written as statements write Solana addresses, and refuses any other form with
+// chains.ErrInvalidAccount.
+func publicKeys(addresses []string) ([]solana.PublicKey, error) {
+	keys := make([]solana.PublicKey, len(addresses))
+	for i, address := range addresses {
+		key, err := solana.PublicKeyFromBase58(address)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %q", chains.ErrInvalidAccount, address)
+		}
+		keys[i] = key
+	}
+	return keys, nil
+}
+
+// accountsToRead returns the keys of the accounts a read of accounts and owners covers, in ascending order of their
+// addresses as statements write them and each once, and the highest slot the owners' lookups ran at. Each owner's
+// token accounts of mint are looked up at the newest finalized slot.
+func (f *Fetcher) accountsToRead(ctx context.Context, mint solana.PublicKey, accounts, owners []string) (uint64, []solana.PublicKey, error) {
+	ownerKeys, err := publicKeys(owners)
+	if err != nil {
+		return 0, nil, err
+	}
+	var lookupSlot uint64
+	addresses := slices.Clone(accounts)
+	for _, owner := range ownerKeys {
+		slot, found, err := f.client.GetFinalTokenAccounts(ctx, owner, mint)
+		if err != nil {
+			return 0, nil, fmt.Errorf("owner %s: %w", owner, err)
+		}
+		lookupSlot = max(lookupSlot, slot)
+		for _, key := range found {
+			addresses = append(addresses, key.String())
+		}
+	}
+	addresses = slices.Compact(slices.Sorted(slices.Values(addresses)))
+	if len(addresses)+1 > maxAccountsPerCall {
+		return 0, nil, fmt.Errorf("%w: %d accounts and the mint", chains.ErrTooManyAccounts, len(addresses))
+	}
+	keys, err := publicKeys(addresses)
+	return lookupSlot, keys, err
 }
 
 // readMint returns a mint's supply and its authorities, in the order of their roles, as a statement lists them.
