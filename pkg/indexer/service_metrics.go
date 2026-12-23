@@ -18,6 +18,9 @@ type serviceMetrics struct {
 	prunerCycleDuration    metric.Float64Histogram
 	prunerCycleBlocks      metric.Int64Counter
 	prunerCycleDocs        metric.Int64Counter
+	prunerDocsInvalid      metric.Int64Counter
+	prunerDocsParked       metric.Int64Gauge
+	prunerCycleFailures    metric.Int64Counter
 	snapshotCycleDuration  metric.Float64Histogram
 	snapshotCycleSnapshots metric.Int64Counter
 }
@@ -46,6 +49,27 @@ func newServiceMetrics(meter metric.Meter) *serviceMetrics {
 	if err != nil {
 		otel.Handle(err)
 	}
+	prunerDocsInvalid, err := meter.Int64Counter("shinzo.pruner.docs.invalid",
+		metric.WithDescription("Malformed docIDs encountered by completed pruner cycles; repeated retries count again."),
+		metric.WithUnit("{doc}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
+	prunerDocsParked, err := meter.Int64Gauge("shinzo.pruner.docs.parked",
+		metric.WithDescription("DocIDs parked for purge retry after each completed pruner cycle."),
+		metric.WithUnit("{doc}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
+	prunerCycleFailures, err := meter.Int64Counter("shinzo.pruner.cycle.failures",
+		metric.WithDescription("Completed pruner cycles whose timed operation returned an error."),
+		metric.WithUnit("{cycle}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
 	snapshotCycleDuration, err := meter.Float64Histogram("shinzo.snapshot.cycle.duration",
 		metric.WithDescription("Duration of every completed snapshot cycle, including no-op and failed cycles."),
 		metric.WithUnit("ms"),
@@ -66,6 +90,9 @@ func newServiceMetrics(meter metric.Meter) *serviceMetrics {
 		prunerCycleDuration:    prunerCycleDuration,
 		prunerCycleBlocks:      prunerCycleBlocks,
 		prunerCycleDocs:        prunerCycleDocs,
+		prunerDocsInvalid:      prunerDocsInvalid,
+		prunerDocsParked:       prunerDocsParked,
+		prunerCycleFailures:    prunerCycleFailures,
 		snapshotCycleDuration:  snapshotCycleDuration,
 		snapshotCycleSnapshots: snapshotCycleSnapshots,
 	}
@@ -77,6 +104,11 @@ func (m *serviceMetrics) observePrunerCycle(ev pruner.CycleEvent) {
 	m.prunerCycleDuration.Record(context.Background(), float64(ev.Duration)/float64(time.Millisecond))
 	m.prunerCycleBlocks.Add(context.Background(), ev.Blocks)
 	m.prunerCycleDocs.Add(context.Background(), ev.Docs)
+	m.prunerDocsInvalid.Add(context.Background(), ev.Invalid)
+	m.prunerDocsParked.Record(context.Background(), ev.Parked)
+	if ev.Err != nil {
+		m.prunerCycleFailures.Add(context.Background(), 1)
+	}
 }
 
 // observeSnapshotCycle exports one completed snapshot cycle. It runs on the

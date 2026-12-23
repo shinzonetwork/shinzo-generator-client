@@ -1441,8 +1441,17 @@ func TestRetryPendingPurges_PurgesOrphansOfDiscardedEntries(t *testing.T) {
 	_, refused = reAddBlockDoc(t, n, 1)
 	require.False(t, refused, "the uncounted retry must hard-purge the soft-deleted orphans")
 	assert.Equal(t, 0, q.PendingCount(), "a successful retry empties the parked list")
+	assert.Equal(t, int64(q.PendingCount()), p.GetMetrics().ParkedDocs)
 	assert.Equal(t, int64(0), p.totalBlocksPruned, "the retry must not count")
 	assert.Equal(t, int64(0), p.totalDocsPruned)
+
+	var events []CycleEvent
+	p.SetCycleObserver(func(ev CycleEvent) { events = append(events, ev) })
+	require.NoError(t, p.timedCycle(context.Background(), p.runPrune))
+	require.Len(t, events, 1)
+	assert.Equal(t, int64(0), events[0].Parked, "the next cycle reports the emptied parked inventory")
+	assert.Equal(t, int64(q.PendingCount()), events[0].Parked)
+	assert.Equal(t, int64(q.PendingCount()), p.GetMetrics().ParkedDocs)
 
 	reloaded := NewIndexerQueue()
 	_, err = reloaded.LoadFromFile(path)
@@ -1481,6 +1490,7 @@ func TestRunIndexerQueuePrune_ParksOnPurgeFailure(t *testing.T) {
 	require.Len(t, events, 1)
 	assert.Equal(t, int64(2), events[0].Blocks)
 	assert.Equal(t, int64(2), events[0].Docs)
+	assert.Equal(t, int64(3), events[0].Parked)
 	assert.Error(t, events[0].Err)
 	assert.Equal(t, p.GetMetrics().TotalDocsPruned, events[0].Docs,
 		"the failed drain still counts the docIDs it requested")
@@ -1488,6 +1498,7 @@ func TestRunIndexerQueuePrune_ParksOnPurgeFailure(t *testing.T) {
 	assert.Equal(t, 1, q.Len(), "only the newest entry survives the drain")
 	assert.Equal(t, int64(2), p.totalBlocksPruned, "the drained blocks were counted exactly once")
 	assert.Equal(t, 3, q.PendingCount(), "the failed purge's docIDs must be parked")
+	assert.Equal(t, int64(q.PendingCount()), p.GetMetrics().ParkedDocs)
 	assert.Equal(t, int64(2), p.totalDocsPruned, "the count reflects the requested docIDs, not the failed collection")
 
 	// The deferred checkpoint persisted both the drained removal and the
@@ -1504,6 +1515,7 @@ func TestRunIndexerQueuePrune_ParksOnPurgeFailure(t *testing.T) {
 	assert.NoError(t, err)
 	require.Len(t, events, 2)
 	assert.Equal(t, int64(0), events[1].Docs)
+	assert.Equal(t, int64(3), events[1].Parked, "a failed retry keeps the same parked inventory")
 	assert.NoError(t, events[1].Err)
 	var emittedDocs int64
 	for _, ev := range events {
@@ -1513,6 +1525,7 @@ func TestRunIndexerQueuePrune_ParksOnPurgeFailure(t *testing.T) {
 	assert.Equal(t, int64(2), p.totalBlocksPruned, "the retry must not count")
 	assert.Equal(t, int64(2), p.totalDocsPruned)
 	assert.Equal(t, 3, q.PendingCount(), "a failed retry keeps the docIDs parked")
+	assert.Equal(t, int64(q.PendingCount()), p.GetMetrics().ParkedDocs)
 
 	reloaded = NewIndexerQueue()
 	_, err = reloaded.LoadFromFile(path)

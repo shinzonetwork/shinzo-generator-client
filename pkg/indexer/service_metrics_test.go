@@ -145,6 +145,131 @@ func TestServiceMetrics_PrunerCycleDocs(t *testing.T) {
 	assert.Equal(t, int64(6), sumByName("shinzo.pruner.cycle.blocks"))
 }
 
+// TestServiceMetrics_PrunerDocsInvalidCountsRepeatedRetries drives the
+// unresolved malformed docID scenario: the docID stays parked and is retried
+// every cycle, so each retry reaches the counter, while a cycle that encounters
+// no invalid docID leaves it unchanged.
+func TestServiceMetrics_PrunerDocsInvalidCountsRepeatedRetries(t *testing.T) {
+	t.Parallel()
+	td := testutils.SetupTestDefraDB(t, evm.NewCollectionNames(evm.DefaultCollectionPrefix))
+	converter, err := evm.NewConverter(&config.Config{
+		Chain: config.ChainConfig{Name: "Ethereum", Network: "Mainnet"},
+	})
+	require.NoError(t, err)
+
+	p := pruner.NewPruner(&config.PrunerConfig{
+		Enabled:         true,
+		MaxBlocks:       100,
+		IntervalSeconds: 1,
+	}, td.Node, converter)
+	q := pruner.NewIndexerQueue()
+	q.ParkDocIDs(map[string][]string{converter.Collections().BlockCollection(): {"not-a-valid-docid"}})
+	p.SetQueue(q)
+
+	reader, meter := newManualReaderMeter(t)
+	sm := newServiceMetrics(meter)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var observed atomic.Int64
+	p.SetCycleObserver(func(ev pruner.CycleEvent) {
+		sm.observePrunerCycle(ev)
+		if ev.Invalid > 0 && observed.Add(1) >= 2 {
+			cancel()
+		}
+	})
+
+	require.NoError(t, p.Start(ctx))
+	defer p.Stop()
+	require.Eventually(t, func() bool { return observed.Load() >= 2 }, 15*time.Second, 100*time.Millisecond)
+
+	invalidSum := func() int64 {
+		t.Helper()
+		got := metricByName(t, collectServiceMetrics(t, reader), "shinzo.pruner.docs.invalid")
+		assert.Equal(t, "{doc}", got.Unit)
+		sum, ok := got.Data.(metricdata.Sum[int64])
+		require.True(t, ok)
+		assert.True(t, sum.IsMonotonic)
+		require.Len(t, sum.DataPoints, 1)
+		assert.Equal(t, 0, sum.DataPoints[0].Attributes.Len())
+		return sum.DataPoints[0].Value
+	}
+
+	assert.Equal(t, int64(2), invalidSum())
+	sm.observePrunerCycle(pruner.CycleEvent{Duration: time.Millisecond})
+	assert.Equal(t, int64(2), invalidSum())
+}
+
+func TestServiceMetrics_PrunerDocsParked(t *testing.T) {
+	t.Parallel()
+	reader, meter := newManualReaderMeter(t)
+	sm := newServiceMetrics(meter)
+
+	parkedValue := func() int64 {
+		t.Helper()
+		got := metricByName(t, collectServiceMetrics(t, reader), "shinzo.pruner.docs.parked")
+		assert.Equal(t, "{doc}", got.Unit)
+		gauge, ok := got.Data.(metricdata.Gauge[int64])
+		require.True(t, ok)
+		require.Len(t, gauge.DataPoints, 1)
+		assert.Equal(t, 0, gauge.DataPoints[0].Attributes.Len())
+		return gauge.DataPoints[0].Value
+	}
+
+	sm.observePrunerCycle(pruner.CycleEvent{Duration: time.Millisecond})
+	assert.Equal(t, int64(0), parkedValue())
+
+	sm.observePrunerCycle(pruner.CycleEvent{Parked: 2, Duration: time.Millisecond})
+	assert.Equal(t, int64(2), parkedValue())
+
+	sm.observePrunerCycle(pruner.CycleEvent{Parked: 2, Duration: time.Millisecond})
+	assert.Equal(t, int64(2), parkedValue())
+
+	sm.observePrunerCycle(pruner.CycleEvent{Parked: 0, Duration: time.Millisecond})
+	assert.Equal(t, int64(0), parkedValue())
+}
+
+func TestServiceMetrics_PrunerCycleFailures(t *testing.T) {
+	t.Parallel()
+	reader, meter := newManualReaderMeter(t)
+	sm := newServiceMetrics(meter)
+
+	failuresMetric := func() (metricdata.Metrics, bool) {
+		t.Helper()
+		for _, m := range collectServiceMetrics(t, reader) {
+			if m.Name == "shinzo.pruner.cycle.failures" {
+				return m, true
+			}
+		}
+		return metricdata.Metrics{}, false
+	}
+	failuresSum := func() int64 {
+		t.Helper()
+		got, ok := failuresMetric()
+		require.True(t, ok)
+		assert.Equal(t, "{cycle}", got.Unit)
+		sum, isSum := got.Data.(metricdata.Sum[int64])
+		require.True(t, isSum)
+		assert.True(t, sum.IsMonotonic)
+		require.Len(t, sum.DataPoints, 1)
+		assert.Equal(t, 0, sum.DataPoints[0].Attributes.Len())
+		return sum.DataPoints[0].Value
+	}
+
+	sm.observePrunerCycle(pruner.CycleEvent{Blocks: 2, Docs: 4, Duration: time.Millisecond})
+	sm.observePrunerCycle(pruner.CycleEvent{Parked: 3, Duration: time.Millisecond})
+	_, present := failuresMetric()
+	assert.False(t, present, "successful and parked-only cycles must not increment failures")
+
+	sm.observePrunerCycle(pruner.CycleEvent{Err: errors.New("prune cycle failed"), Duration: time.Millisecond})
+	assert.Equal(t, int64(1), failuresSum())
+
+	sm.observePrunerCycle(pruner.CycleEvent{Err: fmt.Errorf("get lowest block: %w", pruner.ErrNoValidBlocks), Duration: time.Millisecond})
+	assert.Equal(t, int64(2), failuresSum())
+
+	sm.observePrunerCycle(pruner.CycleEvent{Parked: 3, Duration: time.Millisecond})
+	assert.Equal(t, int64(2), failuresSum())
+}
+
 func TestServiceMetrics_SnapshotCycleDuration(t *testing.T) {
 	t.Parallel()
 	reader, meter := newManualReaderMeter(t)
