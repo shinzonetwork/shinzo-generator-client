@@ -239,6 +239,10 @@ type CosmosConfig struct {
 	Host   string `yaml:"host"`    // e.g. "testnet.shinzo.network" (env: COSMOS_HOST)
 	RPCURL string `yaml:"rpc_url"` // CometBFT RPC base URL, e.g. "http://host:26657" (env: COSMOS_RPC_URL)
 	LCDURL string `yaml:"lcd_url"` // Cosmos REST (LCD) base URL, e.g. "http://host:1317" (env: COSMOS_LCD_URL)
+	// ChainID is the Cosmos chain ID both endpoints must serve: CometBFT's
+	// node_info.network and the REST blocks' chain_id. It is not derived from
+	// chain.chain_id: Kava's is "kava_2222-10" for EVM chain 2222.
+	ChainID string `yaml:"chain_id"` // e.g. "91273001" (env: COSMOS_CHAIN_ID)
 	// RequestTimeoutSeconds bounds each CometBFT/REST request when positive;
 	// 0 or negative leaves requests bounded only by the caller's context.
 	RequestTimeoutSeconds int `yaml:"request_timeout_seconds"` // (env: COSMOS_REQUEST_TIMEOUT_SECONDS)
@@ -490,6 +494,9 @@ func validateCosmosConfig(cfg *Config) error {
 	}
 	if strings.TrimSpace(cfg.Geth.NodeURL) == "" && strings.TrimSpace(cfg.Geth.WsURL) == "" {
 		return fmt.Errorf("chain adapter %q requires cosmos.host, or a geth node_url/ws_url (env: GETH_RPC_URL, GETH_WS_URL)", CosmosChainAdapter)
+	}
+	if strings.TrimSpace(cfg.Cosmos.ChainID) == "" {
+		return fmt.Errorf("chain adapter %q requires cosmos.chain_id (env: COSMOS_CHAIN_ID)", CosmosChainAdapter)
 	}
 	return nil
 }
@@ -847,6 +854,9 @@ func applyCosmosEnvOverrides(cfg *Config) {
 	}
 	if lcdURL := os.Getenv("COSMOS_LCD_URL"); lcdURL != "" {
 		cfg.Cosmos.LCDURL = lcdURL
+	}
+	if chainID := os.Getenv("COSMOS_CHAIN_ID"); chainID != "" {
+		cfg.Cosmos.ChainID = chainID
 	}
 	if raw := os.Getenv("COSMOS_REQUEST_TIMEOUT_SECONDS"); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil {

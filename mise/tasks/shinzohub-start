@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #MISE description = "Run the cosmos-evm generator against ShinzoHub testnet"
-# Run the generator against ShinzoHub using config/config_shinzohub.yaml.
+# Run the generator against ShinzoHub using config/config_cosmos.yaml.
 # All endpoints derive from one node host (cosmos.host): EVM :8545, CometBFT
 # :26657, REST :1317. The config loader reads .env and lets non-empty env vars
 # override the YAML, so the per-endpoint variables are pinned empty here: an
@@ -17,4 +17,4 @@ export GETH_API_KEY="" GETH_API_KEY_TYPE="" INDEXER_START_HEIGHT=""
 if [ ! -x bin/block_poster_cosmos ] || [ "${REBUILD:-1}" = "1" ]; then
   mise run cosmos-build
 fi
-exec ./bin/block_poster_cosmos -config config/config_shinzohub.yaml "$@"
+exec ./bin/block_poster_cosmos -config config/config_cosmos.yaml "$@"

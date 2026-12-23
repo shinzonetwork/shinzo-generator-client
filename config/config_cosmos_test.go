@@ -24,15 +24,42 @@ func writeCosmosConfig(t *testing.T, sections string) string {
 func clearCosmosEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
-		"GETH_RPC_URL", "GETH_WS_URL", "COSMOS_HOST", "COSMOS_RPC_URL", "COSMOS_LCD_URL",
+		"GETH_RPC_URL", "GETH_WS_URL", "COSMOS_HOST", "COSMOS_RPC_URL", "COSMOS_LCD_URL", "COSMOS_CHAIN_ID",
 		"COSMOS_REQUEST_TIMEOUT_SECONDS", "CHAIN_NAME", "CHAIN_NETWORK", "CHAIN_ID", "CHAIN_ADAPTER", "SCHEMA_AUTH_MODE",
 	} {
 		t.Setenv(k, "")
 	}
 }
 
-func TestLoadConfig_CosmosHostDerivesEndpoints(t *testing.T) {
+// withCosmosChainID is clearCosmosEnv for tests about other settings: it
+// supplies the required cosmos.chain_id from the environment.
+func withCosmosChainID(t *testing.T) {
+	t.Helper()
 	clearCosmosEnv(t)
+	t.Setenv("COSMOS_CHAIN_ID", "kava_2222-10")
+}
+
+func TestLoadConfig_CosmosRequiresCosmosChainID(t *testing.T) {
+	clearCosmosEnv(t)
+	_, err := LoadConfig(writeCosmosConfig(t, "cosmos:\n  host: \"node.example\"\n"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cosmos.chain_id")
+}
+
+func TestLoadConfig_CosmosChainID(t *testing.T) {
+	clearCosmosEnv(t)
+	cfg, err := LoadConfig(writeCosmosConfig(t, "cosmos:\n  host: \"node.example\"\n  chain_id: \"kava_2222-10\"\n"))
+	require.NoError(t, err)
+	assert.Equal(t, "kava_2222-10", cfg.Cosmos.ChainID)
+
+	t.Setenv("COSMOS_CHAIN_ID", "kava_2222-11")
+	cfg, err = LoadConfig(writeCosmosConfig(t, "cosmos:\n  host: \"node.example\"\n  chain_id: \"kava_2222-10\"\n"))
+	require.NoError(t, err)
+	assert.Equal(t, "kava_2222-11", cfg.Cosmos.ChainID, "COSMOS_CHAIN_ID overrides the file")
+}
+
+func TestLoadConfig_CosmosHostDerivesEndpoints(t *testing.T) {
+	withCosmosChainID(t)
 	cfg, err := LoadConfig(writeCosmosConfig(t, "cosmos:\n  host: \"node.example\"\n"))
 	require.NoError(t, err)
 	assert.Equal(t, "http://node.example:8545", cfg.Geth.NodeURL)
@@ -41,7 +68,7 @@ func TestLoadConfig_CosmosHostDerivesEndpoints(t *testing.T) {
 }
 
 func TestLoadConfig_CosmosExplicitURLsWinOverHost(t *testing.T) {
-	clearCosmosEnv(t)
+	withCosmosChainID(t)
 	cfg, err := LoadConfig(writeCosmosConfig(t,
 		"geth:\n  node_url: \"https://evm.example\"\ncosmos:\n  host: \"node.example\"\n  rpc_url: \"https://rpc.example\"\n"))
 	require.NoError(t, err)
@@ -51,7 +78,7 @@ func TestLoadConfig_CosmosExplicitURLsWinOverHost(t *testing.T) {
 }
 
 func TestLoadConfig_CosmosEnvOverrides(t *testing.T) {
-	clearCosmosEnv(t)
+	withCosmosChainID(t)
 	t.Setenv("COSMOS_RPC_URL", "https://rpc.env")
 	t.Setenv("COSMOS_LCD_URL", "https://lcd.env")
 	t.Setenv("GETH_RPC_URL", "https://evm.env")
@@ -76,7 +103,7 @@ func TestLoadConfig_CosmosValidation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			clearCosmosEnv(t)
+			withCosmosChainID(t)
 			_, err := LoadConfig(writeCosmosConfig(t, tt.sections))
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.wantErr)
@@ -85,7 +112,7 @@ func TestLoadConfig_CosmosValidation(t *testing.T) {
 }
 
 func TestLoadConfig_CosmosRequiresChainID(t *testing.T) {
-	clearCosmosEnv(t)
+	withCosmosChainID(t)
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("chain:\n  name: \"Kava\"\n  network: \"Mainnet\"\n  adapter: \"cosmos\"\ndefradb:\n  embedded: true\ncosmos:\n  host: \"node.example\"\n"), 0o600))
 	_, err := LoadConfig(path)
@@ -94,15 +121,15 @@ func TestLoadConfig_CosmosRequiresChainID(t *testing.T) {
 
 func TestLoadConfig_ShippedCosmosConfigs(t *testing.T) {
 	for _, tc := range []struct {
-		file, prefix string
-		chainID      uint64
-		env          map[string]string
+		file, prefix  string
+		chainID       uint64
+		cosmosChainID string
+		env           map[string]string
 	}{
-		{"config_shinzohub.yaml", "Shinzohub__Testnet", 91273001, nil},
-		// The cosmos adapter's default config, which release builds require.
-		{"config_cosmos.yaml", "Shinzohub__Testnet", 91273001, nil},
+		// The cosmos adapter's default config (ShinzoHub testnet), which release builds require.
+		{"config_cosmos.yaml", "Shinzohub__Testnet", 91273001, "91273001", nil},
 		// Kava ships no endpoints: they come from the environment.
-		{"config_kava.yaml", "Kava__Mainnet", 2222, map[string]string{
+		{"config_kava.yaml", "Kava__Mainnet", 2222, "kava_2222-10", map[string]string{
 			"GETH_RPC_URL": "https://evm.kava.example", "COSMOS_RPC_URL": "https://rpc.kava.example", "COSMOS_LCD_URL": "https://lcd.kava.example",
 		}},
 	} {
@@ -116,6 +143,7 @@ func TestLoadConfig_ShippedCosmosConfigs(t *testing.T) {
 			assert.Equal(t, CosmosChainAdapter, cfg.Chain.Adapter)
 			assert.Equal(t, tc.prefix, cfg.Chain.Name+"__"+cfg.Chain.Network)
 			assert.Equal(t, tc.chainID, cfg.Chain.ChainID)
+			assert.Equal(t, tc.cosmosChainID, cfg.Cosmos.ChainID)
 			assert.NotEmpty(t, cfg.Geth.NodeURL)
 			assert.NotEmpty(t, cfg.Cosmos.RPCURL)
 			assert.NotEmpty(t, cfg.Cosmos.LCDURL)
@@ -127,7 +155,7 @@ func TestLoadConfig_ShippedCosmosConfigs(t *testing.T) {
 // public endpoint: started without the endpoint env vars, it fails at load
 // instead of indexing from a rate-limited public node.
 func TestLoadConfig_KavaRequiresEndpoints(t *testing.T) {
-	clearCosmosEnv(t)
+	withCosmosChainID(t)
 	_, err := LoadConfig("config_kava.yaml")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "COSMOS_RPC_URL")

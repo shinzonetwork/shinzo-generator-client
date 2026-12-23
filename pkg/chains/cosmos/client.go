@@ -64,45 +64,53 @@ type Client struct {
 	rpcURL string
 	lcdURL string
 	http   *http.Client
-	// chainID is the chain both endpoints serve, set by Connect. Every REST
-	// block must carry it.
+	// chainID is the Cosmos chain ID both endpoints must serve. Connect
+	// checks it, and every REST block must carry it.
 	chainID string
 }
 
-// NewClient creates a Client. A positive timeout bounds each request.
-func NewClient(rpcURL, lcdURL string, timeout time.Duration) *Client {
+// NewClient creates a Client for the chain chainID. A positive timeout
+// bounds each request.
+func NewClient(rpcURL, lcdURL, chainID string, timeout time.Duration) *Client {
 	httpClient := &http.Client{}
 	if timeout > 0 {
 		httpClient.Timeout = timeout
 	}
 	return &Client{
-		rpcURL: strings.TrimRight(rpcURL, "/"),
-		lcdURL: strings.TrimRight(lcdURL, "/"),
-		http:   httpClient,
+		rpcURL:  strings.TrimRight(rpcURL, "/"),
+		lcdURL:  strings.TrimRight(lcdURL, "/"),
+		http:    httpClient,
+		chainID: chainID,
 	}
 }
 
-// Connect checks that the CometBFT and REST endpoints serve the same chain:
-// the node's network from /status must equal the chain ID of the latest REST
-// block. /block_results carries no block hash, so for an empty block nothing
-// else would catch an rpc_url that points at another network.
+// Connect checks that the CometBFT and REST endpoints both serve the
+// configured chain: the node's network from /status and the chain ID of the
+// latest REST block must equal it. /block_results carries no block hash, so
+// for an empty block nothing else would catch an rpc_url that points at
+// another network.
 func (c *Client) Connect(ctx context.Context) error {
+	if c.chainID == "" {
+		return fmt.Errorf("cosmos connect: no chain ID configured") //nolint:err113
+	}
 	var status rpcResponse[nodeStatus]
 	if err := c.getJSON(ctx, c.rpcURL+"/status", &status); err != nil {
 		return fmt.Errorf("cosmos connect: CometBFT status: %w", err)
 	}
-	if status.Error != nil || status.Result == nil || status.Result.NodeInfo.Network == "" {
-		return fmt.Errorf("cosmos connect: CometBFT status has no node_info.network") //nolint:err113
+	if status.Result == nil || status.Result.NodeInfo.Network != c.chainID {
+		var network string
+		if status.Result != nil {
+			network = status.Result.NodeInfo.Network
+		}
+		return fmt.Errorf("cosmos connect: CometBFT serves network %q, want %q (cosmos.chain_id)", network, c.chainID) //nolint:err113
 	}
 	var latest lcdLatestBlock
 	if err := c.getJSON(ctx, c.lcdURL+"/cosmos/base/tendermint/v1beta1/blocks/latest", &latest); err != nil {
 		return fmt.Errorf("cosmos connect: REST latest block: %w", err)
 	}
-	network, chainID := status.Result.NodeInfo.Network, latest.Block.Header.ChainID
-	if network != chainID {
-		return fmt.Errorf("cosmos connect: CometBFT serves network %q but REST serves chain %q: rpc_url and lcd_url must point at the same chain", network, chainID) //nolint:err113
+	if latest.Block.Header.ChainID != c.chainID {
+		return fmt.Errorf("cosmos connect: REST serves chain %q, want %q (cosmos.chain_id)", latest.Block.Header.ChainID, c.chainID) //nolint:err113
 	}
-	c.chainID = chainID
 	return nil
 }
 
