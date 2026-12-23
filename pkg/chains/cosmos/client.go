@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,6 +23,38 @@ const maxResponseBytes = 64 << 20
 // errorBodyPreviewBytes bounds how much of a failed response body is quoted
 // in the returned error.
 const errorBodyPreviewBytes = 200
+
+// ErrHeightNotYetAvailable marks a height the REST or CometBFT node has not
+// reached yet, though the EVM side already serves it. Its text keeps the
+// "not found" convention of pkg/errors.IsErrNotFound, so the processor waits
+// for the height as it does for an EVM height not produced yet instead of
+// dropping it after the ordinary retries.
+var ErrHeightNotYetAvailable = errors.New("height not found yet")
+
+// notYetAvailableMarkers are the answers (HTTP 500) of a node that is behind
+// the requested height. A pruned height ("height N is not available, lowest
+// height is M") is deliberately absent: waiting never clears it.
+var notYetAvailableMarkers = []string{ //nolint:gochecknoglobals // read-only match table
+	// Cosmos REST: "invalid height: requested height N but height must not
+	// be less than 1 or greater than the current height N-1".
+	"greater than the current height",
+	// CometBFT: "height N must be less than or equal to the current
+	// blockchain height N-1".
+	"must be less than or equal to the current blockchain height",
+	// CometBFT block_results before the height's results are saved.
+	"could not find results for height",
+}
+
+// heightNotYetAvailable reports whether a node answer says the requested
+// height is above its current height.
+func heightNotYetAvailable(answer string) bool {
+	for _, marker := range notYetAvailableMarkers {
+		if strings.Contains(answer, marker) {
+			return true
+		}
+	}
+	return false
+}
 
 // Client reads the native Cosmos view of a block from a CometBFT RPC
 // endpoint (/block_results: execution results and events) and the Cosmos
@@ -66,6 +99,8 @@ func (c *Client) FetchBlock(ctx context.Context, height int64) (*Block, error) {
 		rpcErr = c.getJSON(ctx, fmt.Sprintf("%s/block_results?height=%d", c.rpcURL, height), &resp)
 		if rpcErr == nil {
 			switch {
+			case resp.Error != nil && heightNotYetAvailable(resp.Error.Data):
+				rpcErr = fmt.Errorf("block_results: %w: %s", ErrHeightNotYetAvailable, resp.Error.Data)
 			case resp.Error != nil:
 				rpcErr = fmt.Errorf("block_results: %s: %s", resp.Error.Message, resp.Error.Data) //nolint:err113
 			case resp.Result == nil:
@@ -101,6 +136,10 @@ func (c *Client) getJSON(ctx context.Context, url string, out any) error {
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
+		// Matched on the whole body: the quoted preview may cut the marker off.
+		if heightNotYetAvailable(string(body)) {
+			return fmt.Errorf("GET %s: %w: %s", req.URL.Path, ErrHeightNotYetAvailable, truncate(string(body), errorBodyPreviewBytes))
+		}
 		return fmt.Errorf("GET %s: status %d: %s", req.URL.Path, resp.StatusCode, truncate(string(body), errorBodyPreviewBytes)) //nolint:err113
 	}
 	if err := json.Unmarshal(body, out); err != nil {
