@@ -2,11 +2,21 @@ package indexer
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/shinzonetwork/shinzo-generator-client/config"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/pruner"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/snapshot"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/metric"
@@ -133,4 +143,197 @@ func TestServiceMetrics_PrunerCycleDocs(t *testing.T) {
 	sm.observePrunerCycle(pruner.CycleEvent{Blocks: 1, Docs: 0, Duration: time.Millisecond})
 	assert.Equal(t, int64(16), docSum())
 	assert.Equal(t, int64(6), sumByName("shinzo.pruner.cycle.blocks"))
+}
+
+func TestServiceMetrics_SnapshotCycleDuration(t *testing.T) {
+	t.Parallel()
+	reader, meter := newManualReaderMeter(t)
+	sm := newServiceMetrics(meter)
+
+	events := []snapshot.CycleEvent{
+		{Duration: 0},
+		{Snapshots: 1, Duration: 8 * time.Millisecond},
+		{Snapshots: 0, Duration: 2500 * time.Microsecond},
+	}
+	for _, ev := range events {
+		sm.observeSnapshotCycle(ev)
+	}
+
+	got := metricByName(t, collectServiceMetrics(t, reader), "shinzo.snapshot.cycle.duration")
+	assert.Equal(t, "ms", got.Unit)
+	hist, ok := got.Data.(metricdata.Histogram[float64])
+	require.True(t, ok)
+	require.Len(t, hist.DataPoints, 1)
+	dp := hist.DataPoints[0]
+	assert.Equal(t, uint64(len(events)), dp.Count)
+	assert.InDelta(t, 10.5, dp.Sum, 1e-9)
+}
+
+func TestServiceMetrics_SnapshotCycleSnapshots(t *testing.T) {
+	t.Parallel()
+	reader, meter := newManualReaderMeter(t)
+	sm := newServiceMetrics(meter)
+
+	snapshotSum := func() int64 {
+		t.Helper()
+		got := metricByName(t, collectServiceMetrics(t, reader), "shinzo.snapshot.cycle.snapshots")
+		assert.Equal(t, "{snapshot}", got.Unit)
+		sum, ok := got.Data.(metricdata.Sum[int64])
+		require.True(t, ok)
+		assert.True(t, sum.IsMonotonic)
+		require.Len(t, sum.DataPoints, 1)
+		return sum.DataPoints[0].Value
+	}
+
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Duration: time.Millisecond})
+	assert.Equal(t, int64(0), snapshotSum())
+
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Snapshots: 1, Duration: time.Millisecond})
+	assert.Equal(t, int64(1), snapshotSum())
+
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Snapshots: 1, Duration: time.Millisecond})
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Snapshots: 1, Duration: time.Millisecond})
+	assert.Equal(t, int64(3), snapshotSum())
+
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Duration: time.Millisecond})
+	assert.Equal(t, int64(3), snapshotSum())
+}
+
+// TestServiceMetrics_SnapshotCounterExceedsRetainedCap documents the
+// intentional difference between the monotonic creation counter and
+// GetMetrics().TotalSnapshots, which reports the retained-file count.
+func TestServiceMetrics_SnapshotCounterExceedsRetainedCap(t *testing.T) {
+	t.Parallel()
+	td := testutils.SetupTestDefraDB(t, evm.NewCollectionNames(evm.DefaultCollectionPrefix))
+	converter, err := evm.NewConverter(&config.Config{
+		Chain: config.ChainConfig{Name: "Ethereum", Network: "Mainnet"},
+	})
+	require.NoError(t, err)
+	handler, err := defra.NewBlockHandler(td.Node, 1000)
+	require.NoError(t, err)
+	seedSnapshotMetricsBlocks(t, converter, handler, 100, 107)
+
+	reader, meter := newManualReaderMeter(t)
+	sm := newServiceMetrics(meter)
+	s := snapshot.New(&config.SnapshotConfig{
+		Enabled:         true,
+		Dir:             t.TempDir(),
+		BlocksPerFile:   2,
+		IntervalSeconds: 1,
+		MaxSnapshots:    2,
+	}, td.Node, converter)
+
+	var created atomic.Int64
+	s.SetCycleObserver(func(ev snapshot.CycleEvent) {
+		sm.observeSnapshotCycle(ev)
+		created.Add(int64(ev.Snapshots))
+	})
+
+	ctx := t.Context()
+	require.NoError(t, s.Start(ctx))
+	defer s.Stop()
+
+	require.Eventually(t, func() bool { return created.Load() == 4 }, 15*time.Second, 100*time.Millisecond)
+
+	got := metricByName(t, collectServiceMetrics(t, reader), "shinzo.snapshot.cycle.snapshots")
+	assert.Equal(t, "{snapshot}", got.Unit)
+	sum, ok := got.Data.(metricdata.Sum[int64])
+	require.True(t, ok)
+	require.Len(t, sum.DataPoints, 1)
+	assert.Equal(t, int64(4), sum.DataPoints[0].Value)
+
+	m := s.GetMetrics()
+	assert.Equal(t, 2, m.TotalSnapshots, "retention keeps only the cap while the counter keeps counting creations")
+	assert.Equal(t, int64(107), m.LastSnapshotBlock)
+	assert.Len(t, s.ListSnapshots(), 2)
+}
+
+func seedSnapshotMetricsBlocks(t *testing.T, converter chains.Converter, handler *defra.BlockHandler, start, end int64) {
+	t.Helper()
+	ctx := context.Background()
+	for i := start; i <= end; i++ {
+		result, err := converter.Convert(ctx, snapshotMetricsBundle(i))
+		require.NoError(t, err)
+		_, err = handler.Store(ctx, result)
+		require.NoError(t, err, "store block %d", i)
+	}
+}
+
+func snapshotMetricsBundle(number int64) *evm.BlockBundle {
+	hash := func(seed string) string {
+		h := sha256.Sum256([]byte(seed))
+		return "0x" + hex.EncodeToString(h[:])
+	}
+	hexNum := fmt.Sprintf("0x%x", number)
+	decNum := fmt.Sprintf("%d", number)
+	txHash := hash(fmt.Sprintf("tx-%d", number))
+	const blockHash = "0x0000000000000000000000000000000000000000000000000000000000000001"
+	block := &evm.Block{
+		Hash:             hash("block-" + hexNum),
+		Number:           hexNum,
+		Timestamp:        "1640995200",
+		ParentHash:       "0x0000000000000000000000000000000000000000000000000000000000000000",
+		Difficulty:       "1000000",
+		TotalDifficulty:  "1000000",
+		GasUsed:          "21000",
+		GasLimit:         "8000000",
+		Nonce:            "0x0",
+		Miner:            "0x0000000000000000000000000000000000000001",
+		Size:             "1024",
+		StateRoot:        "0x0000000000000000000000000000000000000000000000000000000000000001",
+		Sha3Uncles:       "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
+		TransactionsRoot: "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+		ReceiptsRoot:     "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+		LogsBloom:        "0x00",
+		ExtraData:        "0x",
+		MixHash:          "0x0000000000000000000000000000000000000000000000000000000000000000",
+	}
+	tx := &evm.Transaction{
+		Hash:              txHash,
+		BlockHash:         blockHash,
+		BlockNumber:       decNum,
+		From:              "0x0000000000000000000000000000000000000001",
+		To:                "0x0000000000000000000000000000000000000002",
+		Value:             "1000000000000000000",
+		Gas:               "21000",
+		GasPrice:          "20000000000",
+		Input:             "0x",
+		Nonce:             "1",
+		TransactionIndex:  0,
+		Type:              "0",
+		ChainID:           "1",
+		V:                 "27",
+		R:                 "0x0000000000000000000000000000000000000000000000000000000000000001",
+		S:                 "0x0000000000000000000000000000000000000000000000000000000000000001",
+		Status:            true,
+		CumulativeGasUsed: "21000",
+		EffectiveGasPrice: "20000000000",
+	}
+	receipt := &evm.TransactionReceipt{
+		TransactionHash:   txHash,
+		TransactionIndex:  "0",
+		BlockHash:         blockHash,
+		BlockNumber:       hexNum,
+		From:              "0x0000000000000000000000000000000000000001",
+		To:                "0x0000000000000000000000000000000000000002",
+		CumulativeGasUsed: "21000",
+		GasUsed:           "21000",
+		Status:            "0x1",
+		Logs: []evm.Log{{
+			Address:          "0x0000000000000000000000000000000000000003",
+			Topics:           []string{"0x0000000000000000000000000000000000000000000000000000000000000001"},
+			Data:             "0x00",
+			BlockNumber:      hexNum,
+			TransactionHash:  txHash,
+			TransactionIndex: 0,
+			BlockHash:        blockHash,
+			LogIndex:         0,
+			Removed:          false,
+		}},
+	}
+	return &evm.BlockBundle{
+		Block:        block,
+		Transactions: []*evm.Transaction{tx},
+		Receipts:     []*evm.TransactionReceipt{receipt},
+	}
 }

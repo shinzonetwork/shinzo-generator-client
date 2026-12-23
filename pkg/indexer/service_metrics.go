@@ -14,10 +14,12 @@ import (
 // indexer meter scope. It takes the meter as an argument so tests can supply
 // instruments backed by a manual reader without replacing the global provider.
 type serviceMetrics struct {
-	meter               metric.Meter
-	prunerCycleDuration metric.Float64Histogram
-	prunerCycleBlocks   metric.Int64Counter
-	prunerCycleDocs     metric.Int64Counter
+	meter                  metric.Meter
+	prunerCycleDuration    metric.Float64Histogram
+	prunerCycleBlocks      metric.Int64Counter
+	prunerCycleDocs        metric.Int64Counter
+	snapshotCycleDuration  metric.Float64Histogram
+	snapshotCycleSnapshots metric.Int64Counter
 }
 
 // newServiceMetrics builds the bridge that turns pruner and snapshotter cycle
@@ -44,12 +46,28 @@ func newServiceMetrics(meter metric.Meter) *serviceMetrics {
 	if err != nil {
 		otel.Handle(err)
 	}
+	snapshotCycleDuration, err := meter.Float64Histogram("shinzo.snapshot.cycle.duration",
+		metric.WithDescription("Duration of every completed snapshot cycle, including no-op and failed cycles."),
+		metric.WithUnit("ms"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
+	snapshotCycleSnapshots, err := meter.Int64Counter("shinzo.snapshot.cycle.snapshots",
+		metric.WithDescription("Snapshots created by each completed snapshot cycle."),
+		metric.WithUnit("{snapshot}"),
+	)
+	if err != nil {
+		otel.Handle(err)
+	}
 
 	return &serviceMetrics{
-		meter:               meter,
-		prunerCycleDuration: prunerCycleDuration,
-		prunerCycleBlocks:   prunerCycleBlocks,
-		prunerCycleDocs:     prunerCycleDocs,
+		meter:                  meter,
+		prunerCycleDuration:    prunerCycleDuration,
+		prunerCycleBlocks:      prunerCycleBlocks,
+		prunerCycleDocs:        prunerCycleDocs,
+		snapshotCycleDuration:  snapshotCycleDuration,
+		snapshotCycleSnapshots: snapshotCycleSnapshots,
 	}
 }
 
@@ -64,5 +82,7 @@ func (m *serviceMetrics) observePrunerCycle(ev pruner.CycleEvent) {
 // observeSnapshotCycle exports one completed snapshot cycle. It runs on the
 // snapshotter loop goroutine and must stay cheap: only instrument calls belong
 // here.
-func (m *serviceMetrics) observeSnapshotCycle(_ snapshot.CycleEvent) {
+func (m *serviceMetrics) observeSnapshotCycle(ev snapshot.CycleEvent) {
+	m.snapshotCycleDuration.Record(context.Background(), float64(ev.Duration)/float64(time.Millisecond))
+	m.snapshotCycleSnapshots.Add(context.Background(), int64(ev.Snapshots))
 }
