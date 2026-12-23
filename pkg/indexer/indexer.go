@@ -117,6 +117,7 @@ type ChainIndexer struct {
 	healthServer              *server.HealthServer
 	pruner                    *pruner.Pruner              // Document pruner for removing old blocks.
 	snapshotter               *snapshot.Snapshotter       // Snapshot exporter for archiving blocks.
+	serviceMetrics            *serviceMetrics             // OTel bridge for pruner and snapshotter cycle telemetry.
 	docIDTracker              defra.DocIDTrackerInterface // Prune-queue tracker; set only when the pruner is enabled, and used by the block handler to track stored docIDs (queue entries are intentionally retained across rollbacks so the pruner can purge the soft-deleted docs).
 	currentBlock              int64
 	chainHead                 atomic.Int64
@@ -255,15 +256,16 @@ func CreateIndexer(cfg *config.Config, factories chains.ChainFactories) (*ChainI
 			return nil, fmt.Errorf("%w: max_blocks is %d, need at least %d", ErrRetentionBelowDispatch, cfg.Pruner.MaxBlocks, need)
 		}
 	}
+	meter := otel.Meter("github.com/shinzonetwork/shinzo-generator-client/pkg/indexer")
 	i := &ChainIndexer{
 		cfg:                       cfg,
 		factories:                 factories,
 		shouldIndex:               false,
 		isStarted:                 false,
 		hasIndexedAtLeastOneBlock: false,
+		serviceMetrics:            newServiceMetrics(meter),
 	}
 
-	meter := otel.Meter("github.com/shinzonetwork/shinzo-generator-client/pkg/indexer")
 	_, err := meter.Int64ObservableGauge("shinzo.generator.block.height",
 		metric.WithDescription("Highest block committed in order."),
 		metric.WithUnit("{block}"),
@@ -588,6 +590,9 @@ func (i *ChainIndexer) initServices(ctx context.Context, cfg *config.Config) err
 		}
 		i.blockHandler.SetDocIDTracker(i.docIDTracker)
 		logger.Sugar.Infof("Prune queue ready (queue=%d, max_blocks=%d)", pruneQueue.Len(), cfg.Pruner.MaxBlocks)
+		if i.serviceMetrics != nil {
+			i.pruner.SetCycleObserver(i.serviceMetrics.observePrunerCycle)
+		}
 		if err := i.pruner.Start(ctx); err != nil {
 			logger.Sugar.Warnf("Failed to start pruner: %v", err)
 		}
@@ -595,6 +600,9 @@ func (i *ChainIndexer) initServices(ctx context.Context, cfg *config.Config) err
 
 	if cfg.Snapshot.Enabled && i.defraNode != nil {
 		i.snapshotter = snapshot.New(&cfg.Snapshot, i.defraNode, i.converter)
+		if i.serviceMetrics != nil {
+			i.snapshotter.SetCycleObserver(i.serviceMetrics.observeSnapshotCycle)
+		}
 		if err := i.snapshotter.Start(ctx); err != nil {
 			logger.Sugar.Warnf("Failed to start snapshotter: %v", err)
 		}
