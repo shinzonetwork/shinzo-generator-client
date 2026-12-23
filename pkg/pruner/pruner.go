@@ -50,10 +50,12 @@ type Pruner struct {
 	startupCleanupDone bool
 
 	// Metrics
-	lastPruneTime     time.Time
-	totalBlocksPruned int64
-	totalDocsPruned   int64
-	isRunning         bool
+	lastPruneTime      time.Time
+	totalBlocksPruned  int64
+	totalDocsPruned    int64
+	totalInvalidDocs   int64
+	totalCycleFailures int64
+	isRunning          bool
 
 	// cycleObserver, when set, is fired after every completed prune cycle
 	// with the cycle's raw facts. Guarded by mu. Bench aggregation stays out
@@ -69,6 +71,15 @@ type Metrics struct {
 	LastPruneTime     time.Time `json:"last_prune_time"`
 	TotalBlocksPruned int64     `json:"total_blocks_pruned"`
 	TotalDocsPruned   int64     `json:"total_docs_pruned"`
+	// ParkedDocs is the docIDs currently parked for a purge retry, not a
+	// lifetime total: it can fall back to zero when a retry succeeds.
+	ParkedDocs int64 `json:"parked_docs"`
+	// TotalInvalidDocs counts malformed docID encounters across purge
+	// attempts; a docID retried and still invalid counts again.
+	TotalInvalidDocs int64 `json:"total_invalid_docs"`
+	// TotalCycleFailures counts completed prune cycles whose timed operation
+	// returned an error.
+	TotalCycleFailures int64 `json:"total_cycle_failures"`
 }
 
 // NewPruner creates a new Pruner instance.
@@ -94,11 +105,17 @@ func (p *Pruner) SetQueue(queue Queue) {
 }
 
 // CycleEvent reports one completed prune cycle, startup cleanup included:
-// the block/doc deltas it produced and its wall time. Raw facts only, so the
-// consumer owns which cycles count as work and how the durations aggregate.
+// the block/doc deltas it produced, the invalid docIDs it encountered, the
+// parked inventory after the cycle, and its wall time, plus the error the
+// timed operation returned. Raw facts only, so the consumer owns which
+// cycles count as work and how the durations aggregate. Consumers must not
+// attach the error text as a metric attribute.
 type CycleEvent struct {
 	Blocks   int64
 	Docs     int64
+	Invalid  int64
+	Parked   int64
+	Err      error
 	Duration time.Duration
 }
 
@@ -194,12 +211,20 @@ func (p *Pruner) GetMetrics() Metrics {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 
+	var parkedDocs int64
+	if iq, ok := p.queue.(*IndexerQueue); ok {
+		parkedDocs = int64(iq.PendingCount())
+	}
+
 	return Metrics{
-		Enabled:           p.cfg.Enabled,
-		IsRunning:         p.isRunning,
-		LastPruneTime:     p.lastPruneTime,
-		TotalBlocksPruned: p.totalBlocksPruned,
-		TotalDocsPruned:   p.totalDocsPruned,
+		Enabled:            p.cfg.Enabled,
+		IsRunning:          p.isRunning,
+		LastPruneTime:      p.lastPruneTime,
+		TotalBlocksPruned:  p.totalBlocksPruned,
+		TotalDocsPruned:    p.totalDocsPruned,
+		ParkedDocs:         parkedDocs,
+		TotalInvalidDocs:   p.totalInvalidDocs,
+		TotalCycleFailures: p.totalCycleFailures,
 	}
 }
 
@@ -262,20 +287,38 @@ func (p *Pruner) timedCycle(ctx context.Context, run func(context.Context) error
 	p.mu.RLock()
 	blocksBefore := p.totalBlocksPruned
 	docsBefore := p.totalDocsPruned
+	invalidBefore := p.totalInvalidDocs
 	p.mu.RUnlock()
 
 	start := time.Now()
 	err := run(ctx)
 	elapsed := time.Since(start)
 
-	p.mu.RLock()
+	p.mu.Lock()
 	blocksDelta := p.totalBlocksPruned - blocksBefore
 	docsDelta := p.totalDocsPruned - docsBefore
+	invalidDelta := p.totalInvalidDocs - invalidBefore
+	if err != nil {
+		p.totalCycleFailures++
+	}
+	queue := p.queue
 	observer := p.cycleObserver
-	p.mu.RUnlock()
+	p.mu.Unlock()
+
+	var parked int64
+	if iq, ok := queue.(*IndexerQueue); ok {
+		parked = int64(iq.PendingCount())
+	}
 
 	if observer != nil {
-		observer(CycleEvent{Blocks: blocksDelta, Docs: docsDelta, Duration: elapsed})
+		observer(CycleEvent{
+			Blocks:   blocksDelta,
+			Docs:     docsDelta,
+			Invalid:  invalidDelta,
+			Parked:   parked,
+			Err:      err,
+			Duration: elapsed,
+		})
 	}
 	return err
 }
@@ -712,6 +755,14 @@ func (p *Pruner) purgeByDocIDs(ctx context.Context, collectionName string, docID
 			continue
 		}
 		clientDocIDs = append(clientDocIDs, docID)
+	}
+
+	// Record the malformed encounters before attempting the purge: the
+	// docIDs are invalid whether or not the remaining purge succeeds.
+	if skipped > 0 {
+		p.mu.Lock()
+		p.totalInvalidDocs += int64(skipped)
+		p.mu.Unlock()
 	}
 
 	if err := col.PurgeByDocIDs(ctx, clientDocIDs, p.cfg.PruneHistory); err != nil {
