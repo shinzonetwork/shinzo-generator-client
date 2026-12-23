@@ -265,7 +265,7 @@ func (s *Snapshotter) loop(ctx context.Context) {
 // policy, not the package's.
 func (s *Snapshotter) timedCheckAndSnapshot(ctx context.Context) error {
 	s.mu.RLock()
-	snapsBefore := s.totalSnapshots
+	lastBlockBefore := s.lastSnapshotBlock
 	s.mu.RUnlock()
 
 	start := time.Now()
@@ -273,9 +273,17 @@ func (s *Snapshotter) timedCheckAndSnapshot(ctx context.Context) error {
 	elapsed := time.Since(start)
 
 	s.mu.RLock()
-	created := s.totalSnapshots - snapsBefore
+	lastBlockAfter := s.lastSnapshotBlock
 	observer := s.cycleObserver
 	s.mu.RUnlock()
+
+	// A snapshot file is created only after lastSnapshotBlock advances.
+	// Retention can reset totalSnapshots to the retained-file count, so it
+	// cannot represent the creations that happened during this cycle.
+	created := 0
+	if lastBlockAfter > lastBlockBefore {
+		created = 1
+	}
 
 	if observer != nil {
 		observer(CycleEvent{Snapshots: created, Duration: elapsed})

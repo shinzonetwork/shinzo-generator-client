@@ -663,6 +663,37 @@ func TestSetCycleObserver_ReportsCycleFacts(t *testing.T) {
 	assert.Greater(t, events2[0].Duration, time.Duration(0))
 }
 
+// At the retention cap, totalSnapshots is reset to the retained file count
+// after every purge. The event must still report each successful creation.
+func TestTimedCheckAndSnapshot_ReportsCreationsAtRetentionCap(t *testing.T) {
+	// 8 blocks with blocks_per_file=2 yield four aligned ranges:
+	// [100..101], [102..103], [104..105], [106..107].
+	s, _, ctx := newTestSnapshotterWithDB(t, 2, 100, 107)
+	s.cfg.MaxSnapshots = 2
+
+	var events []CycleEvent
+	s.SetCycleObserver(func(ev CycleEvent) { events = append(events, ev) })
+
+	for range 5 {
+		require.NoError(t, s.timedCheckAndSnapshot(ctx))
+	}
+
+	wantSnapshots := []int{1, 1, 1, 1, 0}
+	require.Len(t, events, len(wantSnapshots))
+	totalCreated := 0
+	for i, want := range wantSnapshots {
+		assert.Equal(t, want, events[i].Snapshots, "cycle %d snapshot count", i)
+		assert.Greater(t, events[i].Duration, time.Duration(0), "cycle %d duration", i)
+		totalCreated += events[i].Snapshots
+	}
+
+	assert.Equal(t, 4, totalCreated, "every successful creation must be reported")
+	assert.Equal(t, 2, countSnapshotFiles(t, s.cfg.Dir), "retention should keep only the cap")
+	m := s.GetMetrics()
+	assert.Equal(t, 2, m.TotalSnapshots, "retained-file count stays at the cap")
+	assert.Equal(t, int64(107), m.LastSnapshotBlock)
+}
+
 // ---------------------------------------------------------------------------
 // checkAndSnapshot: createSnapshot error path
 // ---------------------------------------------------------------------------
