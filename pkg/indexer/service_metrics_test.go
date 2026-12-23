@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,14 +15,18 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/pruner"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/snapshot"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func newManualReaderMeter(t *testing.T) (*sdkmetric.ManualReader, metric.Meter) {
@@ -45,15 +50,22 @@ func collectServiceMetrics(t *testing.T, reader *sdkmetric.ManualReader) []metri
 	return metrics
 }
 
-func metricByName(t *testing.T, metrics []metricdata.Metrics, name string) metricdata.Metrics {
-	t.Helper()
+func lookupServiceMetric(metrics []metricdata.Metrics, name string) (metricdata.Metrics, bool) {
 	for _, m := range metrics {
 		if m.Name == name {
-			return m
+			return m, true
 		}
 	}
-	t.Fatalf("metric %q not found", name)
-	return metricdata.Metrics{}
+	return metricdata.Metrics{}, false
+}
+
+func metricByName(t *testing.T, metrics []metricdata.Metrics, name string) metricdata.Metrics {
+	t.Helper()
+	m, ok := lookupServiceMetric(metrics, name)
+	if !ok {
+		t.Fatalf("metric %q not found", name)
+	}
+	return m
 }
 
 func TestServiceMetrics_PrunerCycleDuration(t *testing.T) {
@@ -461,4 +473,140 @@ func snapshotMetricsBundle(number int64) *evm.BlockBundle {
 		Transactions: []*evm.Transaction{tx},
 		Receipts:     []*evm.TransactionReceipt{receipt},
 	}
+}
+
+// TestInitServices_WiresCycleObserversBeforeStart proves initServices registers
+// the bridge on both real services before starting them: the pruner's startup
+// cleanup reports without waiting for its long ticker, and the snapshotter
+// reports the creation observed after its short interval.
+func TestInitServices_WiresCycleObserversBeforeStart(t *testing.T) {
+	t.Parallel()
+	td := testutils.SetupTestDefraDB(t, evm.NewCollectionNames(evm.DefaultCollectionPrefix))
+	converter, err := evm.NewConverter(&config.Config{
+		Chain: config.ChainConfig{Name: "Ethereum", Network: "Mainnet"},
+	})
+	require.NoError(t, err)
+	handler, err := defra.NewBlockHandler(td.Node, 1000)
+	require.NoError(t, err)
+	seedSnapshotMetricsBlocks(t, converter, handler, 100, 101)
+
+	reader, meter := newManualReaderMeter(t)
+	cfg := &config.Config{
+		DefraDB: config.DefraDBConfig{
+			Store: config.DefraDBStoreConfig{Path: t.TempDir()},
+		},
+		Pruner: config.PrunerConfig{
+			Enabled:         true,
+			MaxBlocks:       1000,
+			IntervalSeconds: 3600,
+		},
+		Snapshot: config.SnapshotConfig{
+			Enabled:         true,
+			Dir:             t.TempDir(),
+			BlocksPerFile:   2,
+			IntervalSeconds: 1,
+			MaxSnapshots:    2,
+		},
+	}
+	i := &ChainIndexer{
+		cfg:            cfg,
+		defraNode:      td.Node,
+		converter:      converter,
+		blockHandler:   handler,
+		serviceMetrics: newServiceMetrics(meter),
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	require.NoError(t, i.initServices(ctx, cfg))
+	require.NotNil(t, i.pruner)
+	require.NotNil(t, i.snapshotter)
+	defer i.snapshotter.Stop()
+	defer i.pruner.Stop()
+
+	require.Eventually(t, func() bool {
+		m, ok := lookupServiceMetric(collectServiceMetrics(t, reader), "shinzo.pruner.cycle.duration")
+		if !ok {
+			return false
+		}
+		hist, ok := m.Data.(metricdata.Histogram[float64])
+		return ok && len(hist.DataPoints) == 1 && hist.DataPoints[0].Count >= 1
+	}, 5*time.Second, 25*time.Millisecond, "pruner startup cleanup must report without waiting for its interval")
+
+	prunerDuration := metricByName(t, collectServiceMetrics(t, reader), "shinzo.pruner.cycle.duration")
+	prunerHist, ok := prunerDuration.Data.(metricdata.Histogram[float64])
+	require.True(t, ok)
+	require.Len(t, prunerHist.DataPoints, 1)
+	assert.Equal(t, uint64(1), prunerHist.DataPoints[0].Count, "only the immediate startup cleanup cycle has run")
+
+	blocks := metricByName(t, collectServiceMetrics(t, reader), "shinzo.pruner.cycle.blocks")
+	blockSum, ok := blocks.Data.(metricdata.Sum[int64])
+	require.True(t, ok)
+	require.Len(t, blockSum.DataPoints, 1)
+	assert.Equal(t, int64(0), blockSum.DataPoints[0].Value)
+
+	parked := metricByName(t, collectServiceMetrics(t, reader), "shinzo.pruner.docs.parked")
+	parkedGauge, ok := parked.Data.(metricdata.Gauge[int64])
+	require.True(t, ok)
+	require.Len(t, parkedGauge.DataPoints, 1)
+	assert.Equal(t, int64(0), parkedGauge.DataPoints[0].Value)
+
+	_, hasFailures := lookupServiceMetric(collectServiceMetrics(t, reader), "shinzo.pruner.cycle.failures")
+	assert.False(t, hasFailures, "a zero-work startup cycle is not a failure")
+
+	require.Eventually(t, func() bool {
+		m, ok := lookupServiceMetric(collectServiceMetrics(t, reader), "shinzo.snapshot.cycle.snapshots")
+		if !ok {
+			return false
+		}
+		sum, ok := m.Data.(metricdata.Sum[int64])
+		return ok && len(sum.DataPoints) == 1 && sum.DataPoints[0].Value >= 1
+	}, 15*time.Second, 50*time.Millisecond, "snapshot cycles must report through the initServices observer")
+
+	snapshotSnapshots := metricByName(t, collectServiceMetrics(t, reader), "shinzo.snapshot.cycle.snapshots")
+	snapshotSum, ok := snapshotSnapshots.Data.(metricdata.Sum[int64])
+	require.True(t, ok)
+	require.Len(t, snapshotSum.DataPoints, 1)
+	assert.Equal(t, int64(1), snapshotSum.DataPoints[0].Value)
+
+	snapshotDuration := metricByName(t, collectServiceMetrics(t, reader), "shinzo.snapshot.cycle.duration")
+	snapshotHist, ok := snapshotDuration.Data.(metricdata.Histogram[float64])
+	require.True(t, ok)
+	require.Len(t, snapshotHist.DataPoints, 1)
+	assert.GreaterOrEqual(t, snapshotHist.DataPoints[0].Count, uint64(1))
+	assert.Equal(t, 1, i.snapshotter.GetMetrics().TotalSnapshots)
+}
+
+// TestServiceMetrics_NoopProviderDoesNotLogOrPanic exercises construction and
+// synthetic events with OTEL_METRICS_EXPORTER unset while TestMain's no-op
+// meter provider is installed.
+func TestServiceMetrics_NoopProviderDoesNotLogOrPanic(t *testing.T) {
+	oldExporter, hadExporter := os.LookupEnv("OTEL_METRICS_EXPORTER")
+	require.NoError(t, os.Unsetenv("OTEL_METRICS_EXPORTER"))
+	t.Cleanup(func() {
+		if hadExporter {
+			_ = os.Setenv("OTEL_METRICS_EXPORTER", oldExporter)
+			return
+		}
+		_ = os.Unsetenv("OTEL_METRICS_EXPORTER")
+	})
+
+	core, logs := observer.New(zap.InfoLevel)
+	orig := logger.Sugar
+	logger.Sugar = zap.New(core).Sugar()
+	t.Cleanup(func() { logger.Sugar = orig })
+
+	sm := newServiceMetrics(otel.Meter("github.com/shinzonetwork/shinzo-generator-client/pkg/indexer"))
+	sm.observePrunerCycle(pruner.CycleEvent{
+		Blocks:   2,
+		Docs:     3,
+		Invalid:  1,
+		Parked:   4,
+		Duration: time.Millisecond,
+	})
+	sm.observePrunerCycle(pruner.CycleEvent{Err: errors.New("prune failed"), Duration: time.Millisecond})
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Snapshots: 1, Duration: time.Millisecond})
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Duration: 0})
+
+	assert.Empty(t, logs.All(), "no-op instruments must not add log output")
 }
