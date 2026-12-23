@@ -281,10 +281,14 @@ func (r *tokenReader) readBalances(ctx context.Context, token trackedToken, acco
 // fails. A read counts when the node's newest final block after the call is the
 // block the call ran on, with the same parent, and the statement's hash is that
 // block's ID. Otherwise a block became final during the call, and the read is
-// made again until one counts or ctx ends.
-func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []string) (statement.Balances, error) {
+// made again until one counts or ctx ends. A Tron address holds its tokens
+// itself, so a read naming owners is refused.
+func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts, owners []string) (statement.Balances, error) {
 	if f.client == nil {
 		return statement.Balances{}, fmt.Errorf("fetcher not connected: call Connect(ctx) before ReadBalances")
+	}
+	if len(owners) > 0 {
+		return statement.Balances{}, chains.ErrOwnersUnsupported
 	}
 	i := slices.IndexFunc(f.reader.tokens, func(t trackedToken) bool { return t.asset == token })
 	if i < 0 {

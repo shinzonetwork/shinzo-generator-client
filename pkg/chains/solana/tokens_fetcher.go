@@ -86,7 +86,7 @@ func checkMints(ctx context.Context, client *Client, tokens []config.Token) erro
 		}
 		keys[i] = key
 	}
-	_, accounts, err := client.GetFinalAccounts(ctx, keys)
+	_, accounts, err := client.GetFinalAccounts(ctx, keys, 0)
 	if err != nil {
 		return fmt.Errorf("read the listed tokens: %w", err)
 	}
