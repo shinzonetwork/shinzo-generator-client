@@ -14,7 +14,7 @@ import (
 func writeCosmosConfig(t *testing.T, sections string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	yaml := "chain:\n  name: \"Kava\"\n  network: \"Mainnet\"\n  adapter: \"cosmos-evm\"\n  chain_id: 2222\ndefradb:\n  embedded: true\n" + sections
+	yaml := "chain:\n  name: \"Kava\"\n  network: \"Mainnet\"\n  adapter: \"cosmos\"\n  chain_id: 2222\ndefradb:\n  embedded: true\n" + sections
 	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
 	return path
 }
@@ -87,7 +87,7 @@ func TestLoadConfig_CosmosValidation(t *testing.T) {
 func TestLoadConfig_CosmosRequiresChainID(t *testing.T) {
 	clearCosmosEnv(t)
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	require.NoError(t, os.WriteFile(path, []byte("chain:\n  name: \"Kava\"\n  network: \"Mainnet\"\n  adapter: \"cosmos-evm\"\ndefradb:\n  embedded: true\ncosmos:\n  host: \"node.example\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte("chain:\n  name: \"Kava\"\n  network: \"Mainnet\"\n  adapter: \"cosmos\"\ndefradb:\n  embedded: true\ncosmos:\n  host: \"node.example\"\n"), 0o600))
 	_, err := LoadConfig(path)
 	require.ErrorIs(t, err, ErrChainIDUnset)
 }
@@ -99,6 +99,8 @@ func TestLoadConfig_ShippedCosmosConfigs(t *testing.T) {
 		env          map[string]string
 	}{
 		{"config_shinzohub.yaml", "Shinzohub__Testnet", 91273001, nil},
+		// The cosmos adapter's default config, which release builds require.
+		{"config_cosmos.yaml", "Shinzohub__Testnet", 91273001, nil},
 		// Kava ships no endpoints: they come from the environment.
 		{"config_kava.yaml", "Kava__Mainnet", 2222, map[string]string{
 			"GETH_RPC_URL": "https://evm.kava.example", "COSMOS_RPC_URL": "https://rpc.kava.example", "COSMOS_LCD_URL": "https://lcd.kava.example",
@@ -111,7 +113,7 @@ func TestLoadConfig_ShippedCosmosConfigs(t *testing.T) {
 			}
 			cfg, err := LoadConfig(tc.file)
 			require.NoError(t, err)
-			assert.Equal(t, CosmosEVMChainAdapter, cfg.Chain.Adapter)
+			assert.Equal(t, CosmosChainAdapter, cfg.Chain.Adapter)
 			assert.Equal(t, tc.prefix, cfg.Chain.Name+"__"+cfg.Chain.Network)
 			assert.Equal(t, tc.chainID, cfg.Chain.ChainID)
 			assert.NotEmpty(t, cfg.Geth.NodeURL)

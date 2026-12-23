@@ -64,6 +64,9 @@ type Client struct {
 	rpcURL string
 	lcdURL string
 	http   *http.Client
+	// chainID is the chain both endpoints serve, set by Connect. Every REST
+	// block must carry it.
+	chainID string
 }
 
 // NewClient creates a Client. A positive timeout bounds each request.
@@ -77,6 +80,30 @@ func NewClient(rpcURL, lcdURL string, timeout time.Duration) *Client {
 		lcdURL: strings.TrimRight(lcdURL, "/"),
 		http:   httpClient,
 	}
+}
+
+// Connect checks that the CometBFT and REST endpoints serve the same chain:
+// the node's network from /status must equal the chain ID of the latest REST
+// block. /block_results carries no block hash, so for an empty block nothing
+// else would catch an rpc_url that points at another network.
+func (c *Client) Connect(ctx context.Context) error {
+	var status rpcResponse[nodeStatus]
+	if err := c.getJSON(ctx, c.rpcURL+"/status", &status); err != nil {
+		return fmt.Errorf("cosmos connect: CometBFT status: %w", err)
+	}
+	if status.Error != nil || status.Result == nil || status.Result.NodeInfo.Network == "" {
+		return fmt.Errorf("cosmos connect: CometBFT status has no node_info.network") //nolint:err113
+	}
+	var latest lcdLatestBlock
+	if err := c.getJSON(ctx, c.lcdURL+"/cosmos/base/tendermint/v1beta1/blocks/latest", &latest); err != nil {
+		return fmt.Errorf("cosmos connect: REST latest block: %w", err)
+	}
+	network, chainID := status.Result.NodeInfo.Network, latest.Block.Header.ChainID
+	if network != chainID {
+		return fmt.Errorf("cosmos connect: CometBFT serves network %q but REST serves chain %q: rpc_url and lcd_url must point at the same chain", network, chainID) //nolint:err113
+	}
+	c.chainID = chainID
+	return nil
 }
 
 // FetchBlock fetches and assembles the Cosmos view of the block at height.
@@ -116,6 +143,9 @@ func (c *Client) FetchBlock(ctx context.Context, height int64) (*Block, error) {
 	}
 	if rpcErr != nil {
 		return nil, fmt.Errorf("cosmos block %d: %w", height, rpcErr)
+	}
+	if c.chainID != "" && lcd.Block.Header.ChainID != c.chainID {
+		return nil, fmt.Errorf("cosmos block %d: REST returned chain %q, want %q", height, lcd.Block.Header.ChainID, c.chainID) //nolint:err113
 	}
 	return assembleBlock(height, &lcd, results)
 }
@@ -216,15 +246,16 @@ func assembleBlock(height int64, lcd *lcdBlockWithTxs, results *blockResults) (*
 	return block, nil
 }
 
-// convertEvents keeps each event's attributes as their raw JSON array.
+// convertEvents keeps each event's attributes as a JSON array of their keys
+// and values.
 func convertEvents(events []abciEvent) []Event {
 	out := make([]Event, len(events))
 	for i, ev := range events {
 		attributes := ev.Attributes
 		if attributes == nil {
-			attributes = []json.RawMessage{}
+			attributes = []eventAttribute{}
 		}
-		attrs, _ := json.Marshal(attributes) // re-marshal of already-valid JSON cannot fail
+		attrs, _ := json.Marshal(attributes) // marshaling strings cannot fail
 		out[i] = Event{Index: i, Type: ev.Type, Attributes: string(attrs)}
 	}
 	return out

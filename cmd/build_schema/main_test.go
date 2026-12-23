@@ -135,6 +135,16 @@ func TestRun_ExplicitBitcoinAdapter(t *testing.T) {
 	assert.Contains(t, bufFiles.String(), "txInput.graphql", "bitcoin adapter must list its own collection files")
 }
 
+func TestRun_ExplicitCosmosAdapter(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, run([]string{"build_schema", "--chain", "Kava", "--network", "Mainnet", "--adapter", config.CosmosChainAdapter}, &buf))
+	sdl := buf.String()
+	for _, table := range []string{"Block", "Transaction", "CosmosTransaction", "CosmosMessage", "CosmosEvent"} {
+		assert.Contains(t, sdl, "type Kava__Mainnet__"+table+" ", "cosmos schema must declare %s", table)
+	}
+	assert.NotContains(t, sdl, evm.DefaultCollectionPrefix, "no Ethereum prefix leak in the cosmos schema")
+}
+
 func TestRun_SingleFile(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer

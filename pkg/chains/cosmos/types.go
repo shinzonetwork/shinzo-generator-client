@@ -69,7 +69,8 @@ type lcdBlockWithTxs struct {
 	} `json:"block_id"`
 	Block struct {
 		Header struct {
-			Height string `json:"height"`
+			Height  string `json:"height"`
+			ChainID string `json:"chain_id"`
 		} `json:"header"`
 		Data struct {
 			Txs []string `json:"txs"` // base64 tx bytes
@@ -88,6 +89,24 @@ type lcdTx struct {
 	AuthInfo struct {
 		Fee json.RawMessage `json:"fee"`
 	} `json:"auth_info"`
+}
+
+// lcdLatestBlock is the Cosmos REST response of
+// GET /cosmos/base/tendermint/v1beta1/blocks/latest, read for its chain ID.
+type lcdLatestBlock struct {
+	Block struct {
+		Header struct {
+			ChainID string `json:"chain_id"`
+		} `json:"header"`
+	} `json:"block"`
+}
+
+// nodeStatus is the CometBFT /status result, read for the node's network
+// (its chain ID).
+type nodeStatus struct {
+	NodeInfo struct {
+		Network string `json:"network"`
+	} `json:"node_info"`
 }
 
 // rpcResponse is the CometBFT JSON-RPC envelope.
@@ -120,6 +139,16 @@ type txResult struct {
 }
 
 type abciEvent struct {
-	Type       string            `json:"type"`
-	Attributes []json.RawMessage `json:"attributes"`
+	Type       string           `json:"type"`
+	Attributes []eventAttribute `json:"attributes"`
+}
+
+// eventAttribute keeps only an attribute's key and value. Its index flag is
+// left out: the node sets it from its own index-events setting in app.toml
+// (sdk.MarkEventsToIndex), so differently configured nodes would otherwise
+// return different documents, and different block merkle roots, for the
+// same block.
+type eventAttribute struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }

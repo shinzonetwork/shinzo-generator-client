@@ -8,7 +8,7 @@
 chain:
   name: "Shinzohub"      # Collections are Shinzohub__{network}__* (env: CHAIN_NAME)
   network: "Testnet"     # Testnet | Devnet | Local | Mainnet (env: CHAIN_NETWORK)
-  adapter: "cosmos-evm"  # Indexes the EVM view (geth section) and the native Cosmos view (cosmos section) of each block (env: CHAIN_ADAPTER)
+  adapter: "cosmos"  # Indexes the EVM view (geth section) and the native Cosmos view (cosmos section) of each block (env: CHAIN_ADAPTER)
   hub: "testnet.shinzo.network"
   chain_id: 91273001     # EVM chain ID = Cosmos CHAIN_ID: testnet 91273001, devnet 91273002, local 91273003, mainnet 91273000 (env: CHAIN_ID)
 defradb:

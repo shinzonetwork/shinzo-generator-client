@@ -123,7 +123,7 @@ func shinzohubConfig() *config.Config {
 	cfg := &config.Config{}
 	cfg.Chain.Name = "Shinzohub"
 	cfg.Chain.Network = "Testnet"
-	cfg.Chain.Adapter = config.CosmosEVMChainAdapter
+	cfg.Chain.Adapter = config.CosmosChainAdapter
 	return cfg
 }
 
@@ -390,7 +390,7 @@ func kavaConfig() *config.Config {
 	cfg := &config.Config{}
 	cfg.Chain.Name = "Kava"
 	cfg.Chain.Network = "Mainnet"
-	cfg.Chain.Adapter = config.CosmosEVMChainAdapter
+	cfg.Chain.Adapter = config.CosmosChainAdapter
 	return cfg
 }
 

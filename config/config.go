@@ -87,7 +87,7 @@ var (
 	Version = DevVersion //nolint:gochecknoglobals // set at build time via -ldflags
 	// SupportedChainAdapters is the adapter allowlist consumed by validateConfig.
 	// Later chain integrations append their adapter and union this list.
-	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter, CosmosEVMChainAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
+	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter, CosmosChainAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
 )
 
 var (
@@ -105,10 +105,13 @@ const (
 	// TronChainAdapter is the chain adapter for Tron indexing, used in the SupportedChainAdapters
 	// allowlist and the tron-specific defaults.
 	TronChainAdapter = "tron"
-	// CosmosEVMChainAdapter indexes a Cosmos SDK chain with an EVM module (e.g.
+	// CosmosChainAdapter indexes a Cosmos SDK chain with an EVM module (e.g.
 	// ShinzoHub, Kava): the EVM JSON-RPC (geth section) and the native
-	// CometBFT/REST APIs (cosmos section) of the same chain.
-	CosmosEVMChainAdapter = "cosmos-evm"
+	// CometBFT/REST APIs (cosmos section) of the same chain. It names the
+	// binary's directory (cmd/block_poster/cosmos) and its default config
+	// (config_cosmos.yaml); release tags split at their first "-", so it
+	// cannot be "cosmos-evm".
+	CosmosChainAdapter = "cosmos"
 )
 
 // Default ports of a cosmos-evm node, used to derive endpoint URLs from
@@ -189,7 +192,7 @@ type ChainConfig struct {
 	Network                 string  `yaml:"network"`                    // e.g. "Mainnet", "Testnet"
 	ChainID                 uint64  `yaml:"chain_id"`                   // EVM chain ID the RPC must report from eth_chainId, e.g. 1 for Ethereum mainnet (env: CHAIN_ID)
 	Hub                     string  `yaml:"hub"`                        // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
-	Adapter                 string  `yaml:"adapter"`                    // chain adapter: "evm" (default), "tron", "bitcoin" or "cosmos-evm" (env: CHAIN_ADAPTER)
+	Adapter                 string  `yaml:"adapter"`                    // chain adapter: "evm" (default), "tron", "bitcoin" or "cosmos" (env: CHAIN_ADAPTER)
 	Mode                    string  `yaml:"mode"`                       // the chain mode; empty means ChainModeFull (env: CHAIN_MODE)
 	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: each token's address and supply slot (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated)
 	StateCaptureInterval    int64   `yaml:"state_capture_interval"`     // tokens mode: blocks between total-supply captures, at least 1 (env: CHAIN_STATE_CAPTURE_INTERVAL)
@@ -355,7 +358,7 @@ type Config struct {
 	Geth      GethConfig      `yaml:"geth"`
 	Tron      TronConfig      `yaml:"tron"`    // inert when chain.adapter is set to "evm" or "bitcoin"
 	Bitcoin   BitcoinConfig   `yaml:"bitcoin"` // inert when chain.adapter is "evm" or "tron"
-	Cosmos    CosmosConfig    `yaml:"cosmos"`  // inert unless chain.adapter is "cosmos-evm"
+	Cosmos    CosmosConfig    `yaml:"cosmos"`  // inert unless chain.adapter is "cosmos"
 	Indexer   IndexerConfig   `yaml:"indexer"`
 	Pruner    PrunerConfig    `yaml:"pruner"`
 	Snapshot  SnapshotConfig  `yaml:"snapshot"`
@@ -483,10 +486,10 @@ func applyCosmosHostDefaults(cfg *Config) {
 // are required.
 func validateCosmosConfig(cfg *Config) error {
 	if strings.TrimSpace(cfg.Cosmos.RPCURL) == "" || strings.TrimSpace(cfg.Cosmos.LCDURL) == "" {
-		return fmt.Errorf("chain adapter %q requires cosmos.host, or cosmos.rpc_url and cosmos.lcd_url (env: COSMOS_HOST, COSMOS_RPC_URL, COSMOS_LCD_URL)", CosmosEVMChainAdapter)
+		return fmt.Errorf("chain adapter %q requires cosmos.host, or cosmos.rpc_url and cosmos.lcd_url (env: COSMOS_HOST, COSMOS_RPC_URL, COSMOS_LCD_URL)", CosmosChainAdapter)
 	}
 	if strings.TrimSpace(cfg.Geth.NodeURL) == "" && strings.TrimSpace(cfg.Geth.WsURL) == "" {
-		return fmt.Errorf("chain adapter %q requires cosmos.host, or a geth node_url/ws_url (env: GETH_RPC_URL, GETH_WS_URL)", CosmosEVMChainAdapter)
+		return fmt.Errorf("chain adapter %q requires cosmos.host, or a geth node_url/ws_url (env: GETH_RPC_URL, GETH_WS_URL)", CosmosChainAdapter)
 	}
 	return nil
 }
@@ -497,18 +500,8 @@ func validateConfig(cfg *Config) error {
 		return fmt.Errorf("chain adapter %q not yet implemented: supported adapters are %s",
 			cfg.Chain.Adapter, strings.Join(SupportedChainAdapters, ", "))
 	}
-	if cfg.Chain.Adapter == TronChainAdapter && strings.TrimSpace(cfg.Tron.NodeURL) == "" {
-		return fmt.Errorf("tron adapter requires a non-empty tron.node_url (env: TRON_RPC_URL)")
-	}
-	if cfg.Chain.Adapter == BitcoinAdapter {
-		if err := validateBitcoinConfig(&cfg.Bitcoin); err != nil {
-			return err
-		}
-	}
-	if cfg.Chain.Adapter == CosmosEVMChainAdapter {
-		if err := validateCosmosConfig(cfg); err != nil {
-			return err
-		}
+	if err := validateAdapterConfig(cfg); err != nil {
+		return err
 	}
 
 	// Validate the chain-name format as soon as both parts are known, before
@@ -571,6 +564,21 @@ func validateConfig(cfg *Config) error {
 	return nil
 }
 
+// validateAdapterConfig enforces the settings the chosen adapter needs.
+func validateAdapterConfig(cfg *Config) error {
+	switch cfg.Chain.Adapter {
+	case TronChainAdapter:
+		if strings.TrimSpace(cfg.Tron.NodeURL) == "" {
+			return fmt.Errorf("tron adapter requires a non-empty tron.node_url (env: TRON_RPC_URL)")
+		}
+	case BitcoinAdapter:
+		return validateBitcoinConfig(&cfg.Bitcoin)
+	case CosmosChainAdapter:
+		return validateCosmosConfig(cfg)
+	}
+	return nil
+}
+
 // validateChainConfig validates the chain identity: it must name the chain and
 // network it indexes, and an EVM chain must carry its chain ID. The name format
 // is checked in validateConfig as soon as both parts are present. Called by
@@ -583,7 +591,7 @@ func validateChainConfig(cfg *Config) error {
 	}
 	// chain_id is the EVM chain ID. cosmos-evm chains have one too (their EVM
 	// module's eth_chainId); other chain families identify their chain differently.
-	if (cfg.Chain.Adapter == DefaultChainAdapter || cfg.Chain.Adapter == CosmosEVMChainAdapter) && cfg.Chain.ChainID == 0 {
+	if (cfg.Chain.Adapter == DefaultChainAdapter || cfg.Chain.Adapter == CosmosChainAdapter) && cfg.Chain.ChainID == 0 {
 		return ErrChainIDUnset
 	}
 	return nil

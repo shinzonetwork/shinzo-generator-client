@@ -12,6 +12,7 @@ import (
 
 // blockSource is the native Cosmos block reader (Client in production).
 type blockSource interface {
+	Connect(ctx context.Context) error
 	FetchBlock(ctx context.Context, height int64) (*Block, error)
 }
 
@@ -42,10 +43,13 @@ func NewFetcherFromConfig(cfg *config.Config, evmFactories chains.ChainFactories
 	return NewFetcher(evmFetcher, NewClient(cfg.Cosmos.RPCURL, cfg.Cosmos.LCDURL, timeout)), nil
 }
 
-// Connect implements chains.Fetcher. The Cosmos client is plain HTTP and
-// needs no connection.
+// Connect implements chains.Fetcher: it connects the EVM side, then checks
+// that the Cosmos endpoints serve one chain.
 func (f *Fetcher) Connect(ctx context.Context) error {
-	return f.evm.Connect(ctx)
+	if err := f.evm.Connect(ctx); err != nil {
+		return err
+	}
+	return f.cosmos.Connect(ctx)
 }
 
 // FetchBlock implements chains.Fetcher. EVM errors (including not-found,

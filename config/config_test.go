@@ -582,7 +582,7 @@ func TestValidateConfig_InvalidChainAdapter(t *testing.T) {
 		errContains  string
 	}{
 		{"evm valid", DefaultChainAdapter, false, ""},
-		{"cosmos rejected", "cosmos", true, "not yet implemented"},
+		{"polkadot rejected", "polkadot", true, "not yet implemented"},
 		{"solana rejected", "solana", true, "not yet implemented"},
 		{"empty rejected", "", true, "not yet implemented"},
 	}
@@ -635,7 +635,7 @@ func TestLoadConfig_InvalidChainAdapter(t *testing.T) {
 
 	configContent := `
 chain:
-  adapter: "cosmos"
+  adapter: "polkadot"
 defradb:
   embedded: true
 indexer:
