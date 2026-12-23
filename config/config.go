@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/joho/godotenv"
+	"github.com/mr-tron/base58"
 	codecevm "github.com/shinzonetwork/shinzo-evidence-codec/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"gopkg.in/yaml.v3"
@@ -34,6 +35,9 @@ var (
 	// ErrInvalidContractAddress is returned for a token address that is not 20 bytes of hex.
 	ErrInvalidContractAddress = errors.New("chain.tokens addresses must be 20 bytes of hex")
 
+	// ErrInvalidMintAddress is returned for a Solana token address that is not 32 bytes in base58.
+	ErrInvalidMintAddress = errors.New("chain.tokens addresses on solana must be mint addresses of 32 bytes in base58")
+
 	// ErrDuplicateToken is returned in tokens mode when chain.tokens lists one address twice, in either
 	// letter case, with or without 0x.
 	ErrDuplicateToken = errors.New("chain.tokens lists a token twice")
@@ -42,15 +46,16 @@ var (
 	// of at most 32 bytes.
 	ErrInvalidSupplySlot = errors.New("chain.tokens supply_slot must be a 0x-prefixed hex storage slot of at most 32 bytes")
 
-	// ErrTokenKeyNotRead is returned for a chain.tokens key the chain's adapter does not read:
-	// supply_slot on tron, wallets on evm.
+	// ErrTokenKeyNotRead is returned for a tokens-mode key the chain's adapter does not read:
+	// supply_slot on tron, wallets on evm, and on solana both and chain.state_capture_interval.
 	ErrTokenKeyNotRead = errors.New("the chain's adapter does not read this token key")
 
 	// ErrDuplicateWallet is returned when a token lists one wallet twice, in either letter case, with or
 	// without 0x.
 	ErrDuplicateWallet = errors.New("a token lists a wallet twice")
 
-	// ErrInvalidStateCaptureInterval is returned in tokens mode when chain.state_capture_interval is below 1.
+	// ErrInvalidStateCaptureInterval is returned in tokens mode on evm and tron when
+	// chain.state_capture_interval is below 1.
 	ErrInvalidStateCaptureInterval = errors.New("chain.state_capture_interval must be at least 1 in tokens mode")
 
 	// ErrInvalidFinalizedPollInterval is returned in tokens mode when chain.finalized_poll_interval_ms is
@@ -72,6 +77,10 @@ var (
 	// Another generator's Header for a block has the same document ID as this generator's, so a
 	// replicated one would be taken as stored and leave the height without this generator's attestation.
 	ErrAcceptIncomingInTokensMode = errors.New("defradb.p2p.accept_incoming must be false in tokens mode")
+
+	// ErrCommitmentInTokensMode is returned when solana.commitment is not finalized in tokens mode, which
+	// signs final blocks only.
+	ErrCommitmentInTokensMode = errors.New("solana.commitment must be finalized in tokens mode")
 )
 
 // Chain modes. Full mode indexes every block, transaction, log and access-list entry. Tokens mode
@@ -191,13 +200,13 @@ type ChainConfig struct {
 	Hub                     string  `yaml:"hub"`                        // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
 	Adapter                 string  `yaml:"adapter"`                    // chain adapter: "evm" (default), "tron" , or "bitcoin". Future: "cosmos", etc. (env: CHAIN_ADAPTER)
 	Mode                    string  `yaml:"mode"`                       // the chain mode; empty means ChainModeFull (env: CHAIN_MODE)
-	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: the tokens to track (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated; the slot is empty on tron)
-	StateCaptureInterval    int64   `yaml:"state_capture_interval"`     // tokens mode: blocks between total-supply captures, at least 1 (env: CHAIN_STATE_CAPTURE_INTERVAL)
+	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: the tokens to track (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated; the slot is empty on tron and solana)
+	StateCaptureInterval    int64   `yaml:"state_capture_interval"`     // tokens mode: blocks between total-supply captures, at least 1; unset on solana (env: CHAIN_STATE_CAPTURE_INTERVAL)
 	FinalizedPollIntervalMs int64   `yaml:"finalized_poll_interval_ms"` // tokens mode: milliseconds between finalized-height polls once dispatch has reached that height; 0 means 1 s (env: CHAIN_FINALIZED_POLL_INTERVAL_MS)
 }
 
 // Token is one chain.tokens entry. Addresses are 20 bytes of hex, either case, with or without 0x; a
-// Tron address is without its 41 prefix.
+// Tron address is without its 41 prefix, and a Solana address is the token's mint in base58.
 type Token struct {
 	Address    string   `yaml:"address"`     // the contract's address
 	SupplySlot string   `yaml:"supply_slot"` // evm: the storage slot of the token's total supply, 0x-prefixed hex
@@ -593,9 +602,13 @@ func validateChainMode(c ChainConfig) error {
 		if len(c.Tokens) == 0 {
 			return ErrNoTokens
 		}
+		tokenAddress := ContractAddress
+		if c.Adapter == SolanaAdapter {
+			tokenAddress = mintAddress
+		}
 		seen := make(map[string]bool, len(c.Tokens))
 		for _, t := range c.Tokens {
-			addr, err := ContractAddress(t.Address)
+			addr, err := tokenAddress(t.Address)
 			if err != nil {
 				return err
 			}
@@ -607,7 +620,11 @@ func validateChainMode(c ChainConfig) error {
 				return fmt.Errorf("token %s: %w", t.Address, err)
 			}
 		}
-		if c.StateCaptureInterval < 1 {
+		// A Solana statement carries no state, so there is nothing to capture.
+		switch {
+		case c.Adapter == SolanaAdapter && c.StateCaptureInterval != 0:
+			return fmt.Errorf("chain.state_capture_interval: %w", ErrTokenKeyNotRead)
+		case c.Adapter != SolanaAdapter && c.StateCaptureInterval < 1:
 			return fmt.Errorf("%w: got %d", ErrInvalidStateCaptureInterval, c.StateCaptureInterval)
 		}
 		if c.FinalizedPollIntervalMs < 0 {
@@ -621,12 +638,21 @@ func validateChainMode(c ChainConfig) error {
 
 // SupportsTokensMode reports whether adapter can run in tokens mode.
 func SupportsTokensMode(adapter string) bool {
-	return adapter == DefaultChainAdapter || adapter == TronChainAdapter
+	return adapter == DefaultChainAdapter || adapter == TronChainAdapter || adapter == SolanaAdapter
 }
 
 // validateToken checks the keys adapter reads a token's supply with: the proven storage slot on evm,
-// and on tron, which proves no storage, the wallets read along with the supply.
+// and on tron, which proves no storage, the wallets read along with the supply. Solana reads neither.
 func validateToken(adapter string, t Token) error {
+	if adapter == SolanaAdapter {
+		if t.SupplySlot != "" {
+			return fmt.Errorf("supply_slot: %w", ErrTokenKeyNotRead)
+		}
+		if len(t.Wallets) > 0 {
+			return fmt.Errorf("wallets: %w", ErrTokenKeyNotRead)
+		}
+		return nil
+	}
 	if adapter == TronChainAdapter {
 		if t.SupplySlot != "" {
 			return fmt.Errorf("supply_slot: %w", ErrTokenKeyNotRead)
@@ -666,6 +692,15 @@ func ContractAddress(raw string) (string, error) {
 		return "", fmt.Errorf("%w: got %q", ErrInvalidContractAddress, raw)
 	}
 	return addr, nil
+}
+
+// mintAddress returns raw, a Solana mint address, unchanged, and ErrInvalidMintAddress when raw is not 32 bytes in
+// base58. Base58 writes each 32-byte address one way only, so unlike ContractAddress there is nothing to normalize.
+func mintAddress(raw string) (string, error) {
+	if mint, err := base58.Decode(raw); err != nil || len(mint) != 32 {
+		return "", fmt.Errorf("%w: got %q", ErrInvalidMintAddress, raw)
+	}
+	return raw, nil
 }
 
 // applyEnvOverrides applies environment variable overrides to the config.

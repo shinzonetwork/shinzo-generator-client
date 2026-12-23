@@ -132,6 +132,7 @@ func goldenCases() []chainCase {
 	ethereumTokens := tokensConfig("Ethereum", 1, 4)
 	bscTokens := tokensConfig("Bsc", 56, 10)
 	tronTokens := tronTokensConfig()
+	solanaTokens := solanaTokensConfig()
 	return []chainCase{
 		{
 			folder: "ethereum",
@@ -186,6 +187,7 @@ func goldenCases() []chainCase {
 		// BSC 132610290 is a multiple of 10, so it carries USD1's supply.
 		{folder: "bsc-tokens", cfg: bscTokens, spec: evmTokensSpec{cfg: bscTokens, captures: 1}},
 		{folder: "tron-tokens", cfg: tronTokens, spec: tronTokensSpec{cfg: tronTokens}},
+		{folder: "solana-tokens", cfg: solanaTokens, spec: solanaTokensSpec{cfg: solanaTokens}},
 	}
 }
 

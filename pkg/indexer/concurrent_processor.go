@@ -838,11 +838,12 @@ func (p *ConcurrentBlockProcessor) checkedForDispatch(ctx context.Context, next 
 	// next usable pop adopt the gap verification for the hole. A skipped
 	// height rides the same hole record with an info log instead of a
 	// failure (see the branch below). The height can never produce a store
-	// completion, so the apply cursor must be able to skip it: record the
-	// hole for the ordered collect. Dispatch continues above the hole (the
-	// pop cursor already moved past it at pop time and the throttle keys
-	// off it), so the next completion to arrive pulls the cursor past the
-	// hole and drains parked successors.
+	// completion, so the apply cursor must be able to skip it. A hole at the
+	// cursor is passed here. When failed heights are retried in place,
+	// dispatch waits on this cursor, and if holes fill the dispatch window no
+	// store completes to move it, so the run would stall. A hole above the
+	// cursor is recorded for the ordered collect, which passes it once the
+	// cursor reaches it.
 	if !next.Success {
 		if stderrors.Is(next.Error, chains.ErrHeightSkipped) {
 			// A permanently skipped height is not a failure: the chain
@@ -861,7 +862,11 @@ func (p *ConcurrentBlockProcessor) checkedForDispatch(ctx context.Context, next 
 		p.pendingMu.Lock()
 		p.lastCheckedNum = next.BlockNum
 		p.lastCheckedHash = ""
-		p.applyHoles[next.BlockNum] = struct{}{}
+		if next.BlockNum == p.applyCursor {
+			p.applyCursor++
+		} else {
+			p.applyHoles[next.BlockNum] = struct{}{}
+		}
 		p.pendingMu.Unlock()
 		return nil
 	}
@@ -1533,9 +1538,9 @@ func (p *ConcurrentBlockProcessor) dispatchLoop(ctx context.Context, startBlock 
 		// The dispatch throttle anchors on the check cursor: dispatched
 		// fetches may not run more than DefaultWorkersAhead*workers heights
 		// ahead of the checked frontier. When failed heights are retried in
-		// place it anchors on the apply cursor, the lowest unstored height,
-		// except during a reorg confirmation wait, which needs later heights
-		// fetched to resolve.
+		// place it anchors on the apply cursor, the lowest height not yet
+		// stored or skipped, except during a reorg confirmation wait, which
+		// needs later heights fetched to resolve.
 		anchor := p.nextToCommit
 		if p.retryFailedHeights && p.episode == nil {
 			anchor = p.applyCursor
