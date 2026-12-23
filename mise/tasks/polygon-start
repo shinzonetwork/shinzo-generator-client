@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#MISE description = "Run the EVM generator against Polygon PoS (NETWORK=amoy for Amoy)"
+# Run the generator against Polygon PoS mainnet using config/config_polygon.yaml,
+# or Amoy with NETWORK=amoy (config/config_polygon_amoy.yaml).
+# The endpoint is pinned explicitly so an Ethereum-oriented .env can neither
+# redirect this generator nor leak its API key. Set it with POLYGON_RPC_URL / POLYGON_WS_URL (required);
+# the HTTP endpoint must serve eth_getBlockReceipts.
+set -euo pipefail
+
+cd "${MISE_PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
+
+if [ "${NETWORK:-mainnet}" = "amoy" ]; then
+  config=config/config_polygon_amoy.yaml
+  export GETH_RPC_URL="${POLYGON_RPC_URL:?set POLYGON_RPC_URL to a Polygon JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)}"
+  export GETH_WS_URL="${POLYGON_WS_URL:-}"
+else
+  config=config/config_polygon.yaml
+  export GETH_RPC_URL="${POLYGON_RPC_URL:?set POLYGON_RPC_URL to a Polygon JSON-RPC endpoint that serves eth_getBlockReceipts (public endpoints rate-limit immediately)}"
+  export GETH_WS_URL="${POLYGON_WS_URL:-}"
+fi
+export GETH_API_KEY="" GETH_API_KEY_TYPE="" INDEXER_START_HEIGHT=""
+
+if [ ! -x bin/block_poster_evm ] || [ "${REBUILD:-1}" = "1" ]; then
+  mise run evm-build
+fi
+exec ./bin/block_poster_evm -config "$config" "$@"
