@@ -40,11 +40,13 @@ func (p *ConcurrentBlockProcessor) StopOnReorg() {
 }
 
 // stoppedForReorg stops the run on signal when the processor stops on reorgs, and reports whether
-// it did.
-func (p *ConcurrentBlockProcessor) stoppedForReorg(signal reorgSignal) bool {
+// it did. detectedAt is the held-back height whose continuity check failed; it feeds the reorg
+// stats with depth 0, since no fork point is resolved on a stop.
+func (p *ConcurrentBlockProcessor) stoppedForReorg(signal reorgSignal, detectedAt int64) bool {
 	if !p.stopOnReorg {
 		return false
 	}
+	p.reportReorg(detectedAt, 0)
 	p.failRun(fmt.Errorf("%w: stored block %d has hash %s, the chain has %s", ErrReorgStopped,
 		signal.rollbackFrom, signal.orphanHash, signal.chainHash))
 	return true
