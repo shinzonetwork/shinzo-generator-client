@@ -104,7 +104,7 @@ func newFixtureServer(t *testing.T, mutate func(results map[string]any)) *httpte
 func fetchFixtureBlock(t *testing.T, height int64) *Block {
 	t.Helper()
 	server := newFixtureServer(t, nil)
-	block, err := NewClient(server.URL, server.URL, 0).FetchBlock(context.Background(), height)
+	block, err := NewClient(server.URL, server.URL, "", 0).FetchBlock(context.Background(), height)
 	require.NoError(t, err)
 	return block
 }
@@ -184,7 +184,7 @@ func TestClientFetchBlock_MessageBodyIsDecodedJSON(t *testing.T) {
 func TestClientFetchBlock_TxCountMismatchFails(t *testing.T) {
 	t.Parallel()
 	server := newFixtureServer(t, func(results map[string]any) { results["txs_results"] = []any{} })
-	_, err := NewClient(server.URL, server.URL, 0).FetchBlock(context.Background(), 5708560)
+	_, err := NewClient(server.URL, server.URL, "", 0).FetchBlock(context.Background(), 5708560)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "tx count mismatch")
 }
@@ -192,7 +192,7 @@ func TestClientFetchBlock_TxCountMismatchFails(t *testing.T) {
 func TestClientFetchBlock_HeightMismatchFails(t *testing.T) {
 	t.Parallel()
 	server := newFixtureServer(t, func(results map[string]any) { results["height"] = "1" })
-	_, err := NewClient(server.URL, server.URL, 0).FetchBlock(context.Background(), 5708560)
+	_, err := NewClient(server.URL, server.URL, "", 0).FetchBlock(context.Background(), 5708560)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "block_results returned height")
 }
@@ -200,7 +200,7 @@ func TestClientFetchBlock_HeightMismatchFails(t *testing.T) {
 func TestClientFetchBlock_HTTPErrorFails(t *testing.T) {
 	t.Parallel()
 	server := newFixtureServer(t, nil)
-	_, err := NewClient(server.URL, server.URL, 0).FetchBlock(context.Background(), 42)
+	_, err := NewClient(server.URL, server.URL, "", 0).FetchBlock(context.Background(), 42)
 	require.Error(t, err)
 }
 

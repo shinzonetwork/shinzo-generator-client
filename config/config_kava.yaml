@@ -71,6 +71,7 @@ cosmos:
   host: ""                        # Kava providers serve each API on its own host, so all URLs are explicit (env: COSMOS_HOST)
   rpc_url: ""                     # CometBFT RPC; required (env: COSMOS_RPC_URL; kava-start: KAVA_RPC_URL)
   lcd_url: ""                     # Cosmos REST; required (env: COSMOS_LCD_URL; kava-start: KAVA_LCD_URL)
+  chain_id: "kava_2222-10"        # Cosmos chain ID; CometBFT and REST must both serve it (env: COSMOS_CHAIN_ID)
   request_timeout_seconds: 30    # Per-request bound for CometBFT/REST calls
 indexer:
   start_height: 0           # 0 = chain tip - start_buffer on an empty store

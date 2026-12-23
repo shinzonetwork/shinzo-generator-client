@@ -1,7 +1,4 @@
-# Default configuration of the cosmos adapter (cosmos-evm chains): ShinzoHub testnet, the same
-# settings as config_shinzohub.yaml. The release build and the Dockerfile take config/config_<adapter>.yaml.
-#
-# ShinzoHub configuration (cosmos-evm: EVM JSON-RPC + CometBFT/REST) - environment variables override these
+# ShinzoHub testnet configuration, the cosmos adapter's default (cosmos-evm: EVM JSON-RPC + CometBFT/REST) - environment variables override these
 
 # Chain configuration - a cosmos-evm chain, run with bin/block_poster_cosmos (make cosmos-build)
 # Collection names are derived as: {name}__{network}__Block, etc. The EVM collections are
@@ -75,6 +72,7 @@ cosmos:
   host: "testnet.shinzo.network"  # One node for everything: EVM :8545, CometBFT :26657, REST :1317 (env: COSMOS_HOST)
   rpc_url: ""                     # Empty = derived from host; set to override (env: COSMOS_RPC_URL)
   lcd_url: ""                     # Empty = derived from host; set to override (env: COSMOS_LCD_URL)
+  chain_id: "91273001"            # Cosmos chain ID; CometBFT and REST must both serve it (env: COSMOS_CHAIN_ID)
   request_timeout_seconds: 30    # Per-request bound for CometBFT/REST calls
 indexer:
   start_height: 0           # 0 = chain tip - start_buffer on an empty store

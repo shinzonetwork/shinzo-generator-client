@@ -40,7 +40,7 @@ func NewFetcherFromConfig(cfg *config.Config, evmFactories chains.ChainFactories
 		return nil, fmt.Errorf("cosmos fetcher: EVM fetcher: %w", err)
 	}
 	timeout := time.Duration(cfg.Cosmos.RequestTimeoutSeconds) * time.Second
-	return NewFetcher(evmFetcher, NewClient(cfg.Cosmos.RPCURL, cfg.Cosmos.LCDURL, timeout)), nil
+	return NewFetcher(evmFetcher, NewClient(cfg.Cosmos.RPCURL, cfg.Cosmos.LCDURL, cfg.Cosmos.ChainID, timeout)), nil
 }
 
 // Connect implements chains.Fetcher: it connects the EVM side, then checks
