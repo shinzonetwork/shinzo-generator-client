@@ -9,7 +9,7 @@
 # and it matches the glibc-based runtime image below.
 
 # Stage 1: build
-FROM golang:1.27.3-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 
 # Release builds pass --build-arg VERSION=<tag>, --build-arg ADAPTER=<name>
 # and --build-arg CONFIG=<path to the adapter's default config>; local builds
