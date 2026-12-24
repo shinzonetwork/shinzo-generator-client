@@ -1,0 +1,22 @@
+{
+  "context": {
+    "slot": 485000264,
+    "apiVersion": "4.5.0+cloudbreak0.3.0-dev.gitb16e70f.grpc18.0.2"
+  },
+  "value": [
+    {
+      "pubkey": "8hnVkd24Gp7s1QYVPBQSayS4uLokKEj1Uq6NFjk6PibK",
+      "account": {
+        "lamports": 2039280,
+        "data": [
+          "",
+          "base64"
+        ],
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "rentEpoch": 18446744073709551615,
+        "space": 165
+      }
+    }
+  ]
+}

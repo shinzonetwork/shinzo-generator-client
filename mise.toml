@@ -5,8 +5,8 @@ govulncheck = "go:golang.org/x/vuln/cmd/govulncheck"
 goimports = "go:golang.org/x/tools/cmd/goimports"
 
 [tools]
-go = "1.27.3"
-deadcode = "0.52.0"
+go = "1.27.5"
+deadcode = "0.54.0"
 
 [env]
 _.file = ".env"
@@ -19,7 +19,7 @@ VERSION = { default = "{{ exec(command='git describe --tags --always --dirty 2>/
 # Code quality tasks & templates
 [tasks.format]
 description = "Formatting code and imports."
-tools = { goimports = "0.52.0" }
+tools = { goimports = "0.54.0" }
 run = [
     "gofmt -s -w .",
     "goimports -w -local github.com/shinzonetwork/shinzo-generator-client .",
@@ -27,7 +27,7 @@ run = [
 
 [task_templates."go:lint"]
 description = "Linting check for the codebase."
-tools = { golangci-lint = "2.15.0" }
+tools = { golangci-lint = "2.16.0" }
 vars = { flag = "" }
 run = "golangci-lint run {{ vars.flag }} ./..."
 
@@ -40,7 +40,7 @@ extends = "go:lint"
 vars = { flag = "--fix" }
 
 [tasks.vuln]
-tools = { govulncheck = "1.9.0" }
+tools = { govulncheck = "1.11.0" }
 description = "Static analysis check for the codebase."
 run = "govulncheck ./..."
 

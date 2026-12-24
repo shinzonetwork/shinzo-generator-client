@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	solana "github.com/gagliardetto/solana-go"
+
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/errors"
@@ -24,6 +26,9 @@ type rpcClient interface {
 	GetSlot(ctx context.Context) (uint64, error)
 	GetFinalizedSlot(ctx context.Context) (uint64, error)
 	GetGenesisHash(ctx context.Context) (string, error)
+	GetBlockHeader(ctx context.Context, slot uint64) (*Block, error)
+	GetFinalAccounts(ctx context.Context, keys []solana.PublicKey, minSlot uint64) (uint64, []*Account, error)
+	GetFinalTokenAccounts(ctx context.Context, owner, mint solana.PublicKey) (uint64, []solana.PublicKey, error)
 	Close() error
 }
 
@@ -33,10 +38,11 @@ type rpcClient interface {
 type slotGetter func(ctx context.Context, slot uint64) (*Block, error)
 
 // Compile-time guarantees: the concrete client satisfies the test seam, and
-// Fetcher satisfies the chain-agnostic fetcher contract.
+// Fetcher satisfies the chain-agnostic fetcher and balance reader contracts.
 var (
-	_ rpcClient      = (*Client)(nil)
-	_ chains.Fetcher = (*Fetcher)(nil)
+	_ rpcClient            = (*Client)(nil)
+	_ chains.Fetcher       = (*Fetcher)(nil)
+	_ chains.BalanceReader = (*Fetcher)(nil)
 )
 
 // maxHeaderCacheEntries bounds the blockhash-to-header cache serving
@@ -95,6 +101,10 @@ type Fetcher struct {
 	// (fetchFinalBlock).
 	tokensMode bool
 
+	// tokens are the tokens the config lists, the only ones ReadBalances
+	// reads.
+	tokens []config.Token
+
 	// skipAttempts and skipVerifyDelay carry the near-tip verification
 	// budget: how many refetches a would-be skip verdict must survive and
 	// how far apart they run. Attempts come from the package constant, the
@@ -146,6 +156,7 @@ func NewFetcherFromConfig(cfg *config.Config) (*Fetcher, error) {
 		dialTimeout:     time.Duration(cfg.Solana.DialTimeoutSeconds) * time.Second,
 		network:         network,
 		tokensMode:      cfg.Chain.Mode == config.ChainModeTokens,
+		tokens:          cfg.Chain.Tokens,
 		skipAttempts:    skipVerifyAttempts,
 		skipVerifyDelay: time.Duration(cfg.Solana.SkipVerifyDelayMs) * time.Millisecond,
 	}, nil

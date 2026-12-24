@@ -276,10 +276,14 @@ func (r *tokenReader) readBalances(ctx context.Context, token trackedToken, acco
 // Tron address as 40 lower-case hex digits, and token and accounts must be
 // written the same way. The statement's hash is the ID of the final block the
 // node returns at the read's number, whose parent must be the block the read
-// ran on top of.
-func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []string) (statement.Balances, error) {
+// ran on top of. A Tron address holds its tokens itself, so a read naming
+// owners is refused.
+func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts, owners []string) (statement.Balances, error) {
 	if f.client == nil {
 		return statement.Balances{}, fmt.Errorf("fetcher not connected: call Connect(ctx) before ReadBalances")
+	}
+	if len(owners) > 0 {
+		return statement.Balances{}, chains.ErrOwnersUnsupported
 	}
 	i := slices.IndexFunc(f.reader.tokens, func(t trackedToken) bool { return t.asset == token })
 	if i < 0 {

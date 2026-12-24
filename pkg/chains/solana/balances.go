@@ -1,0 +1,182 @@
+package solana
+
+import (
+	"context"
+	stderrors "errors"
+	"fmt"
+	"slices"
+	"strconv"
+
+	bin "github.com/gagliardetto/binary"
+	solana "github.com/gagliardetto/solana-go"
+	tokenprogram "github.com/gagliardetto/solana-go/programs/token"
+	"github.com/shinzonetwork/shinzo-evidence-codec/statement"
+
+	"github.com/shinzonetwork/shinzo-generator-client/config"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
+)
+
+// Data lengths of a mint and of a token account under the token program.
+const (
+	mintSize         = 82
+	tokenAccountSize = 165
+)
+
+// maxAccountsPerCall is the most accounts one getMultipleAccounts call reads.
+const maxAccountsPerCall = 100
+
+// errNotMint means a listed token's address does not hold a mint of the token program.
+var errNotMint = stderrors.New("token is not a mint of the token program")
+
+// ReadBalances implements chains.BalanceReader in tokens mode. token, accounts and owners are 32-byte addresses in
+// base58, as statements write them, and accounts are token accounts: one that does not exist holds nothing and has no
+// owner. Each owner's token accounts of token are looked up first, and the read covers them too, keeping those one of
+// owners still holds when it runs. The mint and the accounts are read in one call at the newest finalized slot, no
+// earlier than any lookup, and the statement's hashes are those of the block at that slot. getBlock can answer that the
+// block is not available yet for a slot the accounts were just read at; the read then asks again every
+// skipVerifyDelay until it gets the block or ctx ends.
+func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts, owners []string) (statement.Balances, error) {
+	if f.client == nil {
+		return statement.Balances{}, fmt.Errorf("fetcher not connected: call Connect(ctx) before ReadBalances")
+	}
+	if !slices.ContainsFunc(f.tokens, func(t config.Token) bool { return t.Address == token }) {
+		return statement.Balances{}, fmt.Errorf("%w: %s", chains.ErrUnlistedToken, token)
+	}
+	chain, err := chainID(f.network)
+	if err != nil {
+		return statement.Balances{}, err
+	}
+	mint, err := solana.PublicKeyFromBase58(token)
+	if err != nil {
+		return statement.Balances{}, fmt.Errorf("token %s: %w", token, err)
+	}
+	lookupSlot, keys, err := f.accountsToRead(ctx, mint, accounts, owners)
+	if err != nil {
+		return statement.Balances{}, err
+	}
+
+	slot, read, err := f.client.GetFinalAccounts(ctx, append([]solana.PublicKey{mint}, keys...), lookupSlot)
+	if err != nil {
+		return statement.Balances{}, err
+	}
+	supply, authorities, err := readMint(read[0])
+	if err != nil {
+		return statement.Balances{}, fmt.Errorf("token %s: %w", token, err)
+	}
+	balances := statement.Balances{Chain: chain, Token: token, Number: slot, Supply: supply, Authorities: authorities}
+	balances.Owners = slices.Sorted(slices.Values(owners))
+	for i, key := range keys {
+		address := key.String()
+		entry, err := readTokenAccount(address, read[i+1], mint)
+		if err != nil {
+			return statement.Balances{}, fmt.Errorf("account %s: %w", address, err)
+		}
+		// An account found for an owner is left out when it was closed, or passed to an owner not asked for, before
+		// the read.
+		if !slices.Contains(accounts, address) && !slices.Contains(owners, entry.Owner) {
+			continue
+		}
+		balances.Accounts = append(balances.Accounts, entry)
+	}
+	block, err := f.client.GetBlockHeader(ctx, slot)
+	for stderrors.Is(err, errBlockNotAvailable) {
+		if err := sleepCtx(ctx, f.skipVerifyDelay); err != nil {
+			return statement.Balances{}, fmt.Errorf("wait for the block at slot %d: %w", slot, err)
+		}
+		block, err = f.client.GetBlockHeader(ctx, slot)
+	}
+	if err != nil {
+		return statement.Balances{}, err
+	}
+	balances.Hash, balances.ParentHash = block.Blockhash, block.PreviousBlockhash
+	return balances, nil
+}
+
+// publicKeys parses addresses written as statements write Solana addresses, and refuses any other form with
+// chains.ErrInvalidAccount.
+func publicKeys(addresses []string) ([]solana.PublicKey, error) {
+	keys := make([]solana.PublicKey, len(addresses))
+	for i, address := range addresses {
+		key, err := solana.PublicKeyFromBase58(address)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %q", chains.ErrInvalidAccount, address)
+		}
+		keys[i] = key
+	}
+	return keys, nil
+}
+
+// accountsToRead returns the keys of the accounts a read of accounts and owners covers, in ascending order of their
+// addresses as statements write them and each once, and the highest slot the owners' lookups ran at. Each owner's
+// token accounts of mint are looked up at the newest finalized slot.
+func (f *Fetcher) accountsToRead(ctx context.Context, mint solana.PublicKey, accounts, owners []string) (uint64, []solana.PublicKey, error) {
+	ownerKeys, err := publicKeys(owners)
+	if err != nil {
+		return 0, nil, err
+	}
+	var lookupSlot uint64
+	addresses := slices.Clone(accounts)
+	for _, owner := range ownerKeys {
+		slot, found, err := f.client.GetFinalTokenAccounts(ctx, owner, mint)
+		if err != nil {
+			return 0, nil, fmt.Errorf("owner %s: %w", owner, err)
+		}
+		lookupSlot = max(lookupSlot, slot)
+		for _, key := range found {
+			addresses = append(addresses, key.String())
+		}
+	}
+	addresses = slices.Compact(slices.Sorted(slices.Values(addresses)))
+	if len(addresses)+1 > maxAccountsPerCall {
+		return 0, nil, fmt.Errorf("%w: %d accounts and the mint", chains.ErrTooManyAccounts, len(addresses))
+	}
+	keys, err := publicKeys(addresses)
+	return lookupSlot, keys, err
+}
+
+// readMint returns a mint's supply and its authorities, in the order of their roles, as a statement lists them.
+func readMint(a *Account) (string, []statement.Authority, error) {
+	if a == nil || !a.Owner.Equals(solana.TokenProgramID) || len(a.Data) != mintSize {
+		return "", nil, errNotMint
+	}
+	var mint tokenprogram.Mint
+	if err := mint.UnmarshalWithDecoder(bin.NewBinDecoder(a.Data)); err != nil {
+		return "", nil, err
+	}
+	var authorities []statement.Authority
+	if mint.FreezeAuthority != nil {
+		authorities = append(authorities,
+			statement.Authority{Role: statement.RoleFreezeAuthority, Address: mint.FreezeAuthority.String()})
+	}
+	if mint.MintAuthority != nil {
+		authorities = append(authorities,
+			statement.Authority{Role: statement.RoleMintAuthority, Address: mint.MintAuthority.String()})
+	}
+	return strconv.FormatUint(mint.Supply, 10), authorities, nil
+}
+
+// readTokenAccount returns the statement's entry for the account at address, given a, the node's read of it: its owner
+// as the token program records it, its balance of mint and whether it is frozen. An account that does not exist (a is
+// nil) holds nothing and has no owner. An account that is not a token account of mint is refused with
+// chains.ErrNotTokenAccount.
+func readTokenAccount(address string, a *Account, mint solana.PublicKey) (statement.Account, error) {
+	if a == nil {
+		return statement.Account{Address: address, Balance: "0"}, nil
+	}
+	if !a.Owner.Equals(solana.TokenProgramID) || len(a.Data) != tokenAccountSize {
+		return statement.Account{}, chains.ErrNotTokenAccount
+	}
+	var account tokenprogram.Account
+	if err := account.UnmarshalWithDecoder(bin.NewBinDecoder(a.Data)); err != nil {
+		return statement.Account{}, err
+	}
+	if !account.Mint.Equals(mint) {
+		return statement.Account{}, chains.ErrNotTokenAccount
+	}
+	return statement.Account{
+		Address: address,
+		Owner:   account.Owner.String(),
+		Balance: strconv.FormatUint(account.Amount, 10),
+		Frozen:  account.State == tokenprogram.Frozen,
+	}, nil
+}
