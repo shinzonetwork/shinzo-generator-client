@@ -563,6 +563,11 @@ func newSchemaAuthenticator(cfg *config.Config) (server.Authenticator, error) {
 
 // initServices starts the health server, pruner, and snapshotter if configured.
 func (i *ChainIndexer) initServices(ctx context.Context, cfg *config.Config) error {
+	// The balances endpoint signs on a request's context, which carries no identity, so the block
+	// handler keeps the node's.
+	if id, ok := defracontext.IdentityFrom(ctx); ok {
+		i.blockHandler.SetNodeIdentity(id)
+	}
 	if cfg.Indexer.HealthServerPort > 0 {
 		if err := i.initHealthServer(cfg); err != nil {
 			return err
@@ -645,6 +650,13 @@ func (i *ChainIndexer) initHealthServer(cfg *config.Config) error {
 			logger.Sugar.Warn("The state endpoint is off: schema auth mode is none, and a state request calls the RPC endpoint")
 		} else {
 			i.healthServer.EnableStateEndpoint(prover.ProveState, auth)
+		}
+	}
+	if reader, ok := i.fetcher.(chains.BalanceReader); ok && cfg.Chain.Mode == config.ChainModeTokens {
+		if cfg.Indexer.SchemaAuthMode == constants.SchemaAuthModeNone {
+			logger.Sugar.Warn("The balances endpoint is off: schema auth mode is none, and a balances request calls the node")
+		} else {
+			i.healthServer.EnableBalancesEndpoint(reader.ReadBalances, i.blockHandler.SignStatement, auth)
 		}
 	}
 	go func() {
