@@ -242,7 +242,6 @@ func assembleBlock(height int64, lcd *lcdBlockWithTxs, results *blockResults) (*
 			Index:     i,
 			Code:      result.Code,
 			Codespace: result.Codespace,
-			Log:       result.Log,
 			GasWanted: result.GasWanted,
 			GasUsed:   result.GasUsed,
 			Memo:      decoded.Body.Memo,

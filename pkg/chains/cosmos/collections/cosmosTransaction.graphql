@@ -5,7 +5,6 @@ type Cosmos__Mainnet__CosmosTransaction {
     transactionIndex: Int
     code: Int
     codespace: String
-    log: String
     gasWanted: String
     gasUsed: String
     memo: String

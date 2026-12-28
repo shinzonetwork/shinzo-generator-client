@@ -173,7 +173,6 @@ func (c *Converter) buildDocs(block *Block) (txDocs, msgDocs, eventDocs []map[st
 			transactionIndexFieldName:      tx.Index,
 			"code":                         int64(tx.Code),
 			"codespace":                    tx.Codespace,
-			"log":                          tx.Log,
 			"gasWanted":                    tx.GasWanted,
 			"gasUsed":                      tx.GasUsed,
 			"memo":                         tx.Memo,

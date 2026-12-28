@@ -1,6 +1,6 @@
 # ShinzoHub testnet configuration, the cosmos adapter's default (cosmos-evm: EVM JSON-RPC + CometBFT/REST) - environment variables override these
 
-# Chain configuration - a cosmos-evm chain, run with bin/block_poster_cosmos (make cosmos-build)
+# Chain configuration - a cosmos-evm chain, run with bin/block_poster_cosmos (mise run cosmos-build)
 # Collection names are derived as: {name}__{network}__Block, etc. The EVM collections are
 # joined by CosmosTransaction, CosmosMessage and CosmosEvent under the same prefix.
 # Not indexed: precompile call/log ABI decoding (done in host views); /block_results

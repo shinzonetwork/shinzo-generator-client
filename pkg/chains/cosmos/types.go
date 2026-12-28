@@ -32,7 +32,6 @@ type Transaction struct {
 	Index     int
 	Code      uint32
 	Codespace string
-	Log       string
 	GasWanted string
 	GasUsed   string
 	Memo      string
@@ -50,7 +49,7 @@ type Message struct {
 }
 
 // Event is one ABCI event: its type and attributes as JSON
-// ([{"key","value","index"}...]). Index is the position within its
+// ([{"key","value"}...]). Index is the position within its
 // transaction, or within its block phase for block-level events.
 type Event struct {
 	Index      int
@@ -129,10 +128,13 @@ type blockResults struct {
 	EndBlockEvents      []abciEvent `json:"end_block_events"`
 }
 
+// txResult leaves out the result's log: with --trace on, the SDK adds a stack
+// trace to a failed transaction's log, so differently configured nodes would
+// otherwise return different documents, and different block merkle roots, for
+// the same block. Code and Codespace still identify the failure.
 type txResult struct {
 	Code      uint32      `json:"code"`
 	Codespace string      `json:"codespace"`
-	Log       string      `json:"log"`
 	GasWanted string      `json:"gas_wanted"`
 	GasUsed   string      `json:"gas_used"`
 	Events    []abciEvent `json:"events"`
