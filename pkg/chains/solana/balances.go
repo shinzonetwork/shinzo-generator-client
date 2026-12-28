@@ -26,9 +26,10 @@ const maxAccountsPerCall = 100
 // base58, as statements write them, and accounts are token accounts: one that does not exist holds nothing and has no
 // owner. Each owner's token accounts of token are looked up first, and the read covers them too, keeping those one of
 // owners still holds when it runs. The mint and the accounts are read in one call at the newest finalized slot, no
-// earlier than any lookup, and the statement's hashes are those of the block at that slot. getBlock can answer that the
-// block is not available yet for a slot the accounts were just read at; the read then asks again every
-// skipVerifyDelay until it gets the block or ctx ends.
+// earlier than any lookup, and the statement's hashes are those of the block at that slot. An owner asked for alone,
+// whose accounts and the mint are more than one call reads, is read with its accounts' data from its lookup instead
+// (GetFinalOwnerAccounts). getBlock can answer that the block is not available yet for a slot the accounts were just
+// read at; the read then asks again every skipVerifyDelay until it gets the block or ctx ends.
 func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts, owners []string) (statement.Balances, error) {
 	if f.client == nil {
 		return statement.Balances{}, fmt.Errorf("fetcher not connected: call Connect(ctx) before ReadBalances")
@@ -44,12 +45,7 @@ func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts, owne
 	if err != nil {
 		return statement.Balances{}, fmt.Errorf("token %s: %w", token, err)
 	}
-	lookupSlot, keys, err := f.accountsToRead(ctx, mint, accounts, owners)
-	if err != nil {
-		return statement.Balances{}, err
-	}
-
-	slot, read, err := f.client.GetFinalAccounts(ctx, append([]solana.PublicKey{mint}, keys...), lookupSlot)
+	slot, keys, read, err := f.readAccounts(ctx, mint, accounts, owners)
 	if err != nil {
 		return statement.Balances{}, err
 	}
@@ -84,6 +80,25 @@ func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts, owne
 	}
 	balances.Hash, balances.ParentHash = block.Blockhash, block.PreviousBlockhash
 	return balances, nil
+}
+
+// readAccounts reads mint and the accounts a read of accounts and owners covers, as ReadBalances describes, and returns
+// the slot of the read, the accounts' keys in ascending order of their addresses as statements write them, and the mint
+// followed by the accounts in that order.
+func (f *Fetcher) readAccounts(ctx context.Context, mint solana.PublicKey, accounts, owners []string) (uint64, []solana.PublicKey, []*Account, error) {
+	lookupSlot, keys, err := f.accountsToRead(ctx, mint, accounts, owners)
+	if stderrors.Is(err, chains.ErrTooManyAccounts) && len(owners) == 1 && len(accounts) == 0 {
+		owner, err := solana.PublicKeyFromBase58(owners[0])
+		if err != nil {
+			return 0, nil, nil, err
+		}
+		return f.client.GetFinalOwnerAccounts(ctx, owner, mint)
+	}
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	slot, read, err := f.client.GetFinalAccounts(ctx, append([]solana.PublicKey{mint}, keys...), lookupSlot)
+	return slot, keys, read, err
 }
 
 // publicKeys parses addresses written as statements write Solana addresses, and refuses any other form with

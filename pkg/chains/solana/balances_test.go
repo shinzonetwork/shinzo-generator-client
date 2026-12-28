@@ -2,16 +2,22 @@ package solana
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	bin "github.com/gagliardetto/binary"
 	solana "github.com/gagliardetto/solana-go"
 	tokenprogram "github.com/gagliardetto/solana-go/programs/token"
+	"github.com/gagliardetto/solana-go/rpc/jsonrpc"
 	"github.com/shinzonetwork/shinzo-evidence-codec/statement"
 	"github.com/stretchr/testify/require"
 
@@ -125,7 +131,8 @@ func TestFetcher_ReadBalances(t *testing.T) {
 
 // A read naming owners also covers each account their lookups found, and keeps it while one of the owners holds it at
 // the read: an account closed, or passed to an owner not asked for, after its lookup is left out. The accounts are read
-// no earlier than the latest lookup, and a read of more accounts than one call takes is refused before reading.
+// no earlier than the latest lookup. A read of more accounts than one call takes is refused before reading, unless it
+// names one owner and no accounts: that owner's accounts are then read with their data from its lookup.
 func TestFetcher_ReadBalances_Owners(t *testing.T) {
 	_, fixture, err := testClient(t, fixtureServer(t, 0).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 4), 0)
 	require.NoError(t, err)
@@ -143,6 +150,11 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 		manyEntries = append(manyEntries, statement.Account{Address: key.String(), Owner: heldOwner, Balance: heldEntry.Balance})
 	}
 	slices.SortFunc(manyEntries, func(a, b statement.Account) int { return strings.Compare(a.Address, b.Address) })
+	// more are 100 token accounts of heldOwner, one more than fits in one call with the mint.
+	more := append(slices.Clone(many), solana.MustPublicKeyFromBase58(pubkeyOf(100)))
+	node[pubkeyOf(100)] = held
+	moreEntries := append(slices.Clone(manyEntries), statement.Account{Address: pubkeyOf(100), Owner: heldOwner, Balance: heldEntry.Balance})
+	slices.SortFunc(moreEntries, func(a, b statement.Account) int { return strings.Compare(a.Address, b.Address) })
 	key := solana.MustPublicKeyFromBase58
 	type lookup struct {
 		slot     uint64
@@ -156,7 +168,9 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 		lookups  map[string]lookup
 		want     []statement.Account
 		wantSlot uint64
-		wantErr  error
+		// ownerRead is whether the owner's accounts are read with their data from its lookup.
+		ownerRead bool
+		wantErr   error
 	}{
 		{
 			name:    "an owner's account",
@@ -204,10 +218,23 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 			lookups:  map[string]lookup{heldOwner: {500, many}},
 			wantErr:  chains.ErrTooManyAccounts,
 		},
+		{
+			name: "more accounts than one call reads, of two owners",
+			lookups: map[string]lookup{
+				heldOwner:   {500, many},
+				frozenOwner: {500, []solana.PublicKey{key(frozenAccount)}},
+			},
+			wantErr: chains.ErrTooManyAccounts,
+		},
+		{
+			name:    "more accounts than one call reads, of one owner asked for alone",
+			lookups: map[string]lookup{heldOwner: {500, more}},
+			want:    moreEntries, ownerRead: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			read, readSlot := false, uint64(0)
+			read, readSlot, ownerRead := false, uint64(0), false
 			client := &fakeSlotClient{
 				tokenAccountsFn: func(_ context.Context, owner solana.PublicKey) (uint64, []solana.PublicKey, error) {
 					l, ok := tt.lookups[owner.String()]
@@ -222,6 +249,17 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 					}
 					return 800, accounts, nil
 				},
+				ownerAccountsFn: func(_ context.Context, owner solana.PublicKey) (uint64, []solana.PublicKey, []*Account, error) {
+					ownerRead = true
+					keys := slices.SortedFunc(slices.Values(tt.lookups[owner.String()].accounts), func(a, b solana.PublicKey) int {
+						return strings.Compare(a.String(), b.String())
+					})
+					accounts := []*Account{mint}
+					for _, k := range keys {
+						accounts = append(accounts, node[k.String()])
+					}
+					return 900, keys, accounts, nil
+				},
 				headerFn: func(context.Context, uint64) (*Block, error) {
 					return &Block{Blockhash: "h", PreviousBlockhash: "p"}, nil
 				},
@@ -232,12 +270,18 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 			got, err := f.ReadBalances(t.Context(), usdtMint, tt.accounts, owners)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-				require.False(t, read, "the accounts were read")
+				require.False(t, read || ownerRead, "the accounts were read")
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, owners, got.Owners)
 			require.Equal(t, tt.want, got.Accounts)
+			require.Equal(t, tt.ownerRead, ownerRead)
+			if tt.ownerRead {
+				require.False(t, read, "the accounts were read by getMultipleAccounts")
+				require.Equal(t, uint64(900), got.Number)
+				return
+			}
 			require.Equal(t, tt.wantSlot, readSlot)
 		})
 	}
@@ -341,4 +385,74 @@ func TestClient_GetFinalAccounts_FewerThanAsked(t *testing.T) {
 	// The fixture answers four accounts.
 	_, _, err := testClient(t, fixtureServer(t, 0).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 5), 0)
 	require.ErrorContains(t, err, "returned 4 accounts for 5 keys")
+}
+
+// batchServer answers each JSON-RPC batch with respond's answer to it, counted from 1, and returns the batches it was
+// sent so far.
+func batchServer(t *testing.T, respond func(batch int) string) (*httptest.Server, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var batches []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		batches = append(batches, string(raw))
+		n := len(batches)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(respond(n)))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(batches)
+	}
+}
+
+// The mint and an owner's token accounts are asked for in one batch, asked again while the node answers them at
+// different slots, and come back with the accounts in ascending order of their addresses.
+func TestClient_GetFinalOwnerAccounts(t *testing.T) {
+	var fixture struct {
+		Value []json.RawMessage `json:"value"`
+	}
+	require.NoError(t, json.Unmarshal(fixtureResult(t, "getMultipleAccounts_finalized_usdt.json"), &fixture))
+	mint, held, frozen := fixture.Value[0], fixture.Value[1], fixture.Value[2]
+	srv, batches := batchServer(t, func(batch int) string {
+		// The first batch answers the owner's accounts a slot after the mint.
+		ownerSlot := 500 + 2 - batch
+		return fmt.Sprintf(`[{"jsonrpc":"2.0","id":1,"result":{"context":{"slot":%d},"value":[`+
+			`{"pubkey":%q,"account":%s},{"pubkey":%q,"account":%s}]}},`+
+			`{"jsonrpc":"2.0","id":0,"result":{"context":{"slot":500},"value":[%s]}}]`,
+			ownerSlot, frozenAccount, frozen, heldAccount, held, mint)
+	})
+	_, want, err := testClient(t, fixtureServer(t, 0).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 4), 0)
+	require.NoError(t, err)
+
+	slot, keys, accounts, err := testClient(t, srv.URL).GetFinalOwnerAccounts(t.Context(),
+		solana.MustPublicKeyFromBase58(heldOwner), solana.MustPublicKeyFromBase58(usdtMint))
+	require.NoError(t, err)
+	require.Equal(t, uint64(500), slot)
+	require.Equal(t, []solana.PublicKey{solana.MustPublicKeyFromBase58(heldAccount), solana.MustPublicKeyFromBase58(frozenAccount)}, keys)
+	require.Equal(t, want[:3], accounts)
+	sent := batches()
+	require.Len(t, sent, 2)
+	opts := `{"commitment":"finalized","encoding":"base64"}`
+	require.Contains(t, sent[0], `"method":"getMultipleAccounts","params":[["`+usdtMint+`"],`+opts+`]`)
+	require.Contains(t, sent[0], `"method":"getTokenAccountsByOwner","params":["`+heldOwner+`",{"mint":"`+usdtMint+`"},`+opts+`]`)
+}
+
+// A call of the batch the node refuses fails the read without asking again.
+func TestClient_GetFinalOwnerAccounts_Refused(t *testing.T) {
+	srv, batches := batchServer(t, func(int) string {
+		return `[{"jsonrpc":"2.0","id":0,"result":{"context":{"slot":500},"value":[null]}},` +
+			`{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Method requires plan upgrade"}}]`
+	})
+	_, keys, _, err := testClient(t, srv.URL).GetFinalOwnerAccounts(t.Context(),
+		solana.MustPublicKeyFromBase58(heldOwner), solana.MustPublicKeyFromBase58(usdtMint))
+	require.Nil(t, keys)
+	var rpcErr *jsonrpc.RPCError
+	require.ErrorAs(t, err, &rpcErr)
+	require.Equal(t, -32602, rpcErr.Code)
+	require.Len(t, batches(), 1)
 }

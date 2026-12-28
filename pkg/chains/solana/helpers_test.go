@@ -219,6 +219,7 @@ type fakeSlotClient struct {
 	headerFn        func(ctx context.Context, slot uint64) (*Block, error)
 	accountsFn      func(ctx context.Context, keys []solana.PublicKey, minSlot uint64) (uint64, []*Account, error)
 	tokenAccountsFn func(ctx context.Context, owner solana.PublicKey) (uint64, []solana.PublicKey, error)
+	ownerAccountsFn func(ctx context.Context, owner solana.PublicKey) (uint64, []solana.PublicKey, []*Account, error)
 
 	blockCalls, archiveCalls, tipCalls, finalCalls, genesisCalls, closeCalls int
 }
@@ -291,6 +292,10 @@ func (f *fakeSlotClient) GetFinalAccounts(ctx context.Context, keys []solana.Pub
 
 func (f *fakeSlotClient) GetFinalTokenAccounts(ctx context.Context, owner, _ solana.PublicKey) (uint64, []solana.PublicKey, error) {
 	return f.tokenAccountsFn(ctx, owner)
+}
+
+func (f *fakeSlotClient) GetFinalOwnerAccounts(ctx context.Context, owner, _ solana.PublicKey) (uint64, []solana.PublicKey, []*Account, error) {
+	return f.ownerAccountsFn(ctx, owner)
 }
 
 func (f *fakeSlotClient) Close() error {

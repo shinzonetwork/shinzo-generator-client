@@ -1,6 +1,7 @@
 package solana
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	stderrors "errors"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -469,6 +471,61 @@ func (c *Client) GetFinalTokenAccounts(ctx context.Context, owner, mint solana.P
 		keys[i] = account.Pubkey
 	}
 	return out.Context.Slot, keys, nil
+}
+
+// GetFinalOwnerAccounts reads mint and owner's token accounts of it, with their data, at the newest finalized slot.
+// It returns that slot, the accounts' keys in ascending order of their addresses as statements write them, and the
+// mint followed by the accounts in that order, as GetFinalAccounts returns them. getTokenAccountsByOwner takes no
+// slot, so the two calls go in one JSON-RPC batch, asked again until the node answers both at one slot or ctx ends:
+// a provider can answer the calls of a batch from nodes at different slots.
+func (c *Client) GetFinalOwnerAccounts(ctx context.Context, owner, mint solana.PublicKey) (uint64, []solana.PublicKey, []*Account, error) {
+	opts := map[string]any{"encoding": solana.EncodingBase64, "commitment": commitmentFinalized}
+	for {
+		answers, err := c.client.RPCCallBatch(ctx, jsonrpc.RPCRequests{
+			jsonrpc.NewRequest("getMultipleAccounts", []solana.PublicKey{mint}, opts),
+			jsonrpc.NewRequest("getTokenAccountsByOwner", owner, map[string]any{"mint": mint}, opts),
+		})
+		var read rpc.GetMultipleAccountsResult
+		var owned rpc.GetTokenAccountsResult
+		readErr, ownedErr := err, err
+		if err == nil {
+			readErr, ownedErr = batchResult(answers, 0, &read), batchResult(answers, 1, &owned)
+		}
+		c.countRPCError(ctx, "getMultipleAccounts", readErr)
+		c.countRPCError(ctx, "getTokenAccountsByOwner", ownedErr)
+		if err := cmp.Or(readErr, ownedErr); err != nil {
+			return 0, nil, nil, fmt.Errorf("getMultipleAccounts and getTokenAccountsByOwner batch failed: %w", redactClientError(err))
+		}
+		if len(read.Value) != 1 {
+			return 0, nil, nil, fmt.Errorf("getMultipleAccounts returned %d accounts for the mint", len(read.Value))
+		}
+		if read.Context.Slot != owned.Context.Slot {
+			continue
+		}
+		slices.SortFunc(owned.Value, func(a, b *rpc.TokenAccount) int { return strings.Compare(a.Pubkey.String(), b.Pubkey.String()) })
+		keys := make([]solana.PublicKey, len(owned.Value))
+		accounts := make([]*Account, 1, len(owned.Value)+1)
+		if m := read.Value[0]; m != nil {
+			accounts[0] = &Account{Owner: m.Owner, Data: m.Data.GetBinary()}
+		}
+		for i, a := range owned.Value {
+			keys[i] = a.Pubkey
+			accounts = append(accounts, &Account{Owner: a.Account.Owner, Data: a.Account.Data.GetBinary()})
+		}
+		return read.Context.Slot, keys, accounts, nil
+	}
+}
+
+// batchResult decodes the result of the call with id in a JSON-RPC batch's answers into out, or returns its error.
+func batchResult(answers jsonrpc.RPCResponses, id int, out any) error {
+	answer := answers.GetByID(id)
+	if answer == nil {
+		return fmt.Errorf("no answer to call %d of the batch", id)
+	}
+	if answer.Error != nil {
+		return answer.Error
+	}
+	return answer.GetObject(out)
 }
 
 // redactClientError routes an SDK error to the right redaction shape. The
