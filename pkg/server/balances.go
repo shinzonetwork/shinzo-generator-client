@@ -27,9 +27,9 @@ const (
 	// limit. Such a read is answered 422, and the caller splits it.
 	maxBalanceAccounts = 99
 	// maxBalanceOwners is the most owners one balances request may name. On Solana the node looks up each owner's
-	// token accounts in a call of its own, one after another, before the read. On api.mainnet-beta.solana.com a lookup
-	// took 0.22 to 0.30 s over 16 calls, so ten take at most 3 s of balancesTimeout, and that endpoint refused an
-	// eleventh lookup in a row with 429.
+	// token accounts in a call of its own, one after another, before the read, so the cap bounds how much of
+	// balancesTimeout the lookups take. 16 lookups timed on api.mainnet-beta.solana.com took 0.22 to 0.30 s each; ten
+	// at 0.30 s take 3 s of the 10 s. A provider whose lookups take more than 1 s would leave the read no time.
 	maxBalanceOwners = 10
 	// maxBalancesRequestBytes caps a balances request's body, with room for indentation around maxBalanceAccounts
 	// accounts and maxBalanceOwners owners.

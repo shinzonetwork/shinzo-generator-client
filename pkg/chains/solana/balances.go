@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	bin "github.com/gagliardetto/binary"
 	solana "github.com/gagliardetto/solana-go"
@@ -16,7 +17,8 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 )
 
-// tokenAccountSize is the data length of a token account under the token program.
+// tokenAccountSize is the data length of a token account under the token program. solana-go exports the mint's,
+// tokenprogram.MINT_SIZE, and no constant for this one.
 const tokenAccountSize = 165
 
 // maxAccountsPerCall is the most accounts one getMultipleAccounts call reads.
@@ -24,12 +26,17 @@ const maxAccountsPerCall = 100
 
 // ReadBalances implements chains.BalanceReader in tokens mode. token, accounts and owners are 32-byte addresses in
 // base58, as statements write them, and accounts are token accounts: one that does not exist holds nothing and has no
-// owner. Each owner's token accounts of token are looked up first, and the read covers them too, keeping those one of
-// owners still holds when it runs. The mint and the accounts are read in one call at the newest finalized slot, no
-// earlier than any lookup, and the statement's hashes are those of the block at that slot. An owner asked for alone,
-// whose accounts and the mint are more than one call reads, is read with its accounts' data from its lookup instead
-// (GetFinalOwnerAccounts). getBlock can answer that the block is not available yet for a slot the accounts were just
-// read at; the read then asks again every skipVerifyDelay until it gets the block or ctx ends.
+// owner. Each owner's token accounts of token are looked up first, at the newest finalized slot. The mint, the accounts
+// and the accounts found are then read in one getMultipleAccounts call at the newest finalized slot, no earlier than
+// any lookup, and the statement's hashes are those of the block at that slot. The read includes each account found
+// that one of owners still holds at the read's slot; an account an owner opens between its lookup and the read is not
+// in it. When the read names one owner and no accounts, and that owner's accounts and the mint are more than one call
+// reads, the mint and the owner's accounts are read together, with their data, in one JSON-RPC batch
+// (GetFinalOwnerAccounts).
+//
+// A provider can answer from a node behind the slot asked for: getMultipleAccounts below the latest lookup's slot, the
+// two calls of the batch at different slots, or getBlock without the block yet. The read then asks again every
+// skipVerifyDelay until it gets an answer or ctx ends.
 func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts, owners []string) (statement.Balances, error) {
 	if f.client == nil {
 		return statement.Balances{}, fmt.Errorf("fetcher not connected: call Connect(ctx) before ReadBalances")
@@ -86,18 +93,35 @@ func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts, owne
 // the slot of the read, the accounts' keys in ascending order of their addresses as statements write them, and the mint
 // followed by the accounts in that order.
 func (f *Fetcher) readAccounts(ctx context.Context, mint solana.PublicKey, accounts, owners []string) (uint64, []solana.PublicKey, []*Account, error) {
-	lookupSlot, keys, err := f.accountsToRead(ctx, mint, accounts, owners)
-	if stderrors.Is(err, chains.ErrTooManyAccounts) && len(owners) == 1 && len(accounts) == 0 {
-		owner, err := solana.PublicKeyFromBase58(owners[0])
-		if err != nil {
-			return 0, nil, nil, err
+	accountKeys, err := publicKeys(accounts)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	ownerKeys, err := publicKeys(owners)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	lookupSlot, keys, err := f.accountsToRead(ctx, mint, accountKeys, ownerKeys)
+	if stderrors.Is(err, chains.ErrTooManyAccounts) && len(ownerKeys) == 1 && len(accountKeys) == 0 {
+		slot, keys, read, err := f.client.GetFinalOwnerAccounts(ctx, ownerKeys[0], mint)
+		for stderrors.Is(err, errSlotsDiffer) {
+			if err := sleepCtx(ctx, f.skipVerifyDelay); err != nil {
+				return 0, nil, nil, fmt.Errorf("wait for one slot of the mint and owner %s: %w", ownerKeys[0], err)
+			}
+			slot, keys, read, err = f.client.GetFinalOwnerAccounts(ctx, ownerKeys[0], mint)
 		}
-		return f.client.GetFinalOwnerAccounts(ctx, owner, mint)
+		return slot, keys, read, err
 	}
 	if err != nil {
 		return 0, nil, nil, err
 	}
 	slot, read, err := f.client.GetFinalAccounts(ctx, append([]solana.PublicKey{mint}, keys...), lookupSlot)
+	for stderrors.Is(err, errMinContextSlot) {
+		if err := sleepCtx(ctx, f.skipVerifyDelay); err != nil {
+			return 0, nil, nil, fmt.Errorf("wait for the node to reach slot %d: %w", lookupSlot, err)
+		}
+		slot, read, err = f.client.GetFinalAccounts(ctx, append([]solana.PublicKey{mint}, keys...), lookupSlot)
+	}
 	return slot, keys, read, err
 }
 
@@ -118,29 +142,23 @@ func publicKeys(addresses []string) ([]solana.PublicKey, error) {
 // accountsToRead returns the keys of the accounts a read of accounts and owners covers, in ascending order of their
 // addresses as statements write them and each once, and the highest slot the owners' lookups ran at. Each owner's
 // token accounts of mint are looked up at the newest finalized slot.
-func (f *Fetcher) accountsToRead(ctx context.Context, mint solana.PublicKey, accounts, owners []string) (uint64, []solana.PublicKey, error) {
-	ownerKeys, err := publicKeys(owners)
-	if err != nil {
-		return 0, nil, err
-	}
+func (f *Fetcher) accountsToRead(ctx context.Context, mint solana.PublicKey, accounts, owners []solana.PublicKey) (uint64, []solana.PublicKey, error) {
 	var lookupSlot uint64
-	addresses := slices.Clone(accounts)
-	for _, owner := range ownerKeys {
+	keys := slices.Clone(accounts)
+	for _, owner := range owners {
 		slot, found, err := f.client.GetFinalTokenAccounts(ctx, owner, mint)
 		if err != nil {
 			return 0, nil, fmt.Errorf("owner %s: %w", owner, err)
 		}
 		lookupSlot = max(lookupSlot, slot)
-		for _, key := range found {
-			addresses = append(addresses, key.String())
-		}
+		keys = append(keys, found...)
 	}
-	addresses = slices.Compact(slices.Sorted(slices.Values(addresses)))
-	if len(addresses)+1 > maxAccountsPerCall {
-		return 0, nil, fmt.Errorf("%w: %d accounts and the mint", chains.ErrTooManyAccounts, len(addresses))
+	slices.SortFunc(keys, func(a, b solana.PublicKey) int { return strings.Compare(a.String(), b.String()) })
+	keys = slices.CompactFunc(keys, solana.PublicKey.Equals)
+	if len(keys)+1 > maxAccountsPerCall {
+		return 0, nil, fmt.Errorf("%w: %d accounts and the mint", chains.ErrTooManyAccounts, len(keys))
 	}
-	keys, err := publicKeys(addresses)
-	return lookupSlot, keys, err
+	return lookupSlot, keys, nil
 }
 
 // readMint returns a mint's supply and its authorities, in the order of their roles, as a statement lists them.
