@@ -132,6 +132,35 @@ func TestClientFetchBlock_FixtureAttributesHaveNoIndexFlag(t *testing.T) {
 	}
 }
 
+func TestBuildDocs_FailedTxLogDoesNotChangeDocs(t *testing.T) {
+	t.Parallel()
+	// The same failed transaction from two nodes, one of them run with --trace.
+	const height = 5708560
+	docsWithLog := func(log string) []map[string]any {
+		server := newFixtureServer(t, func(results map[string]any) {
+			txs, ok := results["txs_results"].([]any)
+			require.True(t, ok)
+			require.NotEmpty(t, txs)
+			tx, ok := txs[0].(map[string]any)
+			require.True(t, ok)
+			tx["code"] = 5
+			tx["codespace"] = "sdk"
+			tx["log"] = log
+		})
+		block, err := NewClient(server.URL, server.URL, "", 0).FetchBlock(context.Background(), height)
+		require.NoError(t, err)
+		txDocs, msgDocs, eventDocs := newTestConverter(t).buildDocs(block)
+		return append(append(txDocs, msgDocs...), eventDocs...)
+	}
+
+	plain := docsWithLog("insufficient funds")
+	traced := docsWithLog("insufficient funds\ngoroutine 1 [running]:\nmain.main()")
+	assert.Equal(t, plain, traced)
+	assert.EqualValues(t, 5, plain[0]["code"])
+	assert.Equal(t, "sdk", plain[0]["codespace"])
+	assert.NotContains(t, plain[0], "log")
+}
+
 // chainServer answers CometBFT /status with network and REST blocks/latest
 // with chainID, and serves the fixtures otherwise.
 func chainServer(t *testing.T, network, chainID string) *httptest.Server {
