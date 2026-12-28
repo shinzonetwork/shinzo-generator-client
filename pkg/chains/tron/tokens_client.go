@@ -184,8 +184,8 @@ func (c *Client) CallFinalState(ctx context.Context, code []byte) ([]byte, error
 		return nil, err
 	}
 	message, _ := hex.DecodeString(answer.Result.Message)
-	// The node answers every exception from the call but a validation error with code OTHER_ERROR and a message that
-	// starts with the exception's class, so the class is what marks a call stopped at the CPU time limit
+	// java-tron answers any exception other than a contract validation error with code OTHER_ERROR and the message
+	// "class <exception class> : <message>", so the class is what marks a call stopped at the CPU time limit
 	// (TriggerConstantContractServlet and Program.OutOfTimeException at java-tron GreatVoyage-v4.8.2.4).
 	if bytes.Contains(message, []byte("Program$OutOfTimeException")) {
 		return nil, fmt.Errorf("%w: %w: %s", errCallFailed, chains.ErrCPUTimeout, message)

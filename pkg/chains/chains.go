@@ -49,7 +49,7 @@ var (
 	ErrUnlistedToken = errors.New("token is not listed")
 	// ErrInvalidAccount means the read names an account that is not an address written the way the chain's
 	// statements write addresses.
-	ErrInvalidAccount = errors.New("account is not an address in statement form")
+	ErrInvalidAccount = errors.New("account is not written as balance statements write addresses")
 	// ErrCPUTimeout means the node stopped the read at its CPU time limit. The same accounts split over smaller reads
 	// can succeed.
 	ErrCPUTimeout = errors.New("node stopped the call at its CPU time limit")

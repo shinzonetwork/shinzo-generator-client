@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/state"
@@ -298,7 +299,7 @@ func TestFetcher_ReadBalances(t *testing.T) {
 	owner := common.HexToAddress("0fa695d6b065707cb4e0ef73b751c93347682bf2")
 	frozen, other := common.HexToAddress("0x0b"), common.HexToAddress("0x0a")
 	r, _ := testReader(t, evmCaller{token: common.HexToAddress(usdt), code: usdtCode(1000, owner, frozen), number: block.header.Number, parent: block.header.ParentID})
-	f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r, final: fakeFinalClient{block: block.raw}}
+	f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r, final: fakeFinalClient{newest: block.raw}}
 
 	got, err := f.ReadBalances(t.Context(), usdt, []string{hex.EncodeToString(frozen.Bytes()), hex.EncodeToString(other.Bytes())})
 	require.NoError(t, err)
@@ -317,24 +318,60 @@ func TestFetcher_ReadBalances(t *testing.T) {
 	}, got)
 }
 
-// A read the node ran on top of another block than the parent of its final block at the read's number is refused.
+// A read that ran on another block than the node's newest final block after it, by number or by parent, is made
+// again until ctx ends, and then refused.
 func TestFetcher_ReadBalances_OtherBlock(t *testing.T) {
 	t.Parallel()
 	block := loadFinalBlock(t)
 	for name, caller := range map[string]evmCaller{
-		"another parent": {number: block.header.Number, parent: common.HexToHash("0x0102")},
-		"another number": {number: block.header.Number + 1, parent: block.header.ParentID},
+		"another parent":           {number: block.header.Number, parent: common.HexToHash("0x0102")},
+		"a block below the newest": {number: block.header.Number - 1, parent: block.header.ParentID},
+		"a block above the newest": {number: block.header.Number + 1, parent: block.header.ParentID},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			caller.token, caller.code = common.HexToAddress(usdt), usdtCode(1000, common.Address{}, common.Address{})
 			r, _ := testReader(t, caller)
-			f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r, final: fakeFinalClient{block: block.raw}}
+			f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r, final: fakeFinalClient{newest: block.raw}}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			defer cancel()
 
-			_, err := f.ReadBalances(t.Context(), usdt, nil)
+			_, err := f.ReadBalances(ctx, usdt, nil)
 			require.ErrorIs(t, err, errOtherBlock)
 		})
 	}
+}
+
+// A read that ran on a block the node had already passed when the call ended, as one does when the next block becomes
+// final during the call, is made again, and the read made on the newest final block counts.
+func TestFetcher_ReadBalances_ReadAgain(t *testing.T) {
+	t.Parallel()
+	block := loadFinalBlock(t)
+	token, code := common.HexToAddress(usdt), usdtCode(1000, common.Address{}, common.Address{})
+	caller := &sequenceCaller{callers: []evmCaller{
+		{token: token, code: code, number: block.header.Number - 1, parent: common.HexToHash("0x0102")},
+		{token: token, code: code, number: block.header.Number, parent: block.header.ParentID},
+	}}
+	r, _ := testReader(t, caller)
+	f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r, final: fakeFinalClient{newest: block.raw}}
+
+	got, err := f.ReadBalances(t.Context(), usdt, nil)
+	require.NoError(t, err)
+	assert.Equal(t, block.header.Number, got.Number)
+	assert.Equal(t, block.header.ID.Hex(), got.Hash)
+	assert.Equal(t, 2, caller.calls)
+}
+
+// sequenceCaller answers its calls with callers in turn, the last one for every call after them.
+type sequenceCaller struct {
+	callers []evmCaller
+	calls   int
+}
+
+func (c *sequenceCaller) CallFinalState(ctx context.Context, code []byte) ([]byte, error) {
+	caller := c.callers[min(c.calls, len(c.callers)-1)]
+	c.calls++
+	return caller.CallFinalState(ctx, code)
 }
 
 // A read of a token the config does not list, or of an account written otherwise than statements write it, is refused

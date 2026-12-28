@@ -235,8 +235,10 @@ func (r *tokenReader) read(ctx context.Context) (blockReading, error) {
 }
 
 // readBalances reads token's supply and owner, and the balance and frozen flag of
-// each of accounts, which must be in ascending order, in one call at the node's
-// newest final block. The statement has every field set but Chain and Hash.
+// each of accounts, which must be in ascending order, in one call on top of the
+// node's newest final block. As tokenReader says, the values are that block's
+// only when it is still the newest final block once the call ends; ReadBalances
+// checks it. The statement has every field set but Chain and Hash.
 func (r *tokenReader) readBalances(ctx context.Context, token trackedToken, accounts []common.Address) (statement.Balances, error) {
 	calls := balanceCalls(token.contract, accounts)
 	answer, err := r.client.CallFinalState(ctx, readCode(calls))
@@ -274,9 +276,12 @@ func (r *tokenReader) readBalances(ctx context.Context, token trackedToken, acco
 
 // ReadBalances implements chains.BalanceReader in tokens mode. Statements write a
 // Tron address as 40 lower-case hex digits, and token and accounts must be
-// written the same way. The statement's hash is the ID of the final block the
-// node returns at the read's number, whose parent must be the block the read
-// ran on top of.
+// written the same way. The token must answer Tether's owner() and
+// getBlackListStatus(address), as USDT does; the read of one that does not
+// fails. A read counts when the node's newest final block after the call is the
+// block the call ran on, with the same parent, and the statement's hash is that
+// block's ID. Otherwise a block became final during the call, and the read is
+// made again until one counts or ctx ends.
 func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []string) (statement.Balances, error) {
 	if f.client == nil {
 		return statement.Balances{}, fmt.Errorf("fetcher not connected: call Connect(ctx) before ReadBalances")
@@ -298,28 +303,26 @@ func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []str
 		addresses[j] = common.HexToAddress(account)
 	}
 	slices.SortFunc(addresses, common.Address.Cmp)
-	b, err := f.reader.readBalances(ctx, f.reader.tokens[i], addresses)
-	if err != nil {
-		return statement.Balances{}, err
+	for {
+		b, err := f.reader.readBalances(ctx, f.reader.tokens[i], addresses)
+		if err != nil {
+			return statement.Balances{}, err
+		}
+		header, err := newestFinalHeader(ctx, f.final)
+		if err != nil {
+			return statement.Balances{}, err
+		}
+		if header.Number == b.Number && header.ParentID.Hex() == b.ParentHash {
+			b.Chain, b.Hash = chain, header.ID.Hex()
+			return b, nil
+		}
+		select {
+		case <-ctx.Done():
+			return statement.Balances{}, fmt.Errorf("%w: the read ran on block %d with parent %s, the node's newest final block is %d with parent %s",
+				errOtherBlock, b.Number, b.ParentHash, header.Number, header.ParentID.Hex())
+		case <-time.After(f.reader.retryDelay):
+		}
 	}
-	block, err := f.final.GetFinalBlock(ctx, int64(b.Number)) //nolint:gosec // a block number fits in int64
-	if err != nil {
-		return statement.Balances{}, err
-	}
-	raw, _, err := codectron.SplitBlock(block)
-	if err != nil {
-		return statement.Balances{}, fmt.Errorf("block %d: %w", b.Number, err)
-	}
-	header, err := codectron.HeaderFromRaw(raw)
-	if err != nil {
-		return statement.Balances{}, fmt.Errorf("block %d: %w", b.Number, err)
-	}
-	if header.Number != b.Number || header.ParentID.Hex() != b.ParentHash {
-		return statement.Balances{}, fmt.Errorf("%w: the read's block %d has parent %s, the node's block %d has parent %s",
-			errOtherBlock, b.Number, b.ParentHash, header.Number, header.ParentID.Hex())
-	}
-	b.Chain, b.Hash = chain, header.ID.Hex()
-	return b, nil
 }
 
 // Function selectors of the calls a read makes: TRC-20's totalSupply and balanceOf, and owner and getBlackListStatus,
