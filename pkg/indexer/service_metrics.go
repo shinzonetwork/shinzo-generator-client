@@ -11,10 +11,9 @@ import (
 )
 
 // serviceMetrics exports pruner and snapshotter cycle telemetry on the
-// indexer meter scope. It takes the meter as an argument so tests can supply
+// indexer meter scope. The constructor takes the meter so tests can supply
 // instruments backed by a manual reader without replacing the global provider.
 type serviceMetrics struct {
-	meter                  metric.Meter
 	prunerCycleDuration    metric.Float64Histogram
 	prunerCycleBlocks      metric.Int64Counter
 	prunerCycleDocs        metric.Int64Counter
@@ -31,6 +30,7 @@ func newServiceMetrics(meter metric.Meter) *serviceMetrics {
 	prunerCycleDuration, err := meter.Float64Histogram("shinzo.pruner.cycle.duration",
 		metric.WithDescription("Duration of every completed pruner cycle, including zero-work and failed cycles."),
 		metric.WithUnit("ms"),
+		metric.WithExplicitBucketBoundaries(0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000, 30000, 60000, 120000, 300000), //nolint:mnd
 	)
 	if err != nil {
 		otel.Handle(err)
@@ -86,7 +86,6 @@ func newServiceMetrics(meter metric.Meter) *serviceMetrics {
 	}
 
 	return &serviceMetrics{
-		meter:                  meter,
 		prunerCycleDuration:    prunerCycleDuration,
 		prunerCycleBlocks:      prunerCycleBlocks,
 		prunerCycleDocs:        prunerCycleDocs,

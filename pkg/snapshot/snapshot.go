@@ -277,9 +277,10 @@ func (s *Snapshotter) timedCheckAndSnapshot(ctx context.Context) error {
 	observer := s.cycleObserver
 	s.mu.RUnlock()
 
-	// A snapshot file is created only after lastSnapshotBlock advances.
-	// Retention can reset totalSnapshots to the retained-file count, so it
-	// cannot represent the creations that happened during this cycle.
+	// lastSnapshotBlock advances only after the snapshot file has been created,
+	// so its before/after delta identifies this cycle's creation. Retention can
+	// reset totalSnapshots to the retained-file count, so that value cannot
+	// represent the creations that happened during this cycle.
 	created := 0
 	if lastBlockAfter > lastBlockBefore {
 		created = 1

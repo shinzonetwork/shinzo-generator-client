@@ -78,6 +78,7 @@ func TestServiceMetrics_PrunerCycleDuration(t *testing.T) {
 		{Blocks: 2, Duration: 1500 * time.Microsecond},
 		{Duration: 0},
 		{Err: errors.New("prune cycle failed"), Duration: 3 * time.Millisecond},
+		{Duration: 90 * time.Second},
 	}
 	for _, ev := range events {
 		sm.observePrunerCycle(ev)
@@ -90,7 +91,21 @@ func TestServiceMetrics_PrunerCycleDuration(t *testing.T) {
 	require.Len(t, hist.DataPoints, 1)
 	dp := hist.DataPoints[0]
 	assert.Equal(t, uint64(len(events)), dp.Count)
-	assert.InDelta(t, 16.5, dp.Sum, 1e-9)
+	assert.InDelta(t, 90016.5, dp.Sum, 1e-9)
+	assert.Equal(t, []float64{
+		0, 5, 10, 25, 50, 75, 100, 250, 500, 750,
+		1000, 2500, 5000, 7500, 10000, 30000, 60000, 120000, 300000,
+	}, dp.Bounds)
+	require.Len(t, dp.BucketCounts, len(dp.Bounds)+1)
+	slowBucket := 0
+	for i, bound := range dp.Bounds {
+		if bound >= 90000 {
+			slowBucket = i
+			break
+		}
+	}
+	assert.Equal(t, uint64(1), dp.BucketCounts[slowBucket])
+	assert.Equal(t, uint64(0), dp.BucketCounts[len(dp.Bounds)])
 }
 
 func TestServiceMetrics_PrunerCycleBlocks(t *testing.T) {
