@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -85,21 +84,21 @@ func TestServiceMetrics_PrunerCycleDuration(t *testing.T) {
 	}
 
 	got := metricByName(t, collectServiceMetrics(t, reader), "shinzo.pruner.cycle.duration")
-	assert.Equal(t, "ms", got.Unit)
+	assert.Equal(t, "s", got.Unit)
 	hist, ok := got.Data.(metricdata.Histogram[float64])
 	require.True(t, ok)
 	require.Len(t, hist.DataPoints, 1)
 	dp := hist.DataPoints[0]
 	assert.Equal(t, uint64(len(events)), dp.Count)
-	assert.InDelta(t, 90016.5, dp.Sum, 1e-9)
+	assert.InDelta(t, 90.0165, dp.Sum, 1e-9)
 	assert.Equal(t, []float64{
-		0, 5, 10, 25, 50, 75, 100, 250, 500, 750,
-		1000, 2500, 5000, 7500, 10000, 30000, 60000, 120000, 300000,
+		0, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75,
+		1, 2.5, 5, 7.5, 10, 30, 60, 120, 300,
 	}, dp.Bounds)
 	require.Len(t, dp.BucketCounts, len(dp.Bounds)+1)
 	slowBucket := 0
 	for i, bound := range dp.Bounds {
-		if bound >= 90000 {
+		if bound >= 90 {
 			slowBucket = i
 			break
 		}
@@ -260,19 +259,9 @@ func TestServiceMetrics_PrunerCycleFailures(t *testing.T) {
 	reader, meter := newManualReaderMeter(t)
 	sm := newServiceMetrics(meter)
 
-	failuresMetric := func() (metricdata.Metrics, bool) {
-		t.Helper()
-		for _, m := range collectServiceMetrics(t, reader) {
-			if m.Name == "shinzo.pruner.cycle.failures" {
-				return m, true
-			}
-		}
-		return metricdata.Metrics{}, false
-	}
 	failuresSum := func() int64 {
 		t.Helper()
-		got, ok := failuresMetric()
-		require.True(t, ok)
+		got := metricByName(t, collectServiceMetrics(t, reader), "shinzo.pruner.cycle.failures")
 		assert.Equal(t, "{cycle}", got.Unit)
 		sum, isSum := got.Data.(metricdata.Sum[int64])
 		require.True(t, isSum)
@@ -282,10 +271,11 @@ func TestServiceMetrics_PrunerCycleFailures(t *testing.T) {
 		return sum.DataPoints[0].Value
 	}
 
+	assert.Equal(t, int64(0), failuresSum(), "the failure series must exist at zero before cycles run")
+
 	sm.observePrunerCycle(pruner.CycleEvent{Blocks: 2, Docs: 4, Duration: time.Millisecond})
 	sm.observePrunerCycle(pruner.CycleEvent{Parked: 3, Duration: time.Millisecond})
-	_, present := failuresMetric()
-	assert.False(t, present, "successful and parked-only cycles must not increment failures")
+	assert.Equal(t, int64(0), failuresSum(), "successful and parked-only cycles must not increment failures")
 
 	sm.observePrunerCycle(pruner.CycleEvent{Err: errors.New("prune cycle failed"), Duration: time.Millisecond})
 	assert.Equal(t, int64(1), failuresSum())
@@ -306,19 +296,67 @@ func TestServiceMetrics_SnapshotCycleDuration(t *testing.T) {
 		{Duration: 0},
 		{Snapshots: 1, Duration: 8 * time.Millisecond},
 		{Snapshots: 0, Duration: 2500 * time.Microsecond},
+		{Duration: 90 * time.Second},
 	}
 	for _, ev := range events {
 		sm.observeSnapshotCycle(ev)
 	}
 
 	got := metricByName(t, collectServiceMetrics(t, reader), "shinzo.snapshot.cycle.duration")
-	assert.Equal(t, "ms", got.Unit)
+	assert.Equal(t, "s", got.Unit)
 	hist, ok := got.Data.(metricdata.Histogram[float64])
 	require.True(t, ok)
 	require.Len(t, hist.DataPoints, 1)
 	dp := hist.DataPoints[0]
 	assert.Equal(t, uint64(len(events)), dp.Count)
-	assert.InDelta(t, 10.5, dp.Sum, 1e-9)
+	assert.InDelta(t, 90.0105, dp.Sum, 1e-9)
+	assert.Equal(t, []float64{
+		0, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75,
+		1, 2.5, 5, 7.5, 10, 30, 60, 120, 300,
+	}, dp.Bounds)
+	require.Len(t, dp.BucketCounts, len(dp.Bounds)+1)
+	slowBucket := 0
+	for i, bound := range dp.Bounds {
+		if bound >= 90 {
+			slowBucket = i
+			break
+		}
+	}
+	assert.Equal(t, uint64(1), dp.BucketCounts[slowBucket])
+	assert.Equal(t, uint64(0), dp.BucketCounts[len(dp.Bounds)])
+}
+
+func TestServiceMetrics_SnapshotCycleFailures(t *testing.T) {
+	t.Parallel()
+	reader, meter := newManualReaderMeter(t)
+	sm := newServiceMetrics(meter)
+
+	failuresSum := func() int64 {
+		t.Helper()
+		got := metricByName(t, collectServiceMetrics(t, reader), "shinzo.snapshot.cycle.failures")
+		assert.Equal(t, "{cycle}", got.Unit)
+		sum, isSum := got.Data.(metricdata.Sum[int64])
+		require.True(t, isSum)
+		assert.True(t, sum.IsMonotonic)
+		require.Len(t, sum.DataPoints, 1)
+		assert.Equal(t, 0, sum.DataPoints[0].Attributes.Len())
+		return sum.DataPoints[0].Value
+	}
+
+	assert.Equal(t, int64(0), failuresSum(), "the failure series must exist at zero before cycles run")
+
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Duration: time.Millisecond})
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Snapshots: 1, Duration: time.Millisecond})
+	assert.Equal(t, int64(0), failuresSum())
+
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Err: errors.New("snapshot cycle failed"), Duration: time.Millisecond})
+	assert.Equal(t, int64(1), failuresSum())
+
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Err: errors.New("snapshot write failed"), Duration: time.Millisecond})
+	assert.Equal(t, int64(2), failuresSum())
+
+	sm.observeSnapshotCycle(snapshot.CycleEvent{Duration: time.Millisecond})
+	assert.Equal(t, int64(2), failuresSum())
 }
 
 func TestServiceMetrics_SnapshotCycleSnapshots(t *testing.T) {
@@ -566,8 +604,11 @@ func TestInitServices_WiresCycleObserversBeforeStart(t *testing.T) {
 	require.Len(t, parkedGauge.DataPoints, 1)
 	assert.Equal(t, int64(0), parkedGauge.DataPoints[0].Value)
 
-	_, hasFailures := lookupServiceMetric(collectServiceMetrics(t, reader), "shinzo.pruner.cycle.failures")
-	assert.False(t, hasFailures, "a zero-work startup cycle is not a failure")
+	failures := metricByName(t, collectServiceMetrics(t, reader), "shinzo.pruner.cycle.failures")
+	failuresSum, ok := failures.Data.(metricdata.Sum[int64])
+	require.True(t, ok)
+	require.Len(t, failuresSum.DataPoints, 1)
+	assert.Equal(t, int64(0), failuresSum.DataPoints[0].Value, "a zero-work startup cycle is not a failure")
 
 	require.Eventually(t, func() bool {
 		m, ok := lookupServiceMetric(collectServiceMetrics(t, reader), "shinzo.snapshot.cycle.snapshots")
@@ -593,19 +634,8 @@ func TestInitServices_WiresCycleObserversBeforeStart(t *testing.T) {
 }
 
 // TestServiceMetrics_NoopProviderDoesNotLogOrPanic exercises construction and
-// synthetic events with OTEL_METRICS_EXPORTER unset while TestMain's no-op
-// meter provider is installed.
+// synthetic events while TestMain's no-op meter provider is installed.
 func TestServiceMetrics_NoopProviderDoesNotLogOrPanic(t *testing.T) {
-	oldExporter, hadExporter := os.LookupEnv("OTEL_METRICS_EXPORTER")
-	require.NoError(t, os.Unsetenv("OTEL_METRICS_EXPORTER"))
-	t.Cleanup(func() {
-		if hadExporter {
-			_ = os.Setenv("OTEL_METRICS_EXPORTER", oldExporter)
-			return
-		}
-		_ = os.Unsetenv("OTEL_METRICS_EXPORTER")
-	})
-
 	core, logs := observer.New(zap.InfoLevel)
 	orig := logger.Sugar
 	logger.Sugar = zap.New(core).Sugar()
