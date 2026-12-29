@@ -540,3 +540,40 @@ func TestLinkStamper_CosmosTransactionLinksEVMTransaction(t *testing.T) {
 	assert.NotContains(t, unknown, "_ethereumTransactionID", "unregistered EVM hash stays unlinked")
 	assert.Equal(t, "bae-block", wrapper["_blockID"])
 }
+
+func TestLinkStamper_TransactionHashOfMessagesAndEvents(t *testing.T) {
+	t.Parallel()
+	cols := newTestConverter(t).cols
+	for _, tc := range []struct {
+		name       string
+		collection string
+		doc        map[string]any
+		wantErr    bool
+		wantID     any
+	}{
+		{name: "message", collection: cols.CosmosMessage, doc: map[string]any{transactionHashFieldName: "AA"}, wantID: "tx-id"},
+		{name: "message without hash", collection: cols.CosmosMessage, doc: map[string]any{}, wantErr: true},
+		{name: "message with non-string hash", collection: cols.CosmosMessage, doc: map[string]any{transactionHashFieldName: 7}, wantErr: true},
+		{name: "message with empty hash", collection: cols.CosmosMessage, doc: map[string]any{transactionHashFieldName: ""}, wantErr: true},
+		{name: "tx event", collection: cols.CosmosEvent, doc: map[string]any{transactionHashFieldName: "AA"}, wantID: "tx-id"},
+		{name: "block event", collection: cols.CosmosEvent, doc: map[string]any{}},
+		{name: "event with nil hash", collection: cols.CosmosEvent, doc: map[string]any{transactionHashFieldName: nil}, wantErr: true},
+		{name: "event with non-string hash", collection: cols.CosmosEvent, doc: map[string]any{transactionHashFieldName: 7}, wantErr: true},
+		{name: "event with empty hash", collection: cols.CosmosEvent, doc: map[string]any{transactionHashFieldName: ""}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLinkStamper(nil, cols)
+			s.blockID = "block-id"
+			s.txHashToID["AA"] = "tx-id"
+			err := s.StampBeforeWrite(tc.collection, []map[string]any{tc.doc})
+			if tc.wantErr {
+				require.ErrorContains(t, err, transactionHashFieldName)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "block-id", tc.doc["_blockID"])
+			assert.Equal(t, tc.wantID, tc.doc["_transactionID"])
+		})
+	}
+}

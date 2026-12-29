@@ -69,15 +69,11 @@ func (s *linkStamper) StampBeforeWrite(collection string, docs []map[string]any)
 			if err := s.stampBlock(collection, j, docs[j]); err != nil {
 				return err
 			}
-			txHash, scoped := docs[j][transactionHashFieldName].(string)
-			if !scoped || txHash == "" {
-				continue // block-level (FinalizeBlock) event: no parent transaction
+			if _, scoped := docs[j][transactionHashFieldName]; !scoped && collection == s.cols.CosmosEvent {
+				continue // block-level event: no parent transaction
 			}
-			if txID, ok := s.txHashToID[txHash]; ok {
-				docs[j]["_transactionID"] = txID
-			} else {
-				logger.Sugar.Debugf("link stamper: %s doc %d references unregistered cosmos transaction %s; leaving _transactionID absent",
-					collection, j, txHash)
+			if err := s.stampTransaction(collection, j, docs[j]); err != nil {
+				return err
 			}
 		}
 
@@ -132,6 +128,24 @@ func (s *linkStamper) RecordDocIDs(collection string, docs []map[string]any, ids
 // chain's prefix.
 func (s *linkStamper) evmTransactionCollection() string {
 	return s.cols.Prefix() + "__Transaction"
+}
+
+// stampTransaction links a message or tx-scoped event to its
+// CosmosTransaction. A missing, non-string, or empty transaction hash is an
+// error.
+func (s *linkStamper) stampTransaction(collection string, j int, doc map[string]any) error {
+	txHash, ok := doc[transactionHashFieldName].(string)
+	if !ok || txHash == "" {
+		return fmt.Errorf("link stamper: %s doc %d has missing, non-string, or empty %q", //nolint:err113
+			collection, j, transactionHashFieldName)
+	}
+	if txID, ok := s.txHashToID[txHash]; ok {
+		doc["_transactionID"] = txID
+	} else {
+		logger.Sugar.Debugf("link stamper: %s doc %d references unregistered cosmos transaction %s; leaving _transactionID absent",
+			collection, j, txHash)
+	}
+	return nil
 }
 
 func (s *linkStamper) stampBlock(collection string, j int, doc map[string]any) error {

@@ -3,10 +3,12 @@ package cosmos
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -38,6 +40,25 @@ func answerServer(t *testing.T, status int, body string) *httptest.Server {
 	return server
 }
 
+// cometServer is answerServer, except that a positive latest is served as the
+// node's latest height on /status. statusCalls, if set, counts those requests.
+func cometServer(t *testing.T, status int, body string, latest int64, statusCalls *atomic.Int64) *httptest.Server {
+	t.Helper()
+	answers := answerServer(t, status, body)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/status" && latest > 0 {
+			if statusCalls != nil {
+				statusCalls.Add(1)
+			}
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":-1,"result":{"sync_info":{"latest_block_height":"%d"}}}`, latest)
+			return
+		}
+		answers.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
 // cosmosAnswers is one Cosmos client whose REST or CometBFT side (or neither)
 // gives a fixed answer while the other serves the fixtures.
 type cosmosAnswers struct {
@@ -45,12 +66,13 @@ type cosmosAnswers struct {
 	rest   bool // the REST side answers, else CometBFT
 	status int
 	body   string
+	latest int64 // latest height in the CometBFT side's /status; 0 answers it like any request
 }
 
 func (a cosmosAnswers) client(t *testing.T) *Client {
 	t.Helper()
 	fixtures := newFixtureServer(t, nil).URL
-	answering := answerServer(t, a.status, a.body).URL
+	answering := cometServer(t, a.status, a.body, a.latest, nil).URL
 	if a.rest {
 		return NewClient(fixtures, answering, "", 0)
 	}
@@ -60,7 +82,8 @@ func (a cosmosAnswers) client(t *testing.T) *Client {
 var behindAnswers = []cosmosAnswers{ //nolint:gochecknoglobals // read-only test table
 	{name: "REST behind", rest: true, status: http.StatusInternalServerError, body: restBehindBody},
 	{name: "CometBFT behind", status: http.StatusInternalServerError, body: cometBehindBody},
-	{name: "CometBFT results not saved", status: http.StatusInternalServerError, body: cometNoResults},
+	{name: "CometBFT results not saved", status: http.StatusInternalServerError, body: cometNoResults, latest: lagHeight},
+	{name: "CometBFT results not saved with status 200", status: http.StatusOK, body: cometNoResults, latest: lagHeight},
 	{name: "CometBFT behind with status 200", status: http.StatusOK, body: cometBehindBody},
 }
 
@@ -68,6 +91,9 @@ var failingAnswers = []cosmosAnswers{ //nolint:gochecknoglobals // read-only tes
 	{name: "REST pruned", rest: true, status: http.StatusInternalServerError, body: restPrunedBody},
 	{name: "CometBFT pruned", status: http.StatusInternalServerError, body: cometPrunedBody},
 	{name: "CometBFT pruned with status 200", status: http.StatusOK, body: cometPrunedBody},
+	{name: "CometBFT results pruned", status: http.StatusInternalServerError, body: cometNoResults, latest: lagHeight + 1},
+	{name: "CometBFT results pruned with status 200", status: http.StatusOK, body: cometNoResults, latest: lagHeight + 1},
+	{name: "CometBFT results missing, latest height unknown", status: http.StatusInternalServerError, body: cometNoResults},
 	{name: "CometBFT internal error", status: http.StatusInternalServerError, body: cometInternalErr},
 }
 
@@ -94,6 +120,73 @@ func TestClientFetchBlock_PrunedOrFailingIsNotNotFound(t *testing.T) {
 			assert.False(t, pkgerrors.IsErrNotFound(err), "waiting never clears this: %v", err)
 		})
 	}
+}
+
+// The two endpoints may be different nodes, so missing block results are
+// paired with each state the REST side can be in.
+func TestClientFetchBlock_MissingResultsBySplitBackend(t *testing.T) {
+	t.Parallel()
+	rests := map[string]func(t *testing.T) *httptest.Server{
+		"REST pruned": func(t *testing.T) *httptest.Server {
+			t.Helper()
+			return answerServer(t, http.StatusInternalServerError, restPrunedBody)
+		},
+		"REST archive": func(t *testing.T) *httptest.Server {
+			t.Helper()
+			return newFixtureServer(t, nil)
+		},
+		"REST 503": func(t *testing.T) *httptest.Server {
+			t.Helper()
+			return answerServer(t, http.StatusServiceUnavailable, "upstream unavailable")
+		},
+	}
+	for name, rest := range rests {
+		for _, tc := range []struct {
+			name   string
+			latest int64
+			wait   bool
+		}{
+			{name: "CometBFT one behind", latest: lagHeight - 1, wait: true},
+			{name: "CometBFT at the height", latest: lagHeight, wait: true},
+			{name: "CometBFT past the height", latest: lagHeight + 1},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+				comet := cometServer(t, http.StatusInternalServerError, cometNoResults, tc.latest, nil)
+				_, err := NewClient(comet.URL, rest(t).URL, "", 0).FetchBlock(context.Background(), lagHeight)
+				require.Error(t, err)
+				assert.Equal(t, tc.wait, errors.Is(err, ErrHeightNotYetAvailable), "%v", err)
+				assert.Equal(t, tc.wait, pkgerrors.IsErrNotFound(err), "%v", err)
+			})
+		}
+	}
+}
+
+func TestClientFetchBlock_CometBehindOutranksRESTFailure(t *testing.T) {
+	t.Parallel()
+	comet := answerServer(t, http.StatusInternalServerError, cometBehindBody)
+	rest := answerServer(t, http.StatusServiceUnavailable, "upstream unavailable")
+	_, err := NewClient(comet.URL, rest.URL, "", 0).FetchBlock(context.Background(), lagHeight)
+	require.ErrorIs(t, err, ErrHeightNotYetAvailable)
+}
+
+func TestClientFetchBlock_LatestHeightIsReused(t *testing.T) {
+	t.Parallel()
+	var statusCalls atomic.Int64
+	comet := cometServer(t, http.StatusInternalServerError, cometNoResults, lagHeight, &statusCalls)
+	client := NewClient(comet.URL, newFixtureServer(t, nil).URL, "", 0)
+	for range 3 {
+		_, err := client.FetchBlock(context.Background(), lagHeight)
+		require.ErrorIs(t, err, ErrHeightNotYetAvailable)
+	}
+	assert.Equal(t, int64(1), statusCalls.Load())
+
+	client.latestMu.Lock()
+	client.latestAt = client.latestAt.Add(-latestHeightTTL)
+	client.latestMu.Unlock()
+	_, err := client.FetchBlock(context.Background(), lagHeight)
+	require.ErrorIs(t, err, ErrHeightNotYetAvailable)
+	assert.Equal(t, int64(2), statusCalls.Load(), "an expired height is fetched again")
 }
 
 func TestHeightNotYetAvailable_LongBodyBeyondPreview(t *testing.T) {

@@ -167,3 +167,22 @@ func TestLoadConfig_KavaRequiresEndpoints(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "GETH_RPC_URL")
 }
+
+func TestLoadConfig_CosmosRequestTimeoutDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name, line string
+		want       int
+	}{
+		{name: "unset", want: DefaultCosmosRequestTimeoutSeconds},
+		{name: "zero", line: "  request_timeout_seconds: 0\n", want: DefaultCosmosRequestTimeoutSeconds},
+		{name: "negative", line: "  request_timeout_seconds: -5\n", want: DefaultCosmosRequestTimeoutSeconds},
+		{name: "explicit", line: "  request_timeout_seconds: 12\n", want: 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withCosmosChainID(t)
+			cfg, err := LoadConfig(writeCosmosConfig(t, "cosmos:\n  host: \"node.example\"\n"+tc.line))
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.Cosmos.RequestTimeoutSeconds)
+		})
+	}
+}

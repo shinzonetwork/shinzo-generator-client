@@ -41,9 +41,22 @@ var notYetAvailableMarkers = []string{ //nolint:gochecknoglobals // read-only ma
 	// CometBFT: "height N must be less than or equal to the current
 	// blockchain height N-1".
 	"must be less than or equal to the current blockchain height",
-	// CometBFT block_results before the height's results are saved.
-	"could not find results for height",
 }
+
+// resultsMissingMarker is CometBFT's block_results answer for a height whose
+// results it does not hold: either not saved yet or already pruned. The text
+// is the same for both, so the node's latest height has to tell them apart.
+const resultsMissingMarker = "could not find results for height"
+
+// errResultsMissing marks a resultsMissingMarker answer until
+// classifyMissingResults decides what it means. Its text must not match
+// pkg/errors.IsErrNotFound, or a pruned height would be waited for forever.
+var errResultsMissing = errors.New("block results unavailable")
+
+// latestHeightTTL is how long the CometBFT node's latest height is reused, so
+// that waiting on a height does not add a /status call to every retry. A stale
+// value is only ever too low, which means waiting a little longer.
+const latestHeightTTL = 5 * time.Second
 
 // heightNotYetAvailable reports whether a node answer says the requested
 // height is above its current height.
@@ -67,6 +80,10 @@ type Client struct {
 	// chainID is the Cosmos chain ID both endpoints must serve. Connect
 	// checks it, and every REST block must carry it.
 	chainID string
+
+	latestMu     sync.Mutex
+	latestHeight int64 // CometBFT node's latest height as of latestAt
+	latestAt     time.Time
 }
 
 // NewClient creates a Client for the chain chainID. A positive timeout
@@ -136,6 +153,8 @@ func (c *Client) FetchBlock(ctx context.Context, height int64) (*Block, error) {
 			switch {
 			case resp.Error != nil && heightNotYetAvailable(resp.Error.Data):
 				rpcErr = fmt.Errorf("block_results: %w: %s", ErrHeightNotYetAvailable, resp.Error.Data)
+			case resp.Error != nil && strings.Contains(resp.Error.Data, resultsMissingMarker):
+				rpcErr = fmt.Errorf("block_results: %w: %s", errResultsMissing, resp.Error.Data)
 			case resp.Error != nil:
 				rpcErr = fmt.Errorf("block_results: %s: %s", resp.Error.Message, resp.Error.Data) //nolint:err113
 			case resp.Result == nil:
@@ -144,8 +163,16 @@ func (c *Client) FetchBlock(ctx context.Context, height int64) (*Block, error) {
 				results = resp.Result
 			}
 		}
+		if errors.Is(rpcErr, errResultsMissing) {
+			rpcErr = c.classifyMissingResults(ctx, height, rpcErr)
+		}
 	}()
 	wg.Wait()
+	// A CometBFT node that is behind outranks any REST failure: the height is
+	// worth waiting for, and a lasting REST failure surfaces once it is reached.
+	if errors.Is(rpcErr, ErrHeightNotYetAvailable) {
+		return nil, fmt.Errorf("cosmos block %d: %w", height, rpcErr)
+	}
 	if lcdErr != nil {
 		return nil, fmt.Errorf("cosmos block %d: %w", height, lcdErr)
 	}
@@ -156,6 +183,50 @@ func (c *Client) FetchBlock(ctx context.Context, height int64) (*Block, error) {
 		return nil, fmt.Errorf("cosmos block %d: REST returned chain %q, want %q", height, lcd.Block.Header.ChainID, c.chainID) //nolint:err113
 	}
 	return assembleBlock(height, &lcd, results)
+}
+
+// classifyMissingResults turns missing block results into
+// ErrHeightNotYetAvailable when the node is at or below height, and into an
+// ordinary error when it is past it: those results were pruned (or skipped by
+// a state sync) and waiting never brings them back. The node saves a block
+// before its results, so its latest height can itself still lack results.
+func (c *Client) classifyMissingResults(ctx context.Context, height int64, missing error) error {
+	latest, err := c.latestCometHeight(ctx)
+	if err != nil {
+		return fmt.Errorf("%w; cannot tell whether they are pruned: %w", missing, err)
+	}
+	if height >= latest {
+		return fmt.Errorf("%w: CometBFT node is at height %d: %w", ErrHeightNotYetAvailable, latest, missing)
+	}
+	return fmt.Errorf("results pruned: CometBFT node is at height %d: %w", latest, missing)
+}
+
+// latestCometHeight returns the CometBFT node's latest height, at most
+// latestHeightTTL old.
+func (c *Client) latestCometHeight(ctx context.Context) (int64, error) {
+	c.latestMu.Lock()
+	latest, at := c.latestHeight, c.latestAt
+	c.latestMu.Unlock()
+	if !at.IsZero() && time.Since(at) < latestHeightTTL {
+		return latest, nil
+	}
+
+	var status rpcResponse[nodeStatus]
+	if err := c.getJSON(ctx, c.rpcURL+"/status", &status); err != nil {
+		return 0, fmt.Errorf("CometBFT status: %w", err)
+	}
+	if status.Result == nil {
+		return 0, fmt.Errorf("CometBFT status: empty result") //nolint:err113
+	}
+	latest, err := strconv.ParseInt(status.Result.SyncInfo.LatestBlockHeight, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("CometBFT status: latest height: %w", err)
+	}
+
+	c.latestMu.Lock()
+	c.latestHeight, c.latestAt = latest, time.Now()
+	c.latestMu.Unlock()
+	return latest, nil
 }
 
 // getJSON GETs url and decodes the JSON body into out.
@@ -177,6 +248,9 @@ func (c *Client) getJSON(ctx context.Context, url string, out any) error {
 		// Matched on the whole body: the quoted preview may cut the marker off.
 		if heightNotYetAvailable(string(body)) {
 			return fmt.Errorf("GET %s: %w: %s", req.URL.Path, ErrHeightNotYetAvailable, truncate(string(body), errorBodyPreviewBytes))
+		}
+		if strings.Contains(string(body), resultsMissingMarker) {
+			return fmt.Errorf("GET %s: %w: %s", req.URL.Path, errResultsMissing, truncate(string(body), errorBodyPreviewBytes))
 		}
 		return fmt.Errorf("GET %s: status %d: %s", req.URL.Path, resp.StatusCode, truncate(string(body), errorBodyPreviewBytes)) //nolint:err113
 	}

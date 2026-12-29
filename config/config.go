@@ -138,6 +138,11 @@ const (
 // wallet API when tron.dial_timeout_seconds is unset, zero or negative.
 const DefaultTronDialTimeoutSeconds = 10
 
+// DefaultCosmosRequestTimeoutSeconds is the default timeout of each CometBFT
+// and Cosmos REST request. Without one, an endpoint that accepts a connection
+// and never answers would hold a block worker indefinitely.
+const DefaultCosmosRequestTimeoutSeconds = 30
+
 // DefraDBP2PConfig represents P2P configuration for DefraDB.
 type DefraDBP2PConfig struct {
 	BootstrapPeers      []string `yaml:"bootstrap_peers"`
@@ -259,8 +264,8 @@ type CosmosConfig struct {
 	// node_info.network and the REST blocks' chain_id. It is not derived from
 	// chain.chain_id: Kava's is "kava_2222-10" for EVM chain 2222.
 	ChainID string `yaml:"chain_id"` // e.g. "91273001" (env: COSMOS_CHAIN_ID)
-	// RequestTimeoutSeconds bounds each CometBFT/REST request when positive;
-	// 0 or negative leaves requests bounded only by the caller's context.
+	// RequestTimeoutSeconds bounds each CometBFT/REST request when positive.
+	// 0 or negative = DefaultCosmosRequestTimeoutSeconds.
 	RequestTimeoutSeconds int `yaml:"request_timeout_seconds"` // (env: COSMOS_REQUEST_TIMEOUT_SECONDS)
 }
 
@@ -471,6 +476,11 @@ func applyDefaults(cfg *Config) {
 	// Tron defaults. Applied unconditionally; inert when chain.adapter is evm.
 	if cfg.Tron.DialTimeoutSeconds <= 0 {
 		cfg.Tron.DialTimeoutSeconds = DefaultTronDialTimeoutSeconds
+	}
+
+	// Cosmos defaults. Applied unconditionally; inert unless chain.adapter is cosmos.
+	if cfg.Cosmos.RequestTimeoutSeconds <= 0 {
+		cfg.Cosmos.RequestTimeoutSeconds = DefaultCosmosRequestTimeoutSeconds
 	}
 
 	// Pruner defaults.

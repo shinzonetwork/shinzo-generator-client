@@ -101,11 +101,14 @@ type lcdLatestBlock struct {
 }
 
 // nodeStatus is the CometBFT /status result, read for the node's network
-// (its chain ID).
+// (its chain ID) and latest height.
 type nodeStatus struct {
 	NodeInfo struct {
 		Network string `json:"network"`
 	} `json:"node_info"`
+	SyncInfo struct {
+		LatestBlockHeight string `json:"latest_block_height"`
+	} `json:"sync_info"`
 }
 
 // rpcResponse is the CometBFT JSON-RPC envelope.
