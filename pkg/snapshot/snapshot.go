@@ -192,11 +192,14 @@ func (s *Snapshotter) SnapshotSigCollection() string {
 }
 
 // CycleEvent reports one completed snapshot cycle: how many snapshot files
-// it created and its wall time. Raw facts only, so the consumer owns which
-// cycles count as work and how the durations aggregate.
+// it created, its wall time, and the error returned by the timed operation.
+// Raw facts only, so the consumer owns which cycles count as work and how the
+// durations aggregate. Consumers must not attach the error text as a metric
+// attribute.
 type CycleEvent struct {
 	Snapshots int
 	Duration  time.Duration
+	Err       error
 }
 
 // SetCycleObserver registers a callback fired after every completed snapshot
@@ -265,7 +268,7 @@ func (s *Snapshotter) loop(ctx context.Context) {
 // policy, not the package's.
 func (s *Snapshotter) timedCheckAndSnapshot(ctx context.Context) error {
 	s.mu.RLock()
-	snapsBefore := s.totalSnapshots
+	lastBlockBefore := s.lastSnapshotBlock
 	s.mu.RUnlock()
 
 	start := time.Now()
@@ -273,12 +276,21 @@ func (s *Snapshotter) timedCheckAndSnapshot(ctx context.Context) error {
 	elapsed := time.Since(start)
 
 	s.mu.RLock()
-	created := s.totalSnapshots - snapsBefore
+	lastBlockAfter := s.lastSnapshotBlock
 	observer := s.cycleObserver
 	s.mu.RUnlock()
 
+	// lastSnapshotBlock advances only after the snapshot file has been created,
+	// so its before/after delta identifies this cycle's creation. Retention can
+	// reset totalSnapshots to the retained-file count, so that value cannot
+	// represent the creations that happened during this cycle.
+	created := 0
+	if lastBlockAfter > lastBlockBefore {
+		created = 1
+	}
+
 	if observer != nil {
-		observer(CycleEvent{Snapshots: created, Duration: elapsed})
+		observer(CycleEvent{Snapshots: created, Duration: elapsed, Err: err})
 	}
 	return err
 }
