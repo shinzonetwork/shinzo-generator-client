@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -648,6 +649,7 @@ func TestSetCycleObserver_ReportsCycleFacts(t *testing.T) {
 	require.NoError(t, s.timedCheckAndSnapshot(ctx))
 	require.Len(t, events, 1)
 	assert.Equal(t, 0, events[0].Snapshots)
+	assert.NoError(t, events[0].Err)
 	assert.Greater(t, events[0].Duration, time.Duration(0))
 
 	// The aligned range [100..104] is fully present, so this cycle creates
@@ -660,7 +662,31 @@ func TestSetCycleObserver_ReportsCycleFacts(t *testing.T) {
 	require.NoError(t, s2.timedCheckAndSnapshot(ctx2))
 	require.Len(t, events2, 1)
 	assert.Equal(t, 1, events2[0].Snapshots)
+	assert.NoError(t, events2[0].Err)
 	assert.Greater(t, events2[0].Duration, time.Duration(0))
+}
+
+func TestTimedCheckAndSnapshot_ReportsError(t *testing.T) {
+	lowestErr := errors.New("lowest block query failed")
+	mc := &testutils.MockConverter{
+		CollectionsFn: func() chains.Collections {
+			return evm.NewCollectionNames(evm.DefaultCollectionPrefix)
+		},
+		GetLowestStoredBlockNumberFn: func(_ context.Context, _ *node.Node) (int64, error) {
+			return 0, lowestErr
+		},
+	}
+	s := New(&config.SnapshotConfig{Dir: t.TempDir(), BlocksPerFile: 5}, nil, mc)
+
+	var events []CycleEvent
+	s.SetCycleObserver(func(ev CycleEvent) { events = append(events, ev) })
+
+	err := s.timedCheckAndSnapshot(context.Background())
+	require.ErrorIs(t, err, lowestErr)
+	require.Len(t, events, 1)
+	assert.ErrorIs(t, events[0].Err, lowestErr)
+	assert.Equal(t, 0, events[0].Snapshots)
+	assert.GreaterOrEqual(t, events[0].Duration, time.Duration(0))
 }
 
 // At the retention cap, totalSnapshots is reset to the retained file count
@@ -684,6 +710,7 @@ func TestTimedCheckAndSnapshot_ReportsCreationsAtRetentionCap(t *testing.T) {
 	for i, want := range wantSnapshots {
 		assert.Equal(t, want, events[i].Snapshots, "cycle %d snapshot count", i)
 		assert.Greater(t, events[i].Duration, time.Duration(0), "cycle %d duration", i)
+		assert.NoError(t, events[i].Err, "cycle %d error", i)
 		totalCreated += events[i].Snapshots
 	}
 

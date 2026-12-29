@@ -192,11 +192,14 @@ func (s *Snapshotter) SnapshotSigCollection() string {
 }
 
 // CycleEvent reports one completed snapshot cycle: how many snapshot files
-// it created and its wall time. Raw facts only, so the consumer owns which
-// cycles count as work and how the durations aggregate.
+// it created, its wall time, and the error returned by the timed operation.
+// Raw facts only, so the consumer owns which cycles count as work and how the
+// durations aggregate. Consumers must not attach the error text as a metric
+// attribute.
 type CycleEvent struct {
 	Snapshots int
 	Duration  time.Duration
+	Err       error
 }
 
 // SetCycleObserver registers a callback fired after every completed snapshot
@@ -287,7 +290,7 @@ func (s *Snapshotter) timedCheckAndSnapshot(ctx context.Context) error {
 	}
 
 	if observer != nil {
-		observer(CycleEvent{Snapshots: created, Duration: elapsed})
+		observer(CycleEvent{Snapshots: created, Duration: elapsed, Err: err})
 	}
 	return err
 }

@@ -75,7 +75,9 @@ type Metrics struct {
 	// lifetime total: it can fall back to zero when a retry succeeds.
 	ParkedDocs int64 `json:"parked_docs"`
 	// TotalInvalidDocs counts malformed docID encounters across purge
-	// attempts; a docID retried and still invalid counts again.
+	// attempts; a docID retried and still invalid counts again. Pre-loop
+	// retries during Start are included even though they emit no CycleEvent,
+	// so this total can exceed the summed event invalid counts after a restart.
 	TotalInvalidDocs int64 `json:"total_invalid_docs"`
 	// TotalCycleFailures counts completed prune cycles whose timed operation
 	// returned an error.
