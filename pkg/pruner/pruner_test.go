@@ -729,6 +729,33 @@ func TestStartupCleanup(t *testing.T) {
 	assert.True(t, p.totalBlocksPruned > 0)
 }
 
+// A kill after the first collection purge must leave the range visible to the
+// next startup, or the other documents are never found again.
+func TestStartupCleanup_ReclaimsRangeKilledBetweenCollections(t *testing.T) {
+	n := startTestNode(t)
+	ctx := context.Background()
+	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 2}
+	for i := int64(1); i <= 6; i++ {
+		insertTestBlock(t, n, i, 3)
+	}
+
+	killed, tc := newTestPruner(cfg, n)
+	docIDs, err := tc.GetDocIDsByBlockRange(ctx, n, 1, 4)
+	require.NoError(t, err)
+	order := killed.purgeOrder(docIDs)
+	require.Equal(t, []string{testTxColName, testBlockColName}, order)
+	_, err = killed.purgeByDocIDs(ctx, order[0], docIDs[order[0]])
+	require.NoError(t, err)
+
+	// Written after the kill at a pruned height, so only a rerun of the range removes it.
+	insertTestTx(t, n, 1, 99)
+
+	restarted, _ := newTestPruner(cfg, n)
+	require.NoError(t, restarted.startupCleanup(ctx))
+	assert.Equal(t, 2, countDocs(t, n, testBlockColName))
+	assert.Equal(t, 6, countDocs(t, n, testTxColName))
+}
+
 func TestStartupCleanup_WithinLimit(t *testing.T) {
 	n := startTestNode(t)
 	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 100}

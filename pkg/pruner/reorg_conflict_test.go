@@ -85,18 +85,23 @@ func TestReorgRollbackDuringPurge(t *testing.T) {
 	roller, err := defra.NewReorgRoller(td.Node, c)
 	require.NoError(t, err)
 
+	before, err := c.GetDocIDsByBlockRange(ctx, td.Node, start, start)
+	require.NoError(t, err)
+	firstCols := len(before)
+
 	cycleDone := make(chan error, 1)
 	go func() { cycleDone <- p.loopCycle(ctx) }()
 
 	// Wait until the purge has committed real deletes while work clearly
-	// remains: the block doc of the lowest purged height is gone, yet most
-	// of the drain's chunks are still ahead of it.
+	// remains: a doc of the lowest purged height is gone, yet most of the
+	// drain's chunks are still ahead of it. Block docs go last, so they
+	// cannot be the signal.
 	purgeVisible := false
 	deadline := time.Now().Add(10 * time.Second)
 	for !purgeVisible {
 		first, err := c.GetDocIDsByBlockRange(ctx, td.Node, start, start)
 		require.NoError(t, err, "poll the lowest purged height")
-		purgeVisible = len(first[blockCol]) == 0
+		purgeVisible = len(first) < firstCols
 		select {
 		case err := <-cycleDone:
 			t.Fatalf("prune cycle finished before its purge became observable: %v", err)

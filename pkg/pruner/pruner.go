@@ -390,9 +390,7 @@ func (p *Pruner) runIndexerQueuePrune(ctx context.Context, q *IndexerQueue) erro
 }
 
 // purgeFromDrainResult deletes documents from a DrainResult.
-// Collections are purged in sorted collection-name order — DefraDB does not
-// enforce foreign keys, so purge order does not affect correctness; any
-// orphan documents are cleaned by the next prune run's startupCleanup.
+// Collections are purged in purgeOrder, block documents last.
 // Counters are updated even when the purge fails: the entries drained and
 // the blocks were counted exactly once, and the caller parks the failed
 // docIDs so the uncounted retry reclaims the documents that are still
@@ -655,9 +653,8 @@ func (p *Pruner) filterBasedPrune(ctx context.Context) error {
 }
 
 // pruneBlockRange removes all documents for blocks in [startBlock, endBlock].
-// Queries docIDs from the chain, then purges each collection in sorted-name
-// order (DefraDB has no FK enforcement; any orphans are cleaned by the next
-// prune run).
+// Queries docIDs from the chain, then purges each collection in purgeOrder, so
+// a range cut short by a kill keeps its blocks and is pruned again next run.
 //
 // On success the queue entries at or below endBlock are drained and their
 // docIDs hard-purged without counting. The range query only returns
@@ -695,21 +692,35 @@ func (p *Pruner) pruneBlockRange(ctx context.Context, startBlock, endBlock int64
 	return totalPurged, purgeErr
 }
 
+// purgeOrder returns the collection names sorted, with the block collection last. The next run finds
+// its starting point from the lowest stored block, so purging blocks first would hide any documents
+// a kill left behind.
+func (p *Pruner) purgeOrder(docIDsByCollection map[string][]string) []string {
+	cols := make([]string, 0, len(docIDsByCollection))
+	hasBlocks := false
+	for col := range docIDsByCollection {
+		if col == p.blockCollection {
+			hasBlocks = true
+			continue
+		}
+		cols = append(cols, col)
+	}
+	sort.Strings(cols)
+	if hasBlocks {
+		cols = append(cols, p.blockCollection)
+	}
+	return cols
+}
+
 // purgeByDocIDsByCollection purges documents from each collection in the map,
-// iterating collection names in sorted order. Returns the total purged count
+// in purgeOrder. Returns the total purged count
 // and a joined error of any per-collection failures.
 func (p *Pruner) purgeByDocIDsByCollection(ctx context.Context, docIDsByCollection map[string][]string) (int64, error) {
 	startTime := time.Now()
 	totalPurged := int64(0)
 	var errs []error
 
-	cols := make([]string, 0, len(docIDsByCollection))
-	for col := range docIDsByCollection {
-		cols = append(cols, col)
-	}
-	sort.Strings(cols)
-
-	for _, colName := range cols {
+	for _, colName := range p.purgeOrder(docIDsByCollection) {
 		docIDs := docIDsByCollection[colName]
 		if len(docIDs) == 0 {
 			continue
