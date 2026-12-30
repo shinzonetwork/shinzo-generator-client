@@ -90,6 +90,9 @@ func TestPrunerGetMetrics(t *testing.T) {
 	assert.False(t, metrics.IsRunning)
 	assert.Equal(t, int64(0), metrics.TotalBlocksPruned)
 	assert.Equal(t, int64(0), metrics.TotalDocsPruned)
+	assert.Equal(t, int64(0), metrics.ParkedDocs)
+	assert.Equal(t, int64(0), metrics.TotalInvalidDocs)
+	assert.Equal(t, int64(0), metrics.TotalCycleFailures)
 }
 
 func TestPrunerStop_NotRunning(t *testing.T) {
@@ -395,6 +398,9 @@ func TestSetCycleObserver_ReportsCycleFacts(t *testing.T) {
 	require.Len(t, events, 1)
 	assert.Equal(t, int64(3), events[0].Blocks)
 	assert.Equal(t, int64(3), events[0].Docs)
+	assert.Equal(t, int64(0), events[0].Invalid)
+	assert.Equal(t, int64(0), events[0].Parked)
+	assert.NoError(t, events[0].Err)
 	assert.Greater(t, events[0].Duration, time.Duration(0))
 
 	// Retention now holds (5 blocks remain, cap 5): the check-only cycle
@@ -404,6 +410,115 @@ func TestSetCycleObserver_ReportsCycleFacts(t *testing.T) {
 	require.Len(t, events, 2)
 	assert.Equal(t, int64(0), events[1].Blocks)
 	assert.Equal(t, int64(0), events[1].Docs)
+	assert.Equal(t, int64(0), events[1].Invalid)
+	assert.Equal(t, int64(0), events[1].Parked)
+	assert.NoError(t, events[1].Err)
+
+	// A regular cycle that prunes reports its delta as well, and the sum of
+	// all emitted block deltas matches the cumulative pruned-block metric.
+	for i := int64(9); i <= 10; i++ {
+		insertTestBlock(t, n, i, 0)
+	}
+	require.NoError(t, p.timedCycle(ctx, p.runPrune))
+	require.Len(t, events, 3)
+	assert.Equal(t, int64(2), events[2].Blocks)
+	assert.Equal(t, int64(2), events[2].Docs)
+	assert.NoError(t, events[2].Err)
+
+	var emittedBlocks int64
+	for _, ev := range events {
+		emittedBlocks += ev.Blocks
+	}
+	assert.Equal(t, p.GetMetrics().TotalBlocksPruned, emittedBlocks)
+}
+
+// A parked malformed docID is retried every cycle and stays parked when the
+// retry fails: each encounter counts again, the parked inventory stays
+// stable, and the swallowed retry error must not count as a pruned doc or a
+// cycle failure.
+func TestTimedCycle_ReportsRepeatedInvalidParkedDocID(t *testing.T) {
+	n := startTestNode(t)
+	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 100, PruneHistory: false}
+	p, _ := newTestPruner(cfg, n)
+	q := NewIndexerQueue()
+	p.SetQueue(q)
+
+	q.ParkDocIDs(map[string][]string{testBlockColName: {"not-a-valid-docid"}})
+	require.Equal(t, 1, q.PendingCount())
+
+	var events []CycleEvent
+	p.SetCycleObserver(func(ev CycleEvent) { events = append(events, ev) })
+
+	ctx := context.Background()
+	require.NoError(t, p.timedCycle(ctx, p.runPrune))
+	require.Len(t, events, 1)
+	assert.Equal(t, int64(0), events[0].Blocks)
+	assert.Equal(t, int64(0), events[0].Docs)
+	assert.Equal(t, int64(1), events[0].Invalid)
+	assert.Equal(t, int64(1), events[0].Parked)
+	assert.NoError(t, events[0].Err)
+
+	metrics := p.GetMetrics()
+	assert.Equal(t, q.PendingCount(), int(metrics.ParkedDocs))
+	assert.Equal(t, int64(1), metrics.TotalInvalidDocs)
+	assert.Equal(t, int64(0), metrics.TotalCycleFailures)
+	assert.Equal(t, int64(0), metrics.TotalDocsPruned, "the invalid docID must not be counted as pruned")
+
+	require.NoError(t, p.timedCycle(ctx, p.runPrune))
+	require.Len(t, events, 2)
+	assert.Equal(t, int64(0), events[1].Blocks)
+	assert.Equal(t, int64(0), events[1].Docs)
+	assert.Equal(t, int64(1), events[1].Invalid, "a retried invalid docID counts again")
+	assert.Equal(t, int64(1), events[1].Parked)
+	assert.NoError(t, events[1].Err)
+
+	metrics = p.GetMetrics()
+	assert.Equal(t, 1, q.PendingCount())
+	assert.Equal(t, int64(1), metrics.ParkedDocs)
+	assert.Equal(t, int64(2), metrics.TotalInvalidDocs)
+	assert.Equal(t, int64(0), metrics.TotalCycleFailures, "a parked retry failure is swallowed, not a cycle error")
+	assert.Equal(t, int64(0), metrics.TotalDocsPruned, "retries must not count pruned docs twice")
+}
+
+func TestTimedCycle_ReportsErrNoValidBlocksFailure(t *testing.T) {
+	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 100}
+	mock := &testutils.MockConverter{
+		CollectionsFn: func() chains.Collections {
+			return evm.NewCollectionNames(evm.DefaultCollectionPrefix)
+		},
+		GetLowestStoredBlockNumberFn: func(_ context.Context, _ *node.Node) (int64, error) {
+			return 0, chains.ErrBlockNumberCorrupt
+		},
+	}
+	p := NewPruner(cfg, nil, mock)
+
+	var events []CycleEvent
+	p.SetCycleObserver(func(ev CycleEvent) { events = append(events, ev) })
+
+	ctx := context.Background()
+	err := p.timedCycle(ctx, p.runPrune)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrNoValidBlocks)
+	require.Len(t, events, 1)
+	assert.Equal(t, int64(0), events[0].Blocks)
+	assert.Equal(t, int64(0), events[0].Docs)
+	assert.Equal(t, int64(0), events[0].Invalid)
+	assert.Equal(t, int64(0), events[0].Parked)
+	assert.ErrorIs(t, events[0].Err, ErrNoValidBlocks)
+
+	metrics := p.GetMetrics()
+	assert.Equal(t, int64(1), metrics.TotalCycleFailures)
+	assert.Equal(t, int64(0), metrics.TotalInvalidDocs)
+	assert.Equal(t, int64(0), metrics.ParkedDocs)
+
+	// A subsequent zero-work cycle must not add another failure.
+	p.converter = nil
+	require.NoError(t, p.timedCycle(ctx, p.runPrune))
+	require.Len(t, events, 2)
+	assert.NoError(t, events[1].Err)
+	assert.Equal(t, int64(0), events[1].Invalid)
+	assert.Equal(t, int64(0), events[1].Parked)
+	assert.Equal(t, int64(1), p.GetMetrics().TotalCycleFailures)
 }
 
 func TestGetBlockRange(t *testing.T) {
@@ -1326,8 +1441,17 @@ func TestRetryPendingPurges_PurgesOrphansOfDiscardedEntries(t *testing.T) {
 	_, refused = reAddBlockDoc(t, n, 1)
 	require.False(t, refused, "the uncounted retry must hard-purge the soft-deleted orphans")
 	assert.Equal(t, 0, q.PendingCount(), "a successful retry empties the parked list")
+	assert.Equal(t, int64(q.PendingCount()), p.GetMetrics().ParkedDocs)
 	assert.Equal(t, int64(0), p.totalBlocksPruned, "the retry must not count")
 	assert.Equal(t, int64(0), p.totalDocsPruned)
+
+	var events []CycleEvent
+	p.SetCycleObserver(func(ev CycleEvent) { events = append(events, ev) })
+	require.NoError(t, p.timedCycle(context.Background(), p.runPrune))
+	require.Len(t, events, 1)
+	assert.Equal(t, int64(0), events[0].Parked, "the next cycle reports the emptied parked inventory")
+	assert.Equal(t, int64(q.PendingCount()), events[0].Parked)
+	assert.Equal(t, int64(q.PendingCount()), p.GetMetrics().ParkedDocs)
 
 	reloaded := NewIndexerQueue()
 	_, err = reloaded.LoadFromFile(path)
@@ -1357,12 +1481,24 @@ func TestRunIndexerQueuePrune_ParksOnPurgeFailure(t *testing.T) {
 	require.NoError(t, q.TrackBlockDocIDs(3,
 		docIDPrefix+"-550e8400-e29b-41d4-a716-446655440003", nil, ""))
 
-	err := p.runIndexerQueuePrune(context.Background(), q)
+	var events []CycleEvent
+	p.SetCycleObserver(func(ev CycleEvent) { events = append(events, ev) })
+
+	ctx := context.Background()
+	err := p.timedCycle(ctx, p.runPrune)
 	require.Error(t, err, "the bogus-collection purge must fail the cycle")
+	require.Len(t, events, 1)
+	assert.Equal(t, int64(2), events[0].Blocks)
+	assert.Equal(t, int64(2), events[0].Docs)
+	assert.Equal(t, int64(3), events[0].Parked)
+	assert.Error(t, events[0].Err)
+	assert.Equal(t, p.GetMetrics().TotalDocsPruned, events[0].Docs,
+		"the failed drain still counts the docIDs it requested")
 
 	assert.Equal(t, 1, q.Len(), "only the newest entry survives the drain")
 	assert.Equal(t, int64(2), p.totalBlocksPruned, "the drained blocks were counted exactly once")
 	assert.Equal(t, 3, q.PendingCount(), "the failed purge's docIDs must be parked")
+	assert.Equal(t, int64(q.PendingCount()), p.GetMetrics().ParkedDocs)
 	assert.Equal(t, int64(2), p.totalDocsPruned, "the count reflects the requested docIDs, not the failed collection")
 
 	// The deferred checkpoint persisted both the drained removal and the
@@ -1375,11 +1511,21 @@ func TestRunIndexerQueuePrune_ParksOnPurgeFailure(t *testing.T) {
 
 	// The next cycle retries the parked docIDs uncounted, fails again on the
 	// same collection and parks them back, without counting anything twice.
-	err = p.runIndexerQueuePrune(context.Background(), q)
+	err = p.timedCycle(ctx, p.runPrune)
 	assert.NoError(t, err)
+	require.Len(t, events, 2)
+	assert.Equal(t, int64(0), events[1].Docs)
+	assert.Equal(t, int64(3), events[1].Parked, "a failed retry keeps the same parked inventory")
+	assert.NoError(t, events[1].Err)
+	var emittedDocs int64
+	for _, ev := range events {
+		emittedDocs += ev.Docs
+	}
+	assert.Equal(t, p.GetMetrics().TotalDocsPruned, emittedDocs)
 	assert.Equal(t, int64(2), p.totalBlocksPruned, "the retry must not count")
 	assert.Equal(t, int64(2), p.totalDocsPruned)
 	assert.Equal(t, 3, q.PendingCount(), "a failed retry keeps the docIDs parked")
+	assert.Equal(t, int64(q.PendingCount()), p.GetMetrics().ParkedDocs)
 
 	reloaded = NewIndexerQueue()
 	_, err = reloaded.LoadFromFile(path)
@@ -1495,12 +1641,20 @@ func TestStartStop_Concurrent(t *testing.T) {
 func TestGetMetrics_Concurrent(t *testing.T) {
 	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 100}
 	p := NewPruner(cfg, nil, nil)
+	q := NewIndexerQueue()
+	q.ParkDocIDs(map[string][]string{
+		testBlockColName: {docIDPrefix + "-550e8400-e29b-41d4-a716-446655440000"},
+	})
+	p.SetQueue(q)
 
 	var wg sync.WaitGroup
 	for range 10 {
 		wg.Go(func() {
 			m := p.GetMetrics()
 			assert.False(t, m.IsRunning)
+			assert.Equal(t, int64(1), m.ParkedDocs)
+			assert.Equal(t, int64(0), m.TotalInvalidDocs)
+			assert.Equal(t, int64(0), m.TotalCycleFailures)
 		})
 	}
 	wg.Wait()

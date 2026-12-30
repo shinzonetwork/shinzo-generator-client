@@ -4,12 +4,11 @@ go 1.27.5
 
 require (
 	github.com/TBD54566975/ssi-sdk v0.0.4-alpha
-	github.com/btcsuite/btcd v0.27.0
+	github.com/btcsuite/btcd v0.28.0
 	github.com/btcsuite/btcd/chainhash/v2 v2.0.0
 	github.com/ethereum/go-ethereum v1.17.11
 	github.com/gagliardetto/solana-go v1.27.0
 	github.com/gorilla/websocket v1.5.3
-	github.com/holiman/uint256 v1.3.2
 	github.com/ipfs/go-cid v0.6.2
 	github.com/joho/godotenv v1.5.1
 	github.com/libp2p/go-libp2p v0.48.0
@@ -98,9 +97,9 @@ require (
 	github.com/blendle/zapdriver v1.3.1 // indirect
 	github.com/btcsuite/btcd/address/v2 v2.0.1 // indirect
 	github.com/btcsuite/btcd/btcec/v2 v2.5.1 // indirect
-	github.com/btcsuite/btcd/btcutil/v2 v2.0.2 // indirect
-	github.com/btcsuite/btcd/chaincfg/v2 v2.0.0 // indirect
-	github.com/btcsuite/btcd/txscript/v2 v2.0.1 // indirect
+	github.com/btcsuite/btcd/btcutil/v2 v2.0.3 // indirect
+	github.com/btcsuite/btcd/chaincfg/v2 v2.0.1 // indirect
+	github.com/btcsuite/btcd/txscript/v2 v2.0.2 // indirect
 	github.com/btcsuite/btcd/wire/v2 v2.0.2 // indirect
 	github.com/btcsuite/btclog v1.0.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
@@ -226,6 +225,7 @@ require (
 	github.com/hashicorp/yamux v0.1.2 // indirect
 	github.com/hdevalence/ed25519consensus v0.2.0 // indirect
 	github.com/holiman/bloomfilter/v2 v2.0.3 // indirect
+	github.com/holiman/uint256 v1.3.2 // indirect
 	github.com/huandu/skiplist v1.2.1 // indirect
 	github.com/huin/goupnp v1.3.0 // indirect
 	github.com/hyperledger/aries-framework-go v0.3.2 // indirect
@@ -446,7 +446,7 @@ require (
 	go.yaml.in/yaml/v2 v2.4.5 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/arch v0.26.0 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/crypto/openpgp v0.1.0-deprecated // indirect
 	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
 	golang.org/x/mod v0.44.0 // indirect
