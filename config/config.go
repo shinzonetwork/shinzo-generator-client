@@ -99,7 +99,7 @@ var (
 	Version = DevVersion //nolint:gochecknoglobals // set at build time via -ldflags
 	// SupportedChainAdapters is the adapter allowlist consumed by validateConfig.
 	// Later chain integrations append their adapter and union this list.
-	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter, SolanaAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
+	SupportedChainAdapters = []string{DefaultChainAdapter, TronChainAdapter, BitcoinAdapter, SolanaAdapter, CosmosChainAdapter} //nolint:gochecknoglobals // fixed allowlist, same pattern as Version
 )
 
 var (
@@ -117,11 +117,31 @@ const (
 	// TronChainAdapter is the chain adapter for Tron indexing, used in the SupportedChainAdapters
 	// allowlist and the tron-specific defaults.
 	TronChainAdapter = "tron"
+	// CosmosChainAdapter indexes a Cosmos SDK chain with an EVM module (e.g.
+	// ShinzoHub, Kava): the EVM JSON-RPC (geth section) and the native
+	// CometBFT/REST APIs (cosmos section) of the same chain. It names the
+	// binary's directory (cmd/block_poster/cosmos) and its default config
+	// (config_cosmos.yaml); release tags split at their first "-", so it
+	// cannot be "cosmos-evm".
+	CosmosChainAdapter = "cosmos"
+)
+
+// Default ports of a cosmos-evm node, used to derive endpoint URLs from
+// CosmosConfig.Host.
+const (
+	DefaultCosmosEVMRPCPort = 8545
+	DefaultCosmosRPCPort    = 26657
+	DefaultCosmosLCDPort    = 1317
 )
 
 // DefaultTronDialTimeoutSeconds is the default HTTP client timeout for the Tron
 // wallet API when tron.dial_timeout_seconds is unset, zero or negative.
 const DefaultTronDialTimeoutSeconds = 10
+
+// DefaultCosmosRequestTimeoutSeconds is the default timeout of each CometBFT
+// and Cosmos REST request. Without one, an endpoint that accepts a connection
+// and never answers would hold a block worker indefinitely.
+const DefaultCosmosRequestTimeoutSeconds = 30
 
 // DefraDBP2PConfig represents P2P configuration for DefraDB.
 type DefraDBP2PConfig struct {
@@ -189,7 +209,7 @@ type ChainConfig struct {
 	Network                 string  `yaml:"network"`                    // e.g. "Mainnet", "Testnet"
 	ChainID                 uint64  `yaml:"chain_id"`                   // EVM chain ID the RPC must report from eth_chainId, e.g. 1 for Ethereum mainnet (env: CHAIN_ID)
 	Hub                     string  `yaml:"hub"`                        // ShinzoHub hostname only: no scheme, no port (e.g. "testnet.shinzo.network")
-	Adapter                 string  `yaml:"adapter"`                    // chain adapter: "evm" (default), "tron" , or "bitcoin". Future: "cosmos", etc. (env: CHAIN_ADAPTER)
+	Adapter                 string  `yaml:"adapter"`                    // chain adapter: "evm" (default), "tron", "bitcoin", "solana" or "cosmos" (env: CHAIN_ADAPTER)
 	Mode                    string  `yaml:"mode"`                       // the chain mode; empty means ChainModeFull (env: CHAIN_MODE)
 	Tokens                  []Token `yaml:"tokens"`                     // tokens mode: the tokens to track (env: CHAIN_TOKENS, address:supply_slot pairs, comma-separated; the slot is empty on tron)
 	StateCaptureInterval    int64   `yaml:"state_capture_interval"`     // tokens mode: blocks between total-supply captures, at least 1 (env: CHAIN_STATE_CAPTURE_INTERVAL)
@@ -229,6 +249,24 @@ type TronConfig struct {
 	// DialTimeoutSeconds bounds each HTTP and gRPC call when positive.
 	// 0 or negative = DefaultTronDialTimeoutSeconds (env: TRON_DIAL_TIMEOUT_SECONDS).
 	DialTimeoutSeconds int `yaml:"dial_timeout_seconds"`
+}
+
+// CosmosConfig holds the native Cosmos endpoints used by the cosmos-evm
+// chain adapter. The EVM endpoint stays in the geth section.
+type CosmosConfig struct {
+	// Host is a single node hostname (no scheme, no port). When set, every
+	// empty endpoint below and geth.node_url are derived from it on the
+	// default ports (EVM 8545, CometBFT 26657, REST 1317); explicit URLs win.
+	Host   string `yaml:"host"`    // e.g. "testnet.shinzo.network" (env: COSMOS_HOST)
+	RPCURL string `yaml:"rpc_url"` // CometBFT RPC base URL, e.g. "http://host:26657" (env: COSMOS_RPC_URL)
+	LCDURL string `yaml:"lcd_url"` // Cosmos REST (LCD) base URL, e.g. "http://host:1317" (env: COSMOS_LCD_URL)
+	// ChainID is the Cosmos chain ID both endpoints must serve: CometBFT's
+	// node_info.network and the REST blocks' chain_id. It is not derived from
+	// chain.chain_id: Kava's is "kava_2222-10" for EVM chain 2222.
+	ChainID string `yaml:"chain_id"` // e.g. "91273001" (env: COSMOS_CHAIN_ID)
+	// RequestTimeoutSeconds bounds each CometBFT/REST request when positive.
+	// 0 or negative = DefaultCosmosRequestTimeoutSeconds.
+	RequestTimeoutSeconds int `yaml:"request_timeout_seconds"` // (env: COSMOS_REQUEST_TIMEOUT_SECONDS)
 }
 
 // IndexerConfig represents indexer configuration.
@@ -346,6 +384,7 @@ type Config struct {
 	Tron      TronConfig      `yaml:"tron"`    // inert when chain.adapter is not set to "tron"
 	Bitcoin   BitcoinConfig   `yaml:"bitcoin"` // inert when chain.adapter is not set to "bitcoin"
 	Solana    SolanaConfig    `yaml:"solana"`  // inert when chain.adapter is not set to "solana"
+	Cosmos    CosmosConfig    `yaml:"cosmos"`  // inert unless chain.adapter is "cosmos"
 	Indexer   IndexerConfig   `yaml:"indexer"`
 	Pruner    PrunerConfig    `yaml:"pruner"`
 	Snapshot  SnapshotConfig  `yaml:"snapshot"`
@@ -393,6 +432,7 @@ func LoadConfig(path string) (*Config, error) {
 // built from both, so validateConfig rejects a config missing either one
 // instead of inventing a prefix the operator never configured.
 func applyDefaults(cfg *Config) {
+	applyCosmosHostDefaults(cfg)
 	// The adapter default comes first so the chain-name default below can
 	// follow the adapter: a Tron or Bitcoin deployment that omits chain.name
 	// must not end up with collection prefixes built from another adapter's
@@ -438,6 +478,11 @@ func applyDefaults(cfg *Config) {
 		cfg.Tron.DialTimeoutSeconds = DefaultTronDialTimeoutSeconds
 	}
 
+	// Cosmos defaults. Applied unconditionally; inert unless chain.adapter is cosmos.
+	if cfg.Cosmos.RequestTimeoutSeconds <= 0 {
+		cfg.Cosmos.RequestTimeoutSeconds = DefaultCosmosRequestTimeoutSeconds
+	}
+
 	// Pruner defaults.
 	cfg.Pruner.SetDefaults()
 
@@ -456,29 +501,48 @@ func applyDefaults(cfg *Config) {
 	}
 }
 
+// applyCosmosHostDefaults fills empty cosmos-evm endpoint URLs from
+// cosmos.host. Explicit URLs (YAML or env) are never replaced.
+func applyCosmosHostDefaults(cfg *Config) {
+	host := strings.TrimSpace(cfg.Cosmos.Host)
+	if host == "" {
+		return
+	}
+	if strings.TrimSpace(cfg.Geth.NodeURL) == "" {
+		cfg.Geth.NodeURL = fmt.Sprintf("http://%s:%d", host, DefaultCosmosEVMRPCPort)
+	}
+	if strings.TrimSpace(cfg.Cosmos.RPCURL) == "" {
+		cfg.Cosmos.RPCURL = fmt.Sprintf("http://%s:%d", host, DefaultCosmosRPCPort)
+	}
+	if strings.TrimSpace(cfg.Cosmos.LCDURL) == "" {
+		cfg.Cosmos.LCDURL = fmt.Sprintf("http://%s:%d", host, DefaultCosmosLCDPort)
+	}
+}
+
+// validateCosmosConfig enforces the cosmos-evm adapter's endpoint rules,
+// after cosmos.host derivation: both native endpoints and an EVM endpoint
+// are required.
+func validateCosmosConfig(cfg *Config) error {
+	if strings.TrimSpace(cfg.Cosmos.RPCURL) == "" || strings.TrimSpace(cfg.Cosmos.LCDURL) == "" {
+		return fmt.Errorf("chain adapter %q requires cosmos.host, or cosmos.rpc_url and cosmos.lcd_url (env: COSMOS_HOST, COSMOS_RPC_URL, COSMOS_LCD_URL)", CosmosChainAdapter)
+	}
+	if strings.TrimSpace(cfg.Geth.NodeURL) == "" && strings.TrimSpace(cfg.Geth.WsURL) == "" {
+		return fmt.Errorf("chain adapter %q requires cosmos.host, or a geth node_url/ws_url (env: GETH_RPC_URL, GETH_WS_URL)", CosmosChainAdapter)
+	}
+	if strings.TrimSpace(cfg.Cosmos.ChainID) == "" {
+		return fmt.Errorf("chain adapter %q requires cosmos.chain_id (env: COSMOS_CHAIN_ID)", CosmosChainAdapter)
+	}
+	return nil
+}
+
 // validateConfig validates the configuration.
 func validateConfig(cfg *Config) error {
 	if !slices.Contains(SupportedChainAdapters, cfg.Chain.Adapter) {
 		return fmt.Errorf("chain adapter %q not yet implemented: supported adapters are %s",
 			cfg.Chain.Adapter, strings.Join(SupportedChainAdapters, ", "))
 	}
-
-	if cfg.Chain.Adapter == TronChainAdapter && strings.TrimSpace(cfg.Tron.NodeURL) == "" {
-		return fmt.Errorf("tron adapter requires a non-empty tron.node_url (env: TRON_RPC_URL)")
-	}
-	if cfg.Chain.Adapter == TronChainAdapter && cfg.Chain.Mode == ChainModeTokens && strings.TrimSpace(cfg.Tron.GRPCURL) == "" {
-		return fmt.Errorf("tron adapter requires a non-empty tron.grpc_url in tokens mode (env: TRON_GRPC_URL)")
-	}
-	if cfg.Chain.Adapter == BitcoinAdapter {
-		if err := validateBitcoinConfig(&cfg.Bitcoin); err != nil {
-			return err
-		}
-	}
-
-	if cfg.Chain.Adapter == SolanaAdapter {
-		if err := validateSolanaConfig(cfg); err != nil {
-			return err
-		}
+	if err := validateAdapterConfig(cfg); err != nil {
+		return err
 	}
 
 	// Validate the chain-name format as soon as both parts are known, before
@@ -541,6 +605,26 @@ func validateConfig(cfg *Config) error {
 	return nil
 }
 
+// validateAdapterConfig enforces the settings the chosen adapter needs.
+func validateAdapterConfig(cfg *Config) error {
+	switch cfg.Chain.Adapter {
+	case TronChainAdapter:
+		if strings.TrimSpace(cfg.Tron.NodeURL) == "" {
+			return fmt.Errorf("tron adapter requires a non-empty tron.node_url (env: TRON_RPC_URL)")
+		}
+		if cfg.Chain.Mode == ChainModeTokens && strings.TrimSpace(cfg.Tron.GRPCURL) == "" {
+			return fmt.Errorf("tron adapter requires a non-empty tron.grpc_url in tokens mode (env: TRON_GRPC_URL)")
+		}
+	case BitcoinAdapter:
+		return validateBitcoinConfig(&cfg.Bitcoin)
+	case SolanaAdapter:
+		return validateSolanaConfig(cfg)
+	case CosmosChainAdapter:
+		return validateCosmosConfig(cfg)
+	}
+	return nil
+}
+
 // validateChainConfig validates the chain identity: it must name the chain and
 // network it indexes, and an EVM chain must carry its chain ID. The name format
 // is checked in validateConfig as soon as both parts are present. Called by
@@ -551,8 +635,9 @@ func validateChainConfig(cfg *Config) error {
 	if cfg.Chain.Name == "" || cfg.Chain.Network == "" {
 		return ErrChainUnset
 	}
-	// chain_id is the EVM chain ID; other chain families identify their chain differently.
-	if cfg.Chain.Adapter == DefaultChainAdapter && cfg.Chain.ChainID == 0 {
+	// chain_id is the EVM chain ID. cosmos-evm chains have one too (their EVM
+	// module's eth_chainId); other chain families identify their chain differently.
+	if (cfg.Chain.Adapter == DefaultChainAdapter || cfg.Chain.Adapter == CosmosChainAdapter) && cfg.Chain.ChainID == 0 {
 		return ErrChainIDUnset
 	}
 	return nil
@@ -833,7 +918,29 @@ func applyGethEnvOverrides(cfg *Config) error {
 			cfg.Geth.DialTimeoutSeconds = n
 		}
 	}
+	applyCosmosEnvOverrides(cfg)
 	return nil
+}
+
+// applyCosmosEnvOverrides applies cosmos-evm native endpoint overrides.
+func applyCosmosEnvOverrides(cfg *Config) {
+	if host := os.Getenv("COSMOS_HOST"); host != "" {
+		cfg.Cosmos.Host = host
+	}
+	if rpcURL := os.Getenv("COSMOS_RPC_URL"); rpcURL != "" {
+		cfg.Cosmos.RPCURL = rpcURL
+	}
+	if lcdURL := os.Getenv("COSMOS_LCD_URL"); lcdURL != "" {
+		cfg.Cosmos.LCDURL = lcdURL
+	}
+	if chainID := os.Getenv("COSMOS_CHAIN_ID"); chainID != "" {
+		cfg.Cosmos.ChainID = chainID
+	}
+	if raw := os.Getenv("COSMOS_REQUEST_TIMEOUT_SECONDS"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			cfg.Cosmos.RequestTimeoutSeconds = n
+		}
+	}
 }
 
 // applyTronEnvOverrides applies Tron environment variable overrides.

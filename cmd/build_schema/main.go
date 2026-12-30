@@ -11,6 +11,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/bitcoin"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/cosmos"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/solana"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/tron"
@@ -69,6 +70,8 @@ func resolveCollections(adapter string, cfg *config.Config) (chains.Collections,
 		return bitcoin.NewCollectionsFromConfig(cfg)
 	case config.SolanaAdapter:
 		return solana.NewCollectionsFromConfig(cfg)
+	case config.CosmosChainAdapter:
+		return cosmos.Factories(evm.Factories()).Collections(cfg)
 	default:
 		return nil, fmt.Errorf("chain adapter %q not supported: supported adapters are %s",
 			adapter, strings.Join(config.SupportedChainAdapters, ", "))

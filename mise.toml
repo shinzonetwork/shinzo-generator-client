@@ -324,13 +324,19 @@ description = "Building the Solana generator binary."
 extends = "generator:build"
 vars = { adapter = "solana" }
 
+[tasks.cosmos-build]
+description = "Building the cosmos-evm (ShinzoHub, Kava) generator binary."
+extends = "generator:build"
+vars = { adapter = "cosmos" }
+
 [tasks.build]
 description = "Building all generator binaries."
 run = [
     { task = "evm-build" },
     { task = "tron-build" },
     { task = "bitcoin-build" },
-    { task = "solana-build" }
+    { task = "solana-build" },
+    { task = "cosmos-build" }
 ]
 
 [tasks.build-all]
@@ -370,6 +376,41 @@ description = "Starting Solana generator binary."
 extends = "generator:start"
 vars = { adapter = "solana", config = "./config/config_solana.yaml" }
 
+# The cosmos-evm tasks pin every endpoint and clear the API key, so that an
+# Ethereum-oriented .env can neither redirect the generator nor leak its key.
+# Kava needs KAVA_EVM_URL, KAVA_RPC_URL and KAVA_LCD_URL; startup fails without them.
+[tasks.kava-start]
+description = "Starting cosmos-evm generator binary against Kava mainnet."
+extends = "generator:start"
+depends = ["cosmos-build"]
+vars = { adapter = "cosmos", config = "./config/config_kava.yaml" }
+
+[tasks.kava-start.env]
+GETH_RPC_URL = "{{ env.KAVA_EVM_URL | default(value='') }}"
+COSMOS_RPC_URL = "{{ env.KAVA_RPC_URL | default(value='') }}"
+COSMOS_LCD_URL = "{{ env.KAVA_LCD_URL | default(value='') }}"
+COSMOS_HOST = ""
+GETH_WS_URL = ""
+GETH_API_KEY = ""
+GETH_API_KEY_TYPE = ""
+INDEXER_START_HEIGHT = ""
+
+# All ShinzoHub endpoints derive from one host; SHINZOHUB_HOST points at another hub.
+[tasks.shinzohub-start]
+description = "Starting cosmos-evm generator binary against ShinzoHub testnet."
+extends = "generator:start"
+depends = ["cosmos-build"]
+vars = { adapter = "cosmos", config = "./config/config_cosmos.yaml" }
+
+[tasks.shinzohub-start.env]
+COSMOS_HOST = "{{ env.SHINZOHUB_HOST | default(value='testnet.shinzo.network') }}"
+GETH_RPC_URL = ""
+COSMOS_RPC_URL = ""
+COSMOS_LCD_URL = ""
+GETH_WS_URL = ""
+GETH_API_KEY = ""
+GETH_API_KEY_TYPE = ""
+INDEXER_START_HEIGHT = ""
 [tasks.avalanche-start]
 description = "Run the EVM generator binary against Avalanche C-Chain."
 env = { INDEXER_START_HEIGHT = "", GETH_API_KEY_TYPE = "", GETH_API_KEY = "", GETH_RPC_URL= "{{ env.AVAX_RPC_URL }}", GETH_WS_URL= "{{ env.AVAX_WS_URL }}" }
