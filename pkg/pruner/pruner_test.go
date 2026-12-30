@@ -756,6 +756,57 @@ func TestStartupCleanup_ReclaimsRangeKilledBetweenCollections(t *testing.T) {
 	assert.Equal(t, 6, countDocs(t, n, testTxColName))
 }
 
+// failingRangeConverter records the ranges queried and fails on the failAt-th.
+type failingRangeConverter struct {
+	*testChain
+	ranges [][2]int64
+	failAt int
+}
+
+func (c *failingRangeConverter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error) {
+	c.ranges = append(c.ranges, [2]int64{from, to})
+	if len(c.ranges) == c.failAt {
+		return nil, errors.New("interrupted")
+	}
+	return c.testChain.GetDocIDsByBlockRange(ctx, n, from, to)
+}
+
+func TestStartupCleanup_ResumesAfterInterruptedBatch(t *testing.T) {
+	n := startTestNode(t)
+	ctx := context.Background()
+	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 2, MaxBlocksPerCycle: 3}
+	for i := int64(1); i <= 10; i++ {
+		insertTestBlock(t, n, i, 1)
+	}
+
+	p, tc := newTestPruner(cfg, n)
+	conv := &failingRangeConverter{testChain: tc, failAt: 2}
+	p.converter = conv
+	require.Error(t, p.startupCleanup(ctx))
+	assert.Equal(t, [][2]int64{{1, 3}, {4, 6}}, conv.ranges)
+	assert.Equal(t, int64(3), p.GetMetrics().TotalBlocksPruned)
+
+	restarted, tc := newTestPruner(cfg, n)
+	conv = &failingRangeConverter{testChain: tc}
+	restarted.converter = conv
+	require.NoError(t, restarted.startupCleanup(ctx))
+	assert.Equal(t, [][2]int64{{4, 6}, {7, 8}}, conv.ranges)
+	assert.Equal(t, int64(5), restarted.GetMetrics().TotalBlocksPruned)
+	assert.Equal(t, 2, countDocs(t, n, testBlockColName))
+	assert.Equal(t, 2, countDocs(t, n, testTxColName))
+}
+
+func TestPruneInBatches_StopsBetweenBatches(t *testing.T) {
+	n := startTestNode(t)
+	insertTestBlock(t, n, 1, 0)
+	p, _ := newTestPruner(&config.PrunerConfig{Enabled: true, MaxBlocks: 1}, n)
+	close(p.stopChan)
+
+	_, err := p.pruneInBatches(context.Background(), 1, 1)
+	require.ErrorIs(t, err, errPruneStopped)
+	assert.Equal(t, 1, countDocs(t, n, testBlockColName))
+}
+
 func TestStartupCleanup_WithinLimit(t *testing.T) {
 	n := startTestNode(t)
 	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 100}

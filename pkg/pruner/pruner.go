@@ -26,6 +26,12 @@ var ErrNoBlocks = errors.New("no blocks found")
 // block range is uncomputable.
 var ErrNoValidBlocks = errors.New("blocks exist but none have a valid block number")
 
+// errPruneStopped ends a batched prune early when the pruner is stopping.
+var errPruneStopped = errors.New("prune stopped before the range was finished")
+
+// defaultPruneBatchBlocks sizes range prune batches when MaxBlocksPerCycle is unset.
+const defaultPruneBatchBlocks = 50
+
 // Pruner handles periodic removal of old blockchain documents from DefraDB.
 // It supports two queue types:
 //   - IndexerQueue: for indexers that track docIDs at creation time
@@ -592,7 +598,7 @@ func (p *Pruner) startupCleanup(ctx context.Context) error {
 	logger.Sugar.Infof("Startup cleanup: pruning blocks %d-%d (%d blocks, keeping %d-%d)",
 		lowest, cutoffBlock, toPrune, cutoffBlock+1, highest)
 
-	totalPurged, err := p.pruneBlockRange(ctx, lowest, cutoffBlock)
+	totalPurged, err := p.pruneInBatches(ctx, lowest, cutoffBlock)
 	if err != nil {
 		// Blocks below the DB's floor were gone before this run, so their
 		// entries are drained and purged uncounted however the prune turned
@@ -606,13 +612,6 @@ func (p *Pruner) startupCleanup(ctx context.Context) error {
 	}
 
 	logger.Sugar.Infof("Startup cleanup complete: purged %d documents", totalPurged)
-
-	p.mu.Lock()
-	p.totalBlocksPruned += toPrune
-	p.totalDocsPruned += totalPurged
-	p.lastPruneTime = time.Now()
-	p.mu.Unlock()
-
 	return nil
 }
 
@@ -638,18 +637,42 @@ func (p *Pruner) filterBasedPrune(ctx context.Context) error {
 	logger.Sugar.Infof("Filter-based prune: %d excess blocks (%d-%d), pruning %d-%d",
 		excess, lowest, highest, lowest, cutoff)
 
-	purged, err := p.pruneBlockRange(ctx, lowest, cutoff)
-	if err != nil {
-		return err
+	_, err = p.pruneInBatches(ctx, lowest, cutoff)
+	return err
+}
+
+// pruneInBatches prunes [startBlock, endBlock] oldest first, holding the docIDs of one batch at a
+// time. A finished batch raises the lowest stored block, so a restart resumes after it.
+func (p *Pruner) pruneInBatches(ctx context.Context, startBlock, endBlock int64) (int64, error) {
+	batch := p.cfg.MaxBlocksPerCycle
+	if batch <= 0 {
+		batch = defaultPruneBatchBlocks
 	}
 
-	p.mu.Lock()
-	p.totalBlocksPruned += excess
-	p.totalDocsPruned += purged
-	p.lastPruneTime = time.Now()
-	p.mu.Unlock()
+	var total int64
+	for from := startBlock; from <= endBlock; from += batch {
+		select {
+		case <-ctx.Done():
+			return total, ctx.Err()
+		case <-p.stopChan:
+			return total, errPruneStopped
+		default:
+		}
 
-	return nil
+		to := min(from+batch-1, endBlock)
+		purged, err := p.pruneBlockRange(ctx, from, to)
+		total += purged
+		if err != nil {
+			return total, err
+		}
+
+		p.mu.Lock()
+		p.totalBlocksPruned += to - from + 1
+		p.totalDocsPruned += purged
+		p.lastPruneTime = time.Now()
+		p.mu.Unlock()
+	}
+	return total, nil
 }
 
 // pruneBlockRange removes all documents for blocks in [startBlock, endBlock].

@@ -316,7 +316,8 @@ type PrunerConfig struct {
 	PruneHistory    bool  `yaml:"prune_history"`
 	// MaxBlocksPerCycle caps how many blocks one cycle may delete. A cycle's wall time scales with
 	// what it deletes, so without a cap a large backlog produces a cycle long enough that the queue
-	// cannot be checkpointed for hours. Zero leaves a cycle unbounded.
+	// cannot be checkpointed for hours. Zero leaves a queue cycle unbounded. Startup and filter
+	// prunes clear their whole backlog in one cycle, in batches of this size (50 when zero).
 	MaxBlocksPerCycle int64 `yaml:"max_blocks_per_cycle"`
 }
 
