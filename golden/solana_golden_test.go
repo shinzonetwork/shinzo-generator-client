@@ -17,6 +17,7 @@ package golden
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -27,6 +28,8 @@ import (
 	"strings"
 	"testing"
 
+	bin "github.com/gagliardetto/binary"
+	tokenprogram "github.com/gagliardetto/solana-go/programs/token"
 	"github.com/stretchr/testify/require"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
@@ -37,15 +40,17 @@ import (
 // solanaSpec implements chainSpec for the solana chain family.
 type solanaSpec struct{}
 
-// methodSolanaGetBlock is the block fetch the golden flow exercises, and
-// methodSolanaGetGenesisHash the network check of a fetcher that connects.
+// methodSolanaGetBlock is the block fetch the golden flow exercises. A fetcher
+// that connects also checks the network with methodSolanaGetGenesisHash and, in
+// tokens mode, the listed mints with methodSolanaGetMultipleAccounts.
 // Any other method is rejected so unexpected RPC traffic fails loudly
 // instead of returning junk. The name keeps its distance from the bitcoin
 // spec's methodGetBlock ("getblock"): the two chains spell the method
 // differently and each spec keeps its own constant.
 const (
-	methodSolanaGetBlock       = "getBlock"
-	methodSolanaGetGenesisHash = "getGenesisHash"
+	methodSolanaGetBlock            = "getBlock"
+	methodSolanaGetGenesisHash      = "getGenesisHash"
+	methodSolanaGetMultipleAccounts = "getMultipleAccounts"
 )
 
 // solanaMainnetGenesisHash is the genesis hash of Solana mainnet, where every
@@ -203,9 +208,16 @@ func (s *solanaRPCServer) serve(method string, params json.RawMessage) (json.Raw
 	switch method {
 	case methodSolanaGetGenesisHash:
 		return json.Marshal(solanaMainnetGenesisHash)
+	case methodSolanaGetMultipleAccounts:
+		mint, err := bin.MarshalBin(tokenprogram.Mint{IsInitialized: true})
+		if err != nil {
+			return nil, err
+		}
+		account := map[string]any{"owner": tokenprogram.ProgramID, "data": []string{base64.StdEncoding.EncodeToString(mint), "base64"}}
+		return json.Marshal(map[string]any{"context": map[string]any{"slot": 1}, "value": []any{account}})
 	case methodSolanaGetBlock:
 	default:
-		return nil, fmt.Errorf("unexpected RPC method %q: the golden flow only exercises the getBlock fetch and the genesis check", method)
+		return nil, fmt.Errorf("unexpected RPC method %q: the golden flow only exercises the getBlock fetch and the checks at connect", method)
 	}
 
 	var args []json.RawMessage

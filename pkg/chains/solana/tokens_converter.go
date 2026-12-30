@@ -171,8 +171,9 @@ func buildEvidence(block *Block, mints []string) ([]map[string]any, []statement.
 
 // mintRecords returns a record for each transaction in the block that succeeded and either has a token balance of mint
 // or runs an SPL Token program (TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA) instruction that lists the mint or one of
-// those token accounts. A failed transaction moved no tokens. Token-2022 mints are not supported: their instructions go
-// to another program, so their records would hold balances without the instructions that moved them.
+// those token accounts. A failed transaction moved no tokens. Token-2022 mints are not supported, and Connect refuses
+// them: their instructions go to another program, so their records would hold balances without the instructions that
+// moved them.
 func mintRecords(block *Block, mint string) ([]codecsolana.Record, error) {
 	program := solana.TokenProgramID.String()
 	var records []codecsolana.Record

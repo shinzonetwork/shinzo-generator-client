@@ -95,6 +95,9 @@ type Fetcher struct {
 	// (fetchFinalBlock).
 	tokensMode bool
 
+	// tokens are the mints a tokens-mode chain lists.
+	tokens []config.Token
+
 	// skipAttempts and skipVerifyDelay carry the near-tip verification
 	// budget: how many refetches a would-be skip verdict must survive and
 	// how far apart they run. Attempts come from the package constant, the
@@ -146,6 +149,7 @@ func NewFetcherFromConfig(cfg *config.Config) (*Fetcher, error) {
 		dialTimeout:     time.Duration(cfg.Solana.DialTimeoutSeconds) * time.Second,
 		network:         network,
 		tokensMode:      cfg.Chain.Mode == config.ChainModeTokens,
+		tokens:          cfg.Chain.Tokens,
 		skipAttempts:    skipVerifyAttempts,
 		skipVerifyDelay: time.Duration(cfg.Solana.SkipVerifyDelayMs) * time.Millisecond,
 	}, nil
@@ -169,8 +173,9 @@ var errNetworkMismatch = stderrors.New("node serves another chain")
 // round trip validates URL, auth, and TLS reachability in a proactive call,
 // so HTTP dialing never sits idle until index time. The expected hash is
 // resolved before any request, so an unsupported network fails closed
-// without touching the endpoint. No-op when the fetcher was built via
-// NewFetcher.
+// without touching the endpoint. In tokens mode Connect also refuses a
+// listed token that is not a mint of the token program (checkMints). No-op
+// when the fetcher was built via NewFetcher.
 func (f *Fetcher) Connect(ctx context.Context) error {
 	if f.client != nil {
 		return nil
@@ -209,6 +214,12 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 		_ = client.Close()
 		return fmt.Errorf("endpoint reports genesis hash %s, but network %q expects %s: %w",
 			genesis, f.network, expected, errNetworkMismatch)
+	}
+	if f.tokensMode {
+		if err := checkMints(ctx, client, f.tokens); err != nil {
+			_ = client.Close()
+			return err
+		}
 	}
 	f.client = client
 
