@@ -318,8 +318,8 @@ func (f *Fetcher) ReadBalances(ctx context.Context, token string, accounts []str
 		}
 		select {
 		case <-ctx.Done():
-			return statement.Balances{}, fmt.Errorf("%w: the read ran on block %d with parent %s, the node's newest final block is %d with parent %s",
-				errOtherBlock, b.Number, b.ParentHash, header.Number, header.ParentID.Hex())
+			return statement.Balances{}, fmt.Errorf("%w: %w: the read ran on block %d with parent %s, the node's newest final block is %d with parent %s",
+				ctx.Err(), errOtherBlock, b.Number, b.ParentHash, header.Number, header.ParentID.Hex())
 		case <-time.After(f.reader.retryDelay):
 		}
 	}

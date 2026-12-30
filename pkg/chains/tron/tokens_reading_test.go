@@ -338,6 +338,7 @@ func TestFetcher_ReadBalances_OtherBlock(t *testing.T) {
 
 			_, err := f.ReadBalances(ctx, usdt, nil)
 			require.ErrorIs(t, err, errOtherBlock)
+			require.ErrorIs(t, err, context.DeadlineExceeded)
 		})
 	}
 }
