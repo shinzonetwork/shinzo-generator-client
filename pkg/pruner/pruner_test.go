@@ -839,6 +839,44 @@ func TestStartupCleanup_KeepsBlocksWhenAnotherCollectionFails(t *testing.T) {
 	assert.Equal(t, 6, countDocs(t, n, testTxColName))
 }
 
+// Documents with no visible block and no queue entry, live or soft-deleted, are
+// what older versions stranded. Only the sweep can find them.
+func TestStartupCleanup_SweepsStrandedDocs(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		maxBlocks int64
+	}{
+		{"within limit", 3},
+		{"over limit", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := startTestNode(t)
+			ctx := context.Background()
+			insertTestTx(t, n, 1, 0)
+			softTx := insertTestTx(t, n, 2, 0)
+			softDeleteDocs(t, n, testTxColName, []string{softTx})
+			softBlock := insertTestBlock(t, n, 2, 0)
+			softDeleteDocs(t, n, testBlockColName, []string{softBlock})
+			for i := int64(100); i <= 102; i++ {
+				insertTestBlock(t, n, i, 2)
+			}
+
+			p, chain := newTestPruner(&config.PrunerConfig{Enabled: true, MaxBlocks: tc.maxBlocks}, n)
+			require.NoError(t, p.startupCleanup(ctx))
+
+			floor := 102 - tc.maxBlocks + 1
+			for _, col := range chain.BlockRangeCollections() {
+				left, err := chains.QueryDocIDsBelow(ctx, n, col, floor, 100)
+				require.NoError(t, err)
+				assert.Empty(t, left, "%s must hold nothing below block %d", col.Name, floor)
+			}
+			assert.Equal(t, int(tc.maxBlocks), countDocs(t, n, testBlockColName))
+			assert.Equal(t, int(tc.maxBlocks)*2, countDocs(t, n, testTxColName))
+			assert.Equal(t, 3-tc.maxBlocks, p.GetMetrics().TotalBlocksPruned)
+		})
+	}
+}
+
 func TestStartupCleanup_WithinLimit(t *testing.T) {
 	n := startTestNode(t)
 	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 100}

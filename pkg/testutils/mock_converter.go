@@ -142,3 +142,8 @@ func (m *MockConverter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node,
 	}
 	return make(map[string][]string), nil
 }
+
+// BlockRangeCollections returns none, so a mocked pruner sweeps nothing.
+func (m *MockConverter) BlockRangeCollections() []chains.BlockRangeCollection {
+	return nil
+}

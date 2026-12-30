@@ -357,3 +357,11 @@ func loadPrunerWithQueue(t *testing.T, n *node.Node, path string, maxBlocks int6
 	p.SetQueue(q)
 	return p, q
 }
+
+// BlockRangeCollections lists the test collections.
+func (tc *testChain) BlockRangeCollections() []chains.BlockRangeCollection {
+	return []chains.BlockRangeCollection{
+		{Name: testBlockColName, Field: "number"},
+		{Name: testTxColName, Field: "blockNumber"},
+	}
+}

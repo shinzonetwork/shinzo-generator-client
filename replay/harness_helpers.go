@@ -1007,3 +1007,8 @@ func (cs *replayCycleStats) durations() (time.Duration, time.Duration, time.Dura
 	}
 	return cs.total, cs.total / time.Duration(cs.count), cs.peak
 }
+
+// BlockRangeCollections delegates to the wrapped converter.
+func (c *TimedConverter) BlockRangeCollections() []chains.BlockRangeCollection {
+	return c.inner.BlockRangeCollections()
+}

@@ -793,3 +793,8 @@ func runSolanaReplay(t *testing.T, spec solanaReplaySpec) {
 		replay.AssertVerdict(t, spec.chainLabel, numbers, wall, workers, target)
 	})
 }
+
+// BlockRangeCollections delegates to the wrapped converter.
+func (c *solTimedConverter) BlockRangeCollections() []chains.BlockRangeCollection {
+	return c.inner.BlockRangeCollections()
+}

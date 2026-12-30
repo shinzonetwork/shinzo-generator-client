@@ -412,28 +412,29 @@ func (c *Converter) GetStoredBlockNumbers(ctx context.Context, n *node.Node, fro
 // back with it. Every queried field is index-backed, so the range filters
 // never degrade into full collection scans.
 func (c *Converter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error) {
-	cols := []struct {
-		name  string
-		field string
-	}{
-		{c.collections.Block, constants.NumberFieldName},
-		{c.collections.Transaction, constants.BlockNumberFieldName},
-		{c.collections.TxInput, constants.BlockNumberFieldName},
-		{c.collections.TxOutput, constants.BlockNumberFieldName},
-		{c.collections.BlockSignature, constants.BlockNumberFieldName},
-	}
-
 	result := make(map[string][]string)
-	for _, col := range cols {
-		docIDs, err := c.queryCollectionDocIDs(ctx, n, col.name, col.field, from, to)
+	for _, col := range c.BlockRangeCollections() {
+		docIDs, err := c.queryCollectionDocIDs(ctx, n, col.Name, col.Field, from, to)
 		if err != nil {
-			return nil, fmt.Errorf("query docIDs for %s: %w", col.name, err)
+			return nil, fmt.Errorf("query docIDs for %s: %w", col.Name, err)
 		}
 		if len(docIDs) > 0 {
-			result[col.name] = docIDs
+			result[col.Name] = docIDs
 		}
 	}
 	return result, nil
+}
+
+// BlockRangeCollections implements chains.Converter.
+func (c *Converter) BlockRangeCollections() []chains.BlockRangeCollection {
+	cols := []chains.BlockRangeCollection{
+		{Name: c.collections.Block, Field: constants.NumberFieldName},
+		{Name: c.collections.Transaction, Field: constants.BlockNumberFieldName},
+		{Name: c.collections.TxInput, Field: constants.BlockNumberFieldName},
+		{Name: c.collections.TxOutput, Field: constants.BlockNumberFieldName},
+		{Name: c.collections.BlockSignature, Field: constants.BlockNumberFieldName},
+	}
+	return cols
 }
 
 // queryBlockNumber runs the block-number query with the given ordering

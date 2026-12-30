@@ -32,6 +32,9 @@ var errPruneStopped = errors.New("prune stopped before the range was finished")
 // defaultPruneBatchBlocks sizes range prune batches when MaxBlocksPerCycle is unset.
 const defaultPruneBatchBlocks = 50
 
+// sweepPageDocs bounds how many docIDs the retention sweep holds at once.
+const sweepPageDocs = 5000
+
 // Pruner handles periodic removal of old blockchain documents from DefraDB.
 // It supports two queue types:
 //   - IndexerQueue: for indexers that track docIDs at creation time
@@ -589,7 +592,7 @@ func (p *Pruner) startupCleanup(ctx context.Context) error {
 		}
 		logger.Sugar.Debugf("Existing blocks %d-%d (count=%d) within limit (max_blocks=%d), no cleanup needed",
 			lowest, highest, currentCount, p.cfg.MaxBlocks)
-		return nil
+		return p.sweepBelowRetention(ctx, highest)
 	}
 
 	toPrune := currentCount - p.cfg.MaxBlocks
@@ -612,7 +615,7 @@ func (p *Pruner) startupCleanup(ctx context.Context) error {
 	}
 
 	logger.Sugar.Infof("Startup cleanup complete: purged %d documents", totalPurged)
-	return nil
+	return p.sweepBelowRetention(ctx, highest)
 }
 
 // filterBasedPrune checks the actual DB block count and prunes excess blocks.
@@ -641,6 +644,57 @@ func (p *Pruner) filterBasedPrune(ctx context.Context) error {
 	return err
 }
 
+// checkStopped returns an error once the context is cancelled or the pruner is stopping.
+func (p *Pruner) checkStopped(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.stopChan:
+		return errPruneStopped
+	default:
+		return nil
+	}
+}
+
+// sweepBelowRetention purges, uncounted, every document older than the retained window. Range
+// prunes start at the lowest visible block, so they miss documents whose block is already gone and
+// soft-deleted documents the queue lost track of. Indexing never resumes below the window, so
+// nothing live is in reach.
+func (p *Pruner) sweepBelowRetention(ctx context.Context, highest int64) error {
+	floor := highest - p.cfg.MaxBlocks + 1
+	var errs []error
+	for _, col := range p.converter.BlockRangeCollections() {
+		if err := p.sweepCollection(ctx, col, floor); err != nil {
+			errs = append(errs, fmt.Errorf("sweep %s below block %d: %w", col.Name, floor, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (p *Pruner) sweepCollection(ctx context.Context, col chains.BlockRangeCollection, floor int64) error {
+	previousFirst := ""
+	for {
+		if err := p.checkStopped(ctx); err != nil {
+			return err
+		}
+		docIDs, err := chains.QueryDocIDsBelow(ctx, p.defraNode, col, floor, sweepPageDocs)
+		if err != nil {
+			return err
+		}
+		if len(docIDs) == 0 {
+			return nil
+		}
+		// Without this a document the purge cannot remove would loop forever.
+		if docIDs[0] == previousFirst {
+			return fmt.Errorf("document %s is still there after its purge", previousFirst)
+		}
+		previousFirst = docIDs[0]
+		if _, err := p.purgeByDocIDs(ctx, col.Name, docIDs); err != nil {
+			return err
+		}
+	}
+}
+
 // pruneInBatches prunes [startBlock, endBlock] oldest first, holding the docIDs of one batch at a
 // time. A finished batch raises the lowest stored block, so a restart resumes after it.
 func (p *Pruner) pruneInBatches(ctx context.Context, startBlock, endBlock int64) (int64, error) {
@@ -651,12 +705,8 @@ func (p *Pruner) pruneInBatches(ctx context.Context, startBlock, endBlock int64)
 
 	var total int64
 	for from := startBlock; from <= endBlock; from += batch {
-		select {
-		case <-ctx.Done():
-			return total, ctx.Err()
-		case <-p.stopChan:
-			return total, errPruneStopped
-		default:
+		if err := p.checkStopped(ctx); err != nil {
+			return total, err
 		}
 
 		to := min(from+batch-1, endBlock)
