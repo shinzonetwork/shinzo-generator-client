@@ -45,6 +45,9 @@ const (
 	// rpcCodeLongTermStorageSlotSkipped: the slot is absent from the node's
 	// long-term storage (e.g. BigTable).
 	rpcCodeLongTermStorageSlotSkipped = -32009
+	// rpcCodeBlockStatusNotAvailable: the slot is final, and the node has not
+	// finished writing its transactions' statuses.
+	rpcCodeBlockStatusNotAvailable = -32014
 	// rpcCodeUnsupportedTransactionVersion: the block contains versioned
 	// transactions but maxSupportedTransactionVersion was absent or too low.
 	// Unreachable in production because the client always sends the parameter.
@@ -67,6 +70,7 @@ var (
 	errNotConfirmed         = stderrors.New("block not confirmed at the requested commitment")
 	errSlotSkipped          = stderrors.New("slot skipped or missing from node storage")
 	errBlockNotAvailable    = stderrors.New("block not available on node")
+	errBlockStatusPending   = stderrors.New("block's transaction statuses not written yet")
 	errBlockCleanedUp       = stderrors.New("block cleaned up from node ledger")
 	errArchiveNotConfigured = stderrors.New("archive RPC endpoint not configured")
 	errNoNextBlock          = stderrors.New("no block above the slot at the requested commitment yet")
@@ -337,6 +341,8 @@ func classifyBlockError(err error) error {
 		return fmt.Errorf("%w: %s", errSlotSkipped, rpcErr.Message)
 	case rpcCodeBlockNotAvailable:
 		return fmt.Errorf("%w: %s", errBlockNotAvailable, rpcErr.Message)
+	case rpcCodeBlockStatusNotAvailable:
+		return fmt.Errorf("%w: %s", errBlockStatusPending, rpcErr.Message)
 	case rpcCodeBlockCleanedUp:
 		return fmt.Errorf("%w: %s", errBlockCleanedUp, rpcErr.Message)
 	case rpcCodeUnsupportedTransactionVersion:
@@ -889,6 +895,7 @@ func isExpectedOutcome(err error) bool {
 	for _, sentinel := range []error{
 		errNotConfirmed,
 		errBlockNotAvailable,
+		errBlockStatusPending,
 		errSlotSkipped,
 		errArchiveNotConfigured,
 	} {

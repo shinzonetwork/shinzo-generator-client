@@ -39,9 +39,9 @@ const (
 	usdtAuthority = "Q6XprfkF8RQQKoQVG33xT88H7wi8Uk1B1CC7YAs69Gi"
 )
 
-// fixtureServer answers getTokenAccountsByOwner, getMultipleAccounts and getBlock with the fixtures, after answering the
-// first notAvailable getBlock calls that the block is not available.
-func fixtureServer(t *testing.T, notAvailable int) *fakeRPCServer {
+// fixtureServer answers getTokenAccountsByOwner, getMultipleAccounts and getBlock with the fixtures. The first getBlock
+// calls get the answers in notReady instead, one each.
+func fixtureServer(t *testing.T, notReady ...string) *fakeRPCServer {
 	t.Helper()
 	var blockCalls atomic.Int32
 	return newFakeRPCServer(t, func(method string) (int, http.Header, string) {
@@ -54,8 +54,8 @@ func fixtureServer(t *testing.T, notAvailable int) *fakeRPCServer {
 		case "getMultipleAccounts":
 			return 0, nil, jsonRPCResult(t, fixtureResult(t, "getMultipleAccounts_finalized_usdt.json"))
 		case "getBlock":
-			if int(blockCalls.Add(1)) <= notAvailable {
-				return 0, nil, jsonRPCErrorEnvelope(rpcCodeBlockNotAvailable, "Block not available for slot 483233442")
+			if call := int(blockCalls.Add(1)); call <= len(notReady) {
+				return 0, nil, notReady[call-1]
 			}
 			return 0, nil, jsonRPCResult(t, fixtureResult(t, "getBlock_finalized_none.json"))
 		}
@@ -66,11 +66,12 @@ func fixtureServer(t *testing.T, notAvailable int) *fakeRPCServer {
 func TestFetcher_ReadBalances(t *testing.T) {
 	tests := []struct {
 		name string
-		// notAvailable is how many getBlock calls the node answers that the block is not available.
-		notAvailable     int
+		// notReady are the node's answers to the first getBlock calls.
+		notReady         []string
 		accounts, owners []string
 		// readOptions are the options the accounts are read with.
 		readOptions string
+		wantLookup  uint64
 	}{
 		{
 			name:        "the node has the block",
@@ -78,21 +79,35 @@ func TestFetcher_ReadBalances(t *testing.T) {
 			readOptions: `{"commitment":"finalized","encoding":"base64"}`,
 		},
 		{
-			name:         "the node has the block when asked again",
-			notAvailable: 2,
-			accounts:     []string{closedAccount, frozenAccount, heldAccount},
-			readOptions:  `{"commitment":"finalized","encoding":"base64"}`,
+			name: "the node has the block when asked again",
+			notReady: []string{
+				jsonRPCErrorEnvelope(rpcCodeBlockNotAvailable, "Block not available for slot 483233442"),
+				jsonRPCErrorEnvelope(rpcCodeSlotSkipped, "Slot 483233442 was skipped, or missing due to ledger jump to recent snapshot"),
+				jsonRPCResult(t, nil),
+			},
+			accounts:    []string{closedAccount, frozenAccount, heldAccount},
+			readOptions: `{"commitment":"finalized","encoding":"base64"}`,
+		},
+		{
+			name: "the node has the statuses when asked again",
+			notReady: []string{
+				jsonRPCErrorEnvelope(rpcCodeBlockStatusNotAvailable, "Block status not yet available for slot 483233442"),
+				jsonRPCErrorEnvelope(rpcCodeBlockStatusNotAvailable, "Block status not yet available for slot 483233442"),
+			},
+			accounts:    []string{closedAccount, frozenAccount, heldAccount},
+			readOptions: `{"commitment":"finalized","encoding":"base64"}`,
 		},
 		{
 			name:        "an owner's account found by its lookup",
 			accounts:    []string{closedAccount, frozenAccount},
 			owners:      []string{heldOwner},
 			readOptions: `{"commitment":"finalized","encoding":"base64","minContextSlot":483233442}`,
+			wantLookup:  483233442,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv := fixtureServer(t, tt.notAvailable)
+			srv := fixtureServer(t, tt.notReady...)
 			cfg := testConfig()
 			cfg.Chain.Mode = config.ChainModeTokens
 			cfg.Chain.Tokens = []config.Token{{Address: usdtMint}}
@@ -113,7 +128,8 @@ func TestFetcher_ReadBalances(t *testing.T) {
 					{Role: statement.RoleFreezeAuthority, Address: usdtAuthority},
 					{Role: statement.RoleMintAuthority, Address: usdtAuthority},
 				},
-				Owners: tt.owners,
+				Owners:       tt.owners,
+				LookupNumber: tt.wantLookup,
 				Accounts: []statement.Account{
 					{Address: heldAccount, Owner: heldOwner, Balance: "1807449788838198"},
 					{Address: frozenAccount, Owner: frozenOwner, Balance: "124115246971", Frozen: true},
@@ -135,10 +151,10 @@ func TestFetcher_ReadBalances(t *testing.T) {
 
 // A read naming owners also covers each account their lookups found, and keeps it while one of the owners holds it at
 // the read: an account closed, or passed to an owner not asked for, after its lookup is left out. The accounts are read
-// no earlier than the latest lookup. A read of more accounts than one call takes is refused before reading, unless it
-// names one owner and no accounts: that owner's accounts are then read with their data from its lookup.
+// no earlier than the latest lookup, and LookupNumber is the earliest. A read of more accounts than one call takes is
+// refused before reading. One owner asked for alone has no such limit: the lookup itself returns the accounts' data.
 func TestFetcher_ReadBalances_Owners(t *testing.T) {
-	_, fixture, err := testClient(t, fixtureServer(t, 0).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 4), 0)
+	_, fixture, err := testClient(t, fixtureServer(t).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 4), 0)
 	require.NoError(t, err)
 	mint, held, frozen := fixture[0], fixture[1], fixture[2]
 	heldEntry := statement.Account{Address: heldAccount, Owner: heldOwner, Balance: "1807449788838198"}
@@ -169,9 +185,10 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 		name     string
 		accounts []string
 		// lookups are each owner's lookup, by owner.
-		lookups  map[string]lookup
-		want     []statement.Account
-		wantSlot uint64
+		lookups map[string]lookup
+		want    []statement.Account
+		// wantLookup is the statement's LookupNumber, and wantSlot the slot the accounts are read at or after.
+		wantLookup, wantSlot uint64
 		// ownerRead is whether the owner's accounts are read with their data from its lookup.
 		ownerRead bool
 		// behind is how many reads the node answers before it reaches the read's slot: getMultipleAccounts below the
@@ -180,30 +197,25 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 		wantErr error
 	}{
 		{
-			name:    "an owner's account",
-			lookups: map[string]lookup{heldOwner: {500, []solana.PublicKey{key(heldAccount)}}},
-			want:    []statement.Account{heldEntry}, wantSlot: 500,
+			name:    "an owner's account, and an owner with none",
+			lookups: map[string]lookup{heldOwner: {500, []solana.PublicKey{key(heldAccount)}}, pubkeyOf(9): {600, nil}},
+			want:    []statement.Account{heldEntry}, wantLookup: 500, wantSlot: 600,
 		},
 		{
 			name:     "an account asked for and found",
 			accounts: []string{heldAccount},
 			lookups:  map[string]lookup{heldOwner: {500, []solana.PublicKey{key(heldAccount)}}},
-			want:     []statement.Account{heldEntry}, wantSlot: 500,
+			want:     []statement.Account{heldEntry}, wantLookup: 500, wantSlot: 500,
 		},
 		{
-			name:     "an owner with no accounts",
-			lookups:  map[string]lookup{pubkeyOf(9): {500, nil}},
-			wantSlot: 500,
+			name:       "an account closed after its lookup",
+			lookups:    map[string]lookup{heldOwner: {500, []solana.PublicKey{key(closedAccount)}}, pubkeyOf(9): {500, nil}},
+			wantLookup: 500, wantSlot: 500,
 		},
 		{
-			name:     "an account closed after its lookup",
-			lookups:  map[string]lookup{heldOwner: {500, []solana.PublicKey{key(closedAccount)}}},
-			wantSlot: 500,
-		},
-		{
-			name:     "an account passed to an owner not asked for after its lookup",
-			lookups:  map[string]lookup{heldOwner: {500, []solana.PublicKey{key(frozenAccount)}}},
-			wantSlot: 500,
+			name:       "an account passed to an owner not asked for after its lookup",
+			lookups:    map[string]lookup{heldOwner: {500, []solana.PublicKey{key(frozenAccount)}}, pubkeyOf(9): {500, nil}},
+			wantLookup: 500, wantSlot: 500,
 		},
 		{
 			name: "an account passed to another owner asked for after its lookup",
@@ -212,12 +224,12 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 				heldOwner:   {500, []solana.PublicKey{key(frozenAccount)}},
 				frozenOwner: {700, nil},
 			},
-			want: []statement.Account{frozenEntry}, wantSlot: 700,
+			want: []statement.Account{frozenEntry}, wantLookup: 500, wantSlot: 700,
 		},
 		{
 			name:    "the most accounts one call reads",
-			lookups: map[string]lookup{heldOwner: {500, many}},
-			want:    manyEntries, wantSlot: 500,
+			lookups: map[string]lookup{heldOwner: {500, many}, pubkeyOf(9): {500, nil}},
+			want:    manyEntries, wantLookup: 500, wantSlot: 500,
 		},
 		{
 			name:     "more accounts than one call reads",
@@ -234,21 +246,31 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 			wantErr: chains.ErrTooManyAccounts,
 		},
 		{
+			name:    "an owner asked for alone",
+			lookups: map[string]lookup{heldOwner: {500, []solana.PublicKey{key(heldAccount)}}},
+			want:    []statement.Account{heldEntry}, wantLookup: 900, ownerRead: true,
+		},
+		{
+			name:       "an owner asked for alone, with no accounts",
+			lookups:    map[string]lookup{pubkeyOf(9): {500, nil}},
+			wantLookup: 900, ownerRead: true,
+		},
+		{
 			name:    "more accounts than one call reads, of one owner asked for alone",
 			lookups: map[string]lookup{heldOwner: {500, more}},
-			want:    moreEntries, ownerRead: true,
+			want:    moreEntries, wantLookup: 900, ownerRead: true,
 		},
 		{
 			name:    "a node behind the lookup's slot",
-			lookups: map[string]lookup{heldOwner: {500, []solana.PublicKey{key(heldAccount)}}},
+			lookups: map[string]lookup{heldOwner: {500, []solana.PublicKey{key(heldAccount)}}, pubkeyOf(9): {500, nil}},
 			behind:  2,
-			want:    []statement.Account{heldEntry}, wantSlot: 500,
+			want:    []statement.Account{heldEntry}, wantLookup: 500, wantSlot: 500,
 		},
 		{
 			name:    "an owner asked for alone, whose batch is answered at different slots",
 			lookups: map[string]lookup{heldOwner: {500, more}},
 			behind:  2,
-			want:    moreEntries, ownerRead: true,
+			want:    moreEntries, wantLookup: 900, ownerRead: true,
 		},
 	}
 	for _, tt := range tests {
@@ -301,6 +323,7 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, owners, got.Owners)
 			require.Equal(t, tt.want, got.Accounts)
+			require.Equal(t, tt.wantLookup, got.LookupNumber)
 			require.Equal(t, tt.ownerRead, ownerRead)
 			require.Equal(t, tt.behind+1, reads)
 			if tt.ownerRead {
@@ -314,7 +337,7 @@ func TestFetcher_ReadBalances_Owners(t *testing.T) {
 }
 
 func TestFetcher_ReadBalances_Rejects(t *testing.T) {
-	_, fixture, err := testClient(t, fixtureServer(t, 0).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 4), 0)
+	_, fixture, err := testClient(t, fixtureServer(t).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 4), 0)
 	require.NoError(t, err)
 	mint, held := fixture[0], fixture[1]
 	var account tokenprogram.Account
@@ -354,6 +377,10 @@ func TestFetcher_ReadBalances_Rejects(t *testing.T) {
 		},
 		{name: "a token whose address holds no mint", token: usdtMint, account: heldAccount, read: []*Account{held, held}, wantErr: errNotMint},
 		{name: "a token whose mint does not exist", token: usdtMint, account: heldAccount, read: []*Account{nil, held}, wantErr: errNotMint},
+		{
+			name: "a mint not initialized", token: usdtMint, account: heldAccount,
+			read: []*Account{{Owner: solana.TokenProgramID, Data: make([]byte, len(mint.Data))}, held}, wantErr: errNotMint,
+		},
 		{
 			name: "a mint of another token program", token: usdtMint, account: heldAccount,
 			read: []*Account{{Owner: solana.Token2022ProgramID, Data: mint.Data}, held}, wantErr: errNotMint,
@@ -414,7 +441,7 @@ func TestClient_GetFinalAccounts_Behind(t *testing.T) {
 	refusing := newFakeRPCServer(t, func(string) (int, http.Header, string) {
 		return 0, nil, jsonRPCErrorEnvelope(rpcCodeMinContextSlotNotReached, "Minimum context slot has not been reached")
 	})
-	for name, url := range map[string]string{"a refusal": refusing.URL, "an answer below the slot": fixtureServer(t, 0).URL} {
+	for name, url := range map[string]string{"a refusal": refusing.URL, "an answer below the slot": fixtureServer(t).URL} {
 		t.Run(name, func(t *testing.T) {
 			// The fixture answers at slot 483233442.
 			_, _, err := testClient(t, url).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 4), 483233443)
@@ -425,7 +452,7 @@ func TestClient_GetFinalAccounts_Behind(t *testing.T) {
 
 func TestClient_GetFinalAccounts_FewerThanAsked(t *testing.T) {
 	// The fixture answers four accounts.
-	_, _, err := testClient(t, fixtureServer(t, 0).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 5), 0)
+	_, _, err := testClient(t, fixtureServer(t).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 5), 0)
 	require.ErrorContains(t, err, "returned 4 accounts for 5 keys")
 }
 
@@ -468,7 +495,7 @@ func TestClient_GetFinalOwnerAccounts(t *testing.T) {
 			`{"jsonrpc":"2.0","id":0,"result":{"context":{"slot":500},"value":[%s]}}]`,
 			ownerSlot, frozenAccount, frozen, heldAccount, held, mint)
 	})
-	_, want, err := testClient(t, fixtureServer(t, 0).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 4), 0)
+	_, want, err := testClient(t, fixtureServer(t).URL).GetFinalAccounts(t.Context(), make([]solana.PublicKey, 4), 0)
 	require.NoError(t, err)
 
 	client, owner, mintKey := testClient(t, srv.URL), solana.MustPublicKeyFromBase58(heldOwner), solana.MustPublicKeyFromBase58(usdtMint)
