@@ -402,7 +402,7 @@ func (p *Pruner) runIndexerQueuePrune(ctx context.Context, q *IndexerQueue) erro
 // docIDs so the uncounted retry reclaims the documents that are still
 // missing, making the recorded count truthful eventually rather than never.
 func (p *Pruner) purgeFromDrainResult(ctx context.Context, result *DrainResult) error {
-	totalPurged, err := p.purgeByDocIDsByCollection(ctx, result.DocIDsByCollection)
+	totalPurged, err := p.purgeByDocIDsByCollection(ctx, result.DocIDsByCollection, false)
 
 	logger.Sugar.Infof("Prune complete: removed %d docs for %d blocks",
 		totalPurged, result.BlockCount)
@@ -488,7 +488,7 @@ func (p *Pruner) discardAndPurge(ctx context.Context, iq *IndexerQueue, upTo int
 	result := iq.buildDrainResult(entries, len(entries), p.blockCollection, p.blockSigCollection)
 	totalEntries := result.BlockCount
 
-	uncounted, err := p.purgeByDocIDsByCollection(ctx, result.DocIDsByCollection)
+	uncounted, err := p.purgeByDocIDsByCollection(ctx, result.DocIDsByCollection, false)
 	if err != nil {
 		// The drained entries are gone, so the parked docIDs are now the
 		// only record of what may still need purging. They are persisted
@@ -518,7 +518,7 @@ func (p *Pruner) retryPendingPurges(ctx context.Context, iq *IndexerQueue) {
 	if len(pending) == 0 {
 		return
 	}
-	purged, err := p.purgeByDocIDsByCollection(ctx, pending)
+	purged, err := p.purgeByDocIDsByCollection(ctx, pending, false)
 	if err != nil {
 		// Keep the record: the taken docIDs are parked back, and the file
 		// still holds them from the earlier checkpoint, so no new write is
@@ -702,7 +702,7 @@ func (p *Pruner) pruneBlockRange(ctx context.Context, startBlock, endBlock int64
 		return 0, fmt.Errorf("get docIDs by block range: %w", err)
 	}
 
-	totalPurged, purgeErr := p.purgeByDocIDsByCollection(ctx, docIDsByCollection)
+	totalPurged, purgeErr := p.purgeByDocIDsByCollection(ctx, docIDsByCollection, true)
 
 	// A joined purge error means at least one collection may still hold live
 	// documents, so the entries must survive for a later pass or Drain; only
@@ -738,7 +738,11 @@ func (p *Pruner) purgeOrder(docIDsByCollection map[string][]string) []string {
 // purgeByDocIDsByCollection purges documents from each collection in the map,
 // in purgeOrder. Returns the total purged count
 // and a joined error of any per-collection failures.
-func (p *Pruner) purgeByDocIDsByCollection(ctx context.Context, docIDsByCollection map[string][]string) (int64, error) {
+//
+// keepBlocksOnError leaves the block documents in place when another collection failed. Range prunes
+// need it because the lowest stored block is their only record of the range. Queue purges don't,
+// since they park the failed docIDs and retry them.
+func (p *Pruner) purgeByDocIDsByCollection(ctx context.Context, docIDsByCollection map[string][]string, keepBlocksOnError bool) (int64, error) {
 	startTime := time.Now()
 	totalPurged := int64(0)
 	var errs []error
@@ -746,6 +750,10 @@ func (p *Pruner) purgeByDocIDsByCollection(ctx context.Context, docIDsByCollecti
 	for _, colName := range p.purgeOrder(docIDsByCollection) {
 		docIDs := docIDsByCollection[colName]
 		if len(docIDs) == 0 {
+			continue
+		}
+		if keepBlocksOnError && colName == p.blockCollection && len(errs) > 0 {
+			logger.Sugar.Warnf("Keeping %d block docs so the range is retried: another collection failed to purge", len(docIDs))
 			continue
 		}
 		purged, err := p.purgeByDocIDs(ctx, colName, docIDs)

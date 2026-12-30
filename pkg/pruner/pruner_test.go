@@ -807,6 +807,38 @@ func TestPruneInBatches_StopsBetweenBatches(t *testing.T) {
 	assert.Equal(t, 1, countDocs(t, n, testBlockColName))
 }
 
+// badTxConverter swaps the tx docIDs for a malformed one, so the tx purge fails
+// while the real txs stay in the store.
+type badTxConverter struct{ *testChain }
+
+func (c *badTxConverter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error) {
+	docIDs, err := c.testChain.GetDocIDsByBlockRange(ctx, n, from, to)
+	if err == nil {
+		docIDs[testTxColName] = []string{"not-a-docid"}
+	}
+	return docIDs, err
+}
+
+func TestStartupCleanup_KeepsBlocksWhenAnotherCollectionFails(t *testing.T) {
+	n := startTestNode(t)
+	ctx := context.Background()
+	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 2}
+	for i := int64(1); i <= 6; i++ {
+		insertTestBlock(t, n, i, 3)
+	}
+
+	failing, tc := newTestPruner(cfg, n)
+	failing.converter = &badTxConverter{testChain: tc}
+	require.Error(t, failing.startupCleanup(ctx))
+	assert.Equal(t, 6, countDocs(t, n, testBlockColName), "blocks must stay so the range is found again")
+	assert.Zero(t, failing.GetMetrics().TotalBlocksPruned)
+
+	retry, _ := newTestPruner(cfg, n)
+	require.NoError(t, retry.startupCleanup(ctx))
+	assert.Equal(t, 2, countDocs(t, n, testBlockColName))
+	assert.Equal(t, 6, countDocs(t, n, testTxColName))
+}
+
 func TestStartupCleanup_WithinLimit(t *testing.T) {
 	n := startTestNode(t)
 	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 100}
