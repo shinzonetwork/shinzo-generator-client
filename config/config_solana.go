@@ -64,7 +64,9 @@ type SolanaConfig struct {
 	// SkipVerifyDelayMs paces the refetches that verify a would-be skipped
 	// near-tip slot before the permanent-skip verdict: slots above the tip wait
 	// in the processor's not-found loop and misses far below the tip bypass
-	// verification, so this knob never touches steady-state indexing.
+	// verification, so this knob never touches steady-state indexing. In tokens
+	// mode it also paces a balance read's calls asked again while the node is
+	// behind the read's slot.
 	// 0 or negative = DefaultSolanaSkipVerifyDelayMs (env: SOLANA_SKIP_VERIFY_DELAY_MS).
 	SkipVerifyDelayMs int `yaml:"skip_verify_delay_ms"`
 }

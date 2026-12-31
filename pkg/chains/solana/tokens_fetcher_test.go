@@ -65,6 +65,7 @@ func TestFetcher_FetchBlock_TokensMode(t *testing.T) {
 			wantUnavailable: true,
 		},
 		{name: "no final block above the slot yet", block: missing, next: &nextBlock{err: errNoNextBlock}},
+		{name: "the block's statuses not written yet", block: func(context.Context, uint64) (*Block, error) { return nil, errBlockStatusPending }},
 		{
 			name:            "rate limited reading the block",
 			block:           func(context.Context, uint64) (*Block, error) { return nil, rateLimited },

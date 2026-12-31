@@ -1,6 +1,7 @@
 package solana
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	stderrors "errors"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,10 +45,16 @@ const (
 	// rpcCodeLongTermStorageSlotSkipped: the slot is absent from the node's
 	// long-term storage (e.g. BigTable).
 	rpcCodeLongTermStorageSlotSkipped = -32009
+	// rpcCodeBlockStatusNotAvailable: the slot is final, and the node has not
+	// finished writing its transactions' statuses.
+	rpcCodeBlockStatusNotAvailable = -32014
 	// rpcCodeUnsupportedTransactionVersion: the block contains versioned
 	// transactions but maxSupportedTransactionVersion was absent or too low.
 	// Unreachable in production because the client always sends the parameter.
 	rpcCodeUnsupportedTransactionVersion = -32015
+	// rpcCodeMinContextSlotNotReached: the node's newest slot at the call's
+	// commitment is below the call's minContextSlot.
+	rpcCodeMinContextSlotNotReached = -32016
 	// jsonRPCMethodNotFound is the JSON-RPC standard error code pair with
 	// method_missing diagnostics: a node without a method (e.g. an archive
 	// node proxy without getFirstAvailableBlock) is diagnosable as such.
@@ -62,9 +70,12 @@ var (
 	errNotConfirmed         = stderrors.New("block not confirmed at the requested commitment")
 	errSlotSkipped          = stderrors.New("slot skipped or missing from node storage")
 	errBlockNotAvailable    = stderrors.New("block not available on node")
+	errBlockStatusPending   = stderrors.New("block's transaction statuses not written yet")
 	errBlockCleanedUp       = stderrors.New("block cleaned up from node ledger")
 	errArchiveNotConfigured = stderrors.New("archive RPC endpoint not configured")
 	errNoNextBlock          = stderrors.New("no block above the slot at the requested commitment yet")
+	errMinContextSlot       = stderrors.New("node has not reached the read's minimum slot")
+	errSlotsDiffer          = stderrors.New("node answered the calls of a batch at different slots")
 )
 
 // httpStatusSampleLimit bounds the body sample carried by httpStatusError:
@@ -330,6 +341,8 @@ func classifyBlockError(err error) error {
 		return fmt.Errorf("%w: %s", errSlotSkipped, rpcErr.Message)
 	case rpcCodeBlockNotAvailable:
 		return fmt.Errorf("%w: %s", errBlockNotAvailable, rpcErr.Message)
+	case rpcCodeBlockStatusNotAvailable:
+		return fmt.Errorf("%w: %s", errBlockStatusPending, rpcErr.Message)
 	case rpcCodeBlockCleanedUp:
 		return fmt.Errorf("%w: %s", errBlockCleanedUp, rpcErr.Message)
 	case rpcCodeUnsupportedTransactionVersion:
@@ -368,24 +381,49 @@ func (c *Client) nextBlock(ctx context.Context, slot uint64, client *rpc.Client)
 		return 0, 0, errNoNextBlock
 	}
 	next := (*slots)[0]
+	out, err := c.getBlockHeader(ctx, next, client)
+	if err != nil {
+		return 0, 0, err
+	}
+	return next, out.ParentSlot, nil
+}
+
+// GetBlockHeader returns the block at slot without its transactions or
+// rewards.
+func (c *Client) GetBlockHeader(ctx context.Context, slot uint64) (*Block, error) {
+	out, err := c.getBlockHeader(ctx, slot, c.client)
+	if err != nil {
+		return nil, err
+	}
+	return &Block{
+		Slot:              slot,
+		ParentSlot:        out.ParentSlot,
+		Blockhash:         out.Blockhash.String(),
+		PreviousBlockhash: out.PreviousBlockhash.String(),
+	}, nil
+}
+
+// getBlockHeader issues a getBlock call that returns no transactions or
+// rewards against either endpoint.
+func (c *Client) getBlockHeader(ctx context.Context, slot uint64, client *rpc.Client) (*rpc.GetBlockResult, error) {
 	rewards := false
-	out, err := client.GetBlockWithOpts(ctx, next, &rpc.GetBlockOpts{
+	out, err := client.GetBlockWithOpts(ctx, slot, &rpc.GetBlockOpts{
 		TransactionDetails:             rpc.TransactionDetailsNone,
 		Commitment:                     c.commitment,
 		Rewards:                        &rewards,
 		MaxSupportedTransactionVersion: c.maxTxVersion,
 	})
 	if err != nil {
-		err = classifyBlockError(fmt.Errorf("getBlock %d failed: %w", next, redactClientError(err)))
+		err = classifyBlockError(fmt.Errorf("getBlock %d failed: %w", slot, redactClientError(err)))
 	}
 	c.countRPCError(ctx, "getBlock", err)
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
 	if out == nil {
-		return 0, 0, errNotConfirmed
+		return nil, errNotConfirmed
 	}
-	return next, out.ParentSlot, nil
+	return out, nil
 }
 
 // Account is an account as getMultipleAccounts returns it: the program that
@@ -396,18 +434,33 @@ type Account struct {
 }
 
 // GetFinalAccounts reads the accounts at keys from the newest finalized slot
-// and returns them in the order of keys, nil where an account does not exist.
-func (c *Client) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) ([]*Account, error) {
-	out, err := c.client.GetMultipleAccountsWithOpts(ctx, keys, &rpc.GetMultipleAccountsOpts{
+// and returns that slot, with the accounts in the order of keys and nil where
+// an account does not exist. A minSlot above zero makes the node refuse the
+// read until its newest finalized slot reaches minSlot; that refusal, or an
+// answer below minSlot, returns errMinContextSlot.
+func (c *Client) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey, minSlot uint64) (uint64, []*Account, error) {
+	opts := &rpc.GetMultipleAccountsOpts{
 		Encoding:   solana.EncodingBase64,
 		Commitment: commitmentFinalized,
-	})
+	}
+	if minSlot > 0 {
+		opts.MinContextSlot = &minSlot
+	}
+	out, err := c.client.GetMultipleAccountsWithOpts(ctx, keys, opts)
+	// A node behind minSlot is waited out by the caller, so its refusal is not
+	// counted as an error, as a block not available yet is not.
+	if rpcErr, ok := stderrors.AsType[*jsonrpc.RPCError](err); ok && rpcErr.Code == rpcCodeMinContextSlotNotReached {
+		return 0, nil, fmt.Errorf("getMultipleAccounts: %w: %s", errMinContextSlot, rpcErr.Message)
+	}
 	c.countRPCError(ctx, "getMultipleAccounts", err)
 	if err != nil {
-		return nil, fmt.Errorf("getMultipleAccounts failed: %w", redactClientError(err))
+		return 0, nil, fmt.Errorf("getMultipleAccounts failed: %w", redactClientError(err))
+	}
+	if out.Context.Slot < minSlot {
+		return 0, nil, fmt.Errorf("getMultipleAccounts: %w: answered at slot %d, below %d", errMinContextSlot, out.Context.Slot, minSlot)
 	}
 	if len(out.Value) != len(keys) {
-		return nil, fmt.Errorf("getMultipleAccounts returned %d accounts for %d keys", len(out.Value), len(keys))
+		return 0, nil, fmt.Errorf("getMultipleAccounts returned %d accounts for %d keys", len(out.Value), len(keys))
 	}
 	accounts := make([]*Account, len(keys))
 	for i, account := range out.Value {
@@ -415,7 +468,84 @@ func (c *Client) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) 
 			accounts[i] = &Account{Owner: account.Owner, Data: account.Data.GetBinary()}
 		}
 	}
-	return accounts, nil
+	return out.Context.Slot, accounts, nil
+}
+
+// GetFinalTokenAccounts returns the addresses of owner's token accounts of
+// mint at the newest finalized slot, and that slot.
+func (c *Client) GetFinalTokenAccounts(ctx context.Context, owner, mint solana.PublicKey) (uint64, []solana.PublicKey, error) {
+	// Only the addresses are used, so the node sends none of the accounts'
+	// data.
+	var none uint64
+	out, err := c.client.GetTokenAccountsByOwner(ctx, owner, &rpc.GetTokenAccountsConfig{Mint: &mint}, &rpc.GetTokenAccountsOpts{
+		Commitment: commitmentFinalized,
+		Encoding:   solana.EncodingBase64,
+		DataSlice:  &rpc.DataSlice{Offset: &none, Length: &none},
+	})
+	c.countRPCError(ctx, "getTokenAccountsByOwner", err)
+	if err != nil {
+		return 0, nil, fmt.Errorf("getTokenAccountsByOwner failed: %w", redactClientError(err))
+	}
+	keys := make([]solana.PublicKey, len(out.Value))
+	for i, account := range out.Value {
+		keys[i] = account.Pubkey
+	}
+	return out.Context.Slot, keys, nil
+}
+
+// GetFinalOwnerAccounts reads mint and owner's token accounts of it, with their data, at the newest finalized slot.
+// It returns that slot, the accounts' keys in ascending order of their addresses as statements write them, and the
+// mint followed by the accounts in that order, as GetFinalAccounts returns them. Neither call can be asked for a
+// given slot, so both go in one JSON-RPC batch. A provider can answer the calls of one batch from nodes at different
+// slots, and GetFinalOwnerAccounts then returns errSlotsDiffer.
+func (c *Client) GetFinalOwnerAccounts(ctx context.Context, owner, mint solana.PublicKey) (uint64, []solana.PublicKey, []*Account, error) {
+	opts := map[string]any{"encoding": solana.EncodingBase64, "commitment": commitmentFinalized}
+	answers, err := c.client.RPCCallBatch(ctx, jsonrpc.RPCRequests{
+		jsonrpc.NewRequest("getMultipleAccounts", []solana.PublicKey{mint}, opts),
+		jsonrpc.NewRequest("getTokenAccountsByOwner", owner, map[string]any{"mint": mint}, opts),
+	})
+	// A failed request carries both calls, so it is counted once.
+	c.countRPCError(ctx, "ownerAccountsBatch", err)
+	if err != nil {
+		return 0, nil, nil, fmt.Errorf("getMultipleAccounts and getTokenAccountsByOwner batch failed: %w", redactClientError(err))
+	}
+	var read rpc.GetMultipleAccountsResult
+	var owned rpc.GetTokenAccountsResult
+	readErr, ownedErr := batchResult(answers, 0, &read), batchResult(answers, 1, &owned)
+	c.countRPCError(ctx, "getMultipleAccounts", readErr)
+	c.countRPCError(ctx, "getTokenAccountsByOwner", ownedErr)
+	if err := cmp.Or(readErr, ownedErr); err != nil {
+		return 0, nil, nil, fmt.Errorf("getMultipleAccounts and getTokenAccountsByOwner batch failed: %w", redactClientError(err))
+	}
+	if len(read.Value) != 1 {
+		return 0, nil, nil, fmt.Errorf("getMultipleAccounts returned %d accounts for the mint", len(read.Value))
+	}
+	if read.Context.Slot != owned.Context.Slot {
+		return 0, nil, nil, fmt.Errorf("%w: the mint at slot %d, the owner's accounts at slot %d", errSlotsDiffer, read.Context.Slot, owned.Context.Slot)
+	}
+	slices.SortFunc(owned.Value, func(a, b *rpc.TokenAccount) int { return strings.Compare(a.Pubkey.String(), b.Pubkey.String()) })
+	keys := make([]solana.PublicKey, len(owned.Value))
+	accounts := make([]*Account, 1, len(owned.Value)+1)
+	if m := read.Value[0]; m != nil {
+		accounts[0] = &Account{Owner: m.Owner, Data: m.Data.GetBinary()}
+	}
+	for i, a := range owned.Value {
+		keys[i] = a.Pubkey
+		accounts = append(accounts, &Account{Owner: a.Account.Owner, Data: a.Account.Data.GetBinary()})
+	}
+	return read.Context.Slot, keys, accounts, nil
+}
+
+// batchResult decodes the result of the call with id in a JSON-RPC batch's answers into out, or returns its error.
+func batchResult(answers jsonrpc.RPCResponses, id int, out any) error {
+	answer := answers.GetByID(id)
+	if answer == nil {
+		return fmt.Errorf("no answer to call %d of the batch", id)
+	}
+	if answer.Error != nil {
+		return answer.Error
+	}
+	return answer.GetObject(out)
 }
 
 // redactClientError routes an SDK error to the right redaction shape. The
@@ -765,6 +895,7 @@ func isExpectedOutcome(err error) bool {
 	for _, sentinel := range []error{
 		errNotConfirmed,
 		errBlockNotAvailable,
+		errBlockStatusPending,
 		errSlotSkipped,
 		errArchiveNotConfigured,
 	} {

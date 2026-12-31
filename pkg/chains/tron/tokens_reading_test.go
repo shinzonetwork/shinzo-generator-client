@@ -301,7 +301,7 @@ func TestFetcher_ReadBalances(t *testing.T) {
 	r, _ := testReader(t, evmCaller{token: common.HexToAddress(usdt), code: usdtCode(1000, owner, frozen), number: block.header.Number, parent: block.header.ParentID})
 	f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r, final: fakeFinalClient{newest: block.raw}}
 
-	got, err := f.ReadBalances(t.Context(), usdt, []string{hex.EncodeToString(frozen.Bytes()), hex.EncodeToString(other.Bytes())})
+	got, err := f.ReadBalances(t.Context(), usdt, []string{hex.EncodeToString(frozen.Bytes()), hex.EncodeToString(other.Bytes())}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, statement.Balances{
 		Chain:       "tron:728126428",
@@ -336,7 +336,7 @@ func TestFetcher_ReadBalances_OtherBlock(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 			defer cancel()
 
-			_, err := f.ReadBalances(ctx, usdt, nil)
+			_, err := f.ReadBalances(ctx, usdt, nil, nil)
 			require.ErrorIs(t, err, errOtherBlock)
 			require.ErrorIs(t, err, context.DeadlineExceeded)
 		})
@@ -356,7 +356,7 @@ func TestFetcher_ReadBalances_ReadAgain(t *testing.T) {
 	r, _ := testReader(t, caller)
 	f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r, final: fakeFinalClient{newest: block.raw}}
 
-	got, err := f.ReadBalances(t.Context(), usdt, nil)
+	got, err := f.ReadBalances(t.Context(), usdt, nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, block.header.Number, got.Number)
 	assert.Equal(t, block.header.ID.Hex(), got.Hash)
@@ -375,18 +375,20 @@ func (c *sequenceCaller) CallFinalState(ctx context.Context, code []byte) ([]byt
 	return caller.CallFinalState(ctx, code)
 }
 
-// A read of a token the config does not list, or of an account written otherwise than statements write it, is refused
-// without asking the node.
+// A read of a token the config does not list, of an account written otherwise than statements write it, or naming
+// owners, is refused without asking the node.
 func TestFetcher_ReadBalances_Rejects(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		token, account string
+		owners         []string
 		want           error
 	}{
-		"an unlisted token":        {testWallet, testWallet, chains.ErrUnlistedToken},
-		"an account with 0x":       {usdt, "0x" + testWallet, chains.ErrInvalidAccount},
-		"an account in upper case": {usdt, strings.ToUpper(testWallet), chains.ErrInvalidAccount},
-		"a short account":          {usdt, testWallet[2:], chains.ErrInvalidAccount},
+		"an unlisted token":        {token: testWallet, account: testWallet, want: chains.ErrUnlistedToken},
+		"an account with 0x":       {token: usdt, account: "0x" + testWallet, want: chains.ErrInvalidAccount},
+		"an account in upper case": {token: usdt, account: strings.ToUpper(testWallet), want: chains.ErrInvalidAccount},
+		"a short account":          {token: usdt, account: testWallet[2:], want: chains.ErrInvalidAccount},
+		"owners":                   {token: usdt, account: testWallet, owners: []string{testWallet}, want: chains.ErrOwnersUnsupported},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -394,7 +396,7 @@ func TestFetcher_ReadBalances_Rejects(t *testing.T) {
 			r, _ := testReader(t, caller)
 			f := &Fetcher{client: &fakeTronClient{}, network: defaultNetwork, reader: r}
 
-			_, err := f.ReadBalances(t.Context(), tc.token, []string{tc.account})
+			_, err := f.ReadBalances(t.Context(), tc.token, []string{tc.account}, tc.owners)
 			require.ErrorIs(t, err, tc.want)
 			assert.Zero(t, caller.calls)
 		})

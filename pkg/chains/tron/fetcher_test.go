@@ -243,7 +243,7 @@ func TestFetcher_NotConnected(t *testing.T) {
 	require.Error(t, err)
 	_, err = fetcher.FetchBlockHeaderByHash(context.Background(), "h")
 	require.Error(t, err)
-	_, err = fetcher.ReadBalances(context.Background(), usdt, nil)
+	_, err = fetcher.ReadBalances(context.Background(), usdt, nil, nil)
 	require.Error(t, err)
 
 	assert.NoError(t, fetcher.Close())

@@ -710,6 +710,7 @@ func TestCountRPCError_SkipsExpectedOutcomes(t *testing.T) {
 		{name: "notConfirmed", err: errNotConfirmed, expect: false},
 		{name: "notAvailable", err: errBlockNotAvailable, expect: false},
 		{name: "skipped", err: errSlotSkipped, expect: false},
+		{name: "statusPending", err: errBlockStatusPending, expect: false},
 		{name: "archiveNotConfigured", err: errArchiveNotConfigured, expect: false},
 		{name: "contextCancelled", err: fmt.Errorf("call: %w", context.Canceled), expect: false},
 		{name: "cleanedUp", err: errBlockCleanedUp, expect: true},
