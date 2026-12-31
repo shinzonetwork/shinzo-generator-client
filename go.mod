@@ -13,7 +13,7 @@ require (
 	github.com/ipfs/go-cid v0.6.2
 	github.com/joho/godotenv v1.5.1
 	github.com/libp2p/go-libp2p v0.48.0
-	github.com/mr-tron/base58 v1.3.0
+	github.com/mr-tron/base58 v1.3.1
 	github.com/multiformats/go-multihash v0.3.0
 	github.com/shinzonetwork/shinzo-evidence-codec v0.0.0-20261230221522-a778acb98e39
 	github.com/sourcenetwork/defradb v1.0.1-0.20261218145450-91abd04967e5
