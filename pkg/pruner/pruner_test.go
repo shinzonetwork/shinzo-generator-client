@@ -729,6 +729,155 @@ func TestStartupCleanup(t *testing.T) {
 	assert.True(t, p.totalBlocksPruned > 0)
 }
 
+// A kill after the first collection purge must leave the range visible to the
+// next startup, or the other documents are never found again.
+func TestStartupCleanup_ReclaimsRangeKilledBetweenCollections(t *testing.T) {
+	n := startTestNode(t)
+	ctx := context.Background()
+	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 2}
+	for i := int64(1); i <= 6; i++ {
+		insertTestBlock(t, n, i, 3)
+	}
+
+	killed, tc := newTestPruner(cfg, n)
+	docIDs, err := tc.GetDocIDsByBlockRange(ctx, n, 1, 4)
+	require.NoError(t, err)
+	order := killed.purgeOrder(docIDs)
+	require.Equal(t, []string{testTxColName, testBlockColName}, order)
+	_, err = killed.purgeByDocIDs(ctx, order[0], docIDs[order[0]])
+	require.NoError(t, err)
+
+	// Written after the kill at a pruned height, so only a rerun of the range removes it.
+	insertTestTx(t, n, 1, 99)
+
+	restarted, _ := newTestPruner(cfg, n)
+	require.NoError(t, restarted.startupCleanup(ctx))
+	assert.Equal(t, 2, countDocs(t, n, testBlockColName))
+	assert.Equal(t, 6, countDocs(t, n, testTxColName))
+}
+
+// failingRangeConverter records the ranges queried and fails on the failAt-th.
+type failingRangeConverter struct {
+	*testChain
+
+	ranges [][2]int64
+	failAt int
+}
+
+func (c *failingRangeConverter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error) {
+	c.ranges = append(c.ranges, [2]int64{from, to})
+	if len(c.ranges) == c.failAt {
+		return nil, errors.New("interrupted")
+	}
+	return c.testChain.GetDocIDsByBlockRange(ctx, n, from, to)
+}
+
+func TestStartupCleanup_ResumesAfterInterruptedBatch(t *testing.T) {
+	n := startTestNode(t)
+	ctx := context.Background()
+	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 2, MaxBlocksPerCycle: 3}
+	for i := int64(1); i <= 10; i++ {
+		insertTestBlock(t, n, i, 1)
+	}
+
+	p, tc := newTestPruner(cfg, n)
+	conv := &failingRangeConverter{testChain: tc, failAt: 2}
+	p.converter = conv
+	require.Error(t, p.startupCleanup(ctx))
+	assert.Equal(t, [][2]int64{{1, 3}, {4, 6}}, conv.ranges)
+	assert.Equal(t, int64(3), p.GetMetrics().TotalBlocksPruned)
+
+	restarted, tc := newTestPruner(cfg, n)
+	conv = &failingRangeConverter{testChain: tc}
+	restarted.converter = conv
+	require.NoError(t, restarted.startupCleanup(ctx))
+	assert.Equal(t, [][2]int64{{4, 6}, {7, 8}}, conv.ranges)
+	assert.Equal(t, int64(5), restarted.GetMetrics().TotalBlocksPruned)
+	assert.Equal(t, 2, countDocs(t, n, testBlockColName))
+	assert.Equal(t, 2, countDocs(t, n, testTxColName))
+}
+
+func TestPruneInBatches_StopsBetweenBatches(t *testing.T) {
+	n := startTestNode(t)
+	insertTestBlock(t, n, 1, 0)
+	p, _ := newTestPruner(&config.PrunerConfig{Enabled: true, MaxBlocks: 1}, n)
+	close(p.stopChan)
+
+	_, err := p.pruneInBatches(context.Background(), 1, 1)
+	require.ErrorIs(t, err, errPruneStopped)
+	assert.Equal(t, 1, countDocs(t, n, testBlockColName))
+}
+
+// badTxConverter swaps the tx docIDs for a malformed one, so the tx purge fails
+// while the real txs stay in the store.
+type badTxConverter struct{ *testChain }
+
+func (c *badTxConverter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error) {
+	docIDs, err := c.testChain.GetDocIDsByBlockRange(ctx, n, from, to)
+	if err == nil {
+		docIDs[testTxColName] = []string{"not-a-docid"}
+	}
+	return docIDs, err
+}
+
+func TestStartupCleanup_KeepsBlocksWhenAnotherCollectionFails(t *testing.T) {
+	n := startTestNode(t)
+	ctx := context.Background()
+	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 2}
+	for i := int64(1); i <= 6; i++ {
+		insertTestBlock(t, n, i, 3)
+	}
+
+	failing, tc := newTestPruner(cfg, n)
+	failing.converter = &badTxConverter{testChain: tc}
+	require.Error(t, failing.startupCleanup(ctx))
+	assert.Equal(t, 6, countDocs(t, n, testBlockColName), "blocks must stay so the range is found again")
+	assert.Zero(t, failing.GetMetrics().TotalBlocksPruned)
+
+	retry, _ := newTestPruner(cfg, n)
+	require.NoError(t, retry.startupCleanup(ctx))
+	assert.Equal(t, 2, countDocs(t, n, testBlockColName))
+	assert.Equal(t, 6, countDocs(t, n, testTxColName))
+}
+
+// Documents with no visible block and no queue entry, live or soft-deleted, are
+// what older versions stranded. Only the sweep can find them.
+func TestStartupCleanup_SweepsStrandedDocs(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		maxBlocks int64
+	}{
+		{"within limit", 3},
+		{"over limit", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := startTestNode(t)
+			ctx := context.Background()
+			insertTestTx(t, n, 1, 0)
+			softTx := insertTestTx(t, n, 2, 0)
+			softDeleteDocs(t, n, testTxColName, []string{softTx})
+			softBlock := insertTestBlock(t, n, 2, 0)
+			softDeleteDocs(t, n, testBlockColName, []string{softBlock})
+			for i := int64(100); i <= 102; i++ {
+				insertTestBlock(t, n, i, 2)
+			}
+
+			p, chain := newTestPruner(&config.PrunerConfig{Enabled: true, MaxBlocks: tc.maxBlocks}, n)
+			require.NoError(t, p.startupCleanup(ctx))
+
+			floor := 102 - tc.maxBlocks + 1
+			for _, col := range chain.BlockRangeCollections() {
+				left, err := chains.QueryDocIDsBelow(ctx, n, col, floor, 100)
+				require.NoError(t, err)
+				assert.Empty(t, left, "%s must hold nothing below block %d", col.Name, floor)
+			}
+			assert.Equal(t, int(tc.maxBlocks), countDocs(t, n, testBlockColName))
+			assert.Equal(t, int(tc.maxBlocks)*2, countDocs(t, n, testTxColName))
+			assert.Equal(t, 3-tc.maxBlocks, p.GetMetrics().TotalBlocksPruned)
+		})
+	}
+}
+
 func TestStartupCleanup_WithinLimit(t *testing.T) {
 	n := startTestNode(t)
 	cfg := &config.PrunerConfig{Enabled: true, MaxBlocks: 100}

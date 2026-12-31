@@ -525,36 +525,36 @@ func (c *Converter) GetStoredBlockNumbers(ctx context.Context, n *node.Node, fro
 // for every relevant collection whose block-number field falls in [from, to]
 // inclusive. SnapshotSignature is excluded; BlockSignature is included.
 func (c *Converter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error) {
-	type rangeCollection struct {
-		name  string
-		field string
-	}
-	cols := []rangeCollection{
-		{c.collections.Block, constants.NumberFieldName},
-		{c.collections.Transaction, constants.BlockNumberFieldName},
-		{c.collections.Log, constants.BlockNumberFieldName},
-		{c.collections.AccessListEntry, constants.BlockNumberFieldName},
-	}
-	if c.collections.tokenMode() {
-		cols = []rangeCollection{
-			{c.collections.Header, constants.NumberFieldName},
-			{c.collections.Evidence, constants.BlockNumberFieldName},
-			{c.collections.StateCapture, constants.BlockNumberFieldName},
-		}
-	}
-	cols = append(cols, rangeCollection{c.collections.BlockSignatureCollection(), constants.BlockNumberFieldName})
-
 	result := make(map[string][]string)
-	for _, col := range cols {
-		docIDs, err := chains.QueryCollectionDocIDs(ctx, n, col.name, col.field, from, to)
+	for _, col := range c.BlockRangeCollections() {
+		docIDs, err := chains.QueryCollectionDocIDs(ctx, n, col.Name, col.Field, from, to)
 		if err != nil {
-			return nil, fmt.Errorf("query docIDs for %s: %w", col.name, err)
+			return nil, fmt.Errorf("query docIDs for %s: %w", col.Name, err)
 		}
 		if len(docIDs) > 0 {
-			result[col.name] = docIDs
+			result[col.Name] = docIDs
 		}
 	}
 	return result, nil
+}
+
+// BlockRangeCollections implements chains.Converter.
+func (c *Converter) BlockRangeCollections() []chains.BlockRangeCollection {
+	cols := []chains.BlockRangeCollection{
+		{Name: c.collections.Block, Field: constants.NumberFieldName},
+		{Name: c.collections.Transaction, Field: constants.BlockNumberFieldName},
+		{Name: c.collections.Log, Field: constants.BlockNumberFieldName},
+		{Name: c.collections.AccessListEntry, Field: constants.BlockNumberFieldName},
+	}
+	if c.collections.tokenMode() {
+		cols = []chains.BlockRangeCollection{
+			{Name: c.collections.Header, Field: constants.NumberFieldName},
+			{Name: c.collections.Evidence, Field: constants.BlockNumberFieldName},
+			{Name: c.collections.StateCapture, Field: constants.BlockNumberFieldName},
+		}
+	}
+	cols = append(cols, chains.BlockRangeCollection{Name: c.collections.BlockSignatureCollection(), Field: constants.BlockNumberFieldName})
+	return cols
 }
 
 // --- Build helpers (data maps only; Document creation deferred to BlockHandler.Store) ---

@@ -222,39 +222,44 @@ func QueryCollectionDocIDs(ctx context.Context, n *node.Node, colName, field str
 			return nil, fmt.Errorf("query %s [%d-%d]: %w", colName, chunkStart, chunkEnd, result.GQL.Errors[0])
 		}
 
-		data, ok := result.GQL.Data.(map[string]any)
-		if !ok {
-			continue
-		}
-
-		raw := data[colName]
-		if raw == nil {
-			continue
-		}
-
-		var docs []any
-		switch typed := raw.(type) {
-		case []any:
-			docs = typed
-		case []map[string]any:
-			docs = make([]any, len(typed))
-			for i, d := range typed {
-				docs[i] = d
-			}
-		default:
-			continue
-		}
-
-		for _, doc := range docs {
-			m, ok := doc.(map[string]any)
-			if !ok {
-				continue
-			}
-			if docID, ok := m[docIDField].(string); ok {
-				allDocIDs = append(allDocIDs, docID)
-			}
-		}
+		allDocIDs = append(allDocIDs, docIDsFromResult(result.GQL.Data, colName)...)
 	}
 
 	return allDocIDs, nil
+}
+
+// QueryDocIDsBelow returns up to limit docIDs of col below the given block number. It includes
+// soft-deleted documents, which no other docID query returns.
+func QueryDocIDsBelow(ctx context.Context, n *node.Node, col BlockRangeCollection, below int64, limit int) ([]string, error) {
+	query := fmt.Sprintf(
+		`query { %s(showDeleted: true, filter: {%s: {_geq: 0, _lt: %d}}, limit: %d) { %s } }`,
+		col.Name, col.Field, below, limit, docIDField,
+	)
+	result := n.DB.ExecRequest(ctx, query)
+	if len(result.GQL.Errors) > 0 {
+		return nil, fmt.Errorf("query %s below %d: %w", col.Name, below, result.GQL.Errors[0])
+	}
+	return docIDsFromResult(result.GQL.Data, col.Name), nil
+}
+
+// docIDsFromResult extracts the docIDs of colName's rows from a query result.
+func docIDsFromResult(result any, colName string) []string {
+	data, _ := result.(map[string]any)
+	var docIDs []string
+	switch rows := data[colName].(type) {
+	case []map[string]any:
+		for _, row := range rows {
+			if docID, ok := row[docIDField].(string); ok {
+				docIDs = append(docIDs, docID)
+			}
+		}
+	case []any:
+		for _, r := range rows {
+			row, _ := r.(map[string]any)
+			if docID, ok := row[docIDField].(string); ok {
+				docIDs = append(docIDs, docID)
+			}
+		}
+	}
+	return docIDs
 }

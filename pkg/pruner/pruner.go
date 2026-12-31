@@ -26,6 +26,15 @@ var ErrNoBlocks = errors.New("no blocks found")
 // block range is uncomputable.
 var ErrNoValidBlocks = errors.New("blocks exist but none have a valid block number")
 
+// errPruneStopped ends a batched prune early when the pruner is stopping.
+var errPruneStopped = errors.New("prune stopped before the range was finished")
+
+// defaultPruneBatchBlocks sizes range prune batches when MaxBlocksPerCycle is unset.
+const defaultPruneBatchBlocks = 50
+
+// sweepPageDocs bounds how many docIDs the retention sweep holds at once.
+const sweepPageDocs = 5000
+
 // Pruner handles periodic removal of old blockchain documents from DefraDB.
 // It supports two queue types:
 //   - IndexerQueue: for indexers that track docIDs at creation time
@@ -390,15 +399,13 @@ func (p *Pruner) runIndexerQueuePrune(ctx context.Context, q *IndexerQueue) erro
 }
 
 // purgeFromDrainResult deletes documents from a DrainResult.
-// Collections are purged in sorted collection-name order — DefraDB does not
-// enforce foreign keys, so purge order does not affect correctness; any
-// orphan documents are cleaned by the next prune run's startupCleanup.
+// Collections are purged in purgeOrder, block documents last.
 // Counters are updated even when the purge fails: the entries drained and
 // the blocks were counted exactly once, and the caller parks the failed
 // docIDs so the uncounted retry reclaims the documents that are still
 // missing, making the recorded count truthful eventually rather than never.
 func (p *Pruner) purgeFromDrainResult(ctx context.Context, result *DrainResult) error {
-	totalPurged, err := p.purgeByDocIDsByCollection(ctx, result.DocIDsByCollection)
+	totalPurged, err := p.purgeByDocIDsByCollection(ctx, result.DocIDsByCollection, false)
 
 	logger.Sugar.Infof("Prune complete: removed %d docs for %d blocks",
 		totalPurged, result.BlockCount)
@@ -484,7 +491,7 @@ func (p *Pruner) discardAndPurge(ctx context.Context, iq *IndexerQueue, upTo int
 	result := iq.buildDrainResult(entries, len(entries), p.blockCollection, p.blockSigCollection)
 	totalEntries := result.BlockCount
 
-	uncounted, err := p.purgeByDocIDsByCollection(ctx, result.DocIDsByCollection)
+	uncounted, err := p.purgeByDocIDsByCollection(ctx, result.DocIDsByCollection, false)
 	if err != nil {
 		// The drained entries are gone, so the parked docIDs are now the
 		// only record of what may still need purging. They are persisted
@@ -514,7 +521,7 @@ func (p *Pruner) retryPendingPurges(ctx context.Context, iq *IndexerQueue) {
 	if len(pending) == 0 {
 		return
 	}
-	purged, err := p.purgeByDocIDsByCollection(ctx, pending)
+	purged, err := p.purgeByDocIDsByCollection(ctx, pending, false)
 	if err != nil {
 		// Keep the record: the taken docIDs are parked back, and the file
 		// still holds them from the earlier checkpoint, so no new write is
@@ -585,7 +592,7 @@ func (p *Pruner) startupCleanup(ctx context.Context) error {
 		}
 		logger.Sugar.Debugf("Existing blocks %d-%d (count=%d) within limit (max_blocks=%d), no cleanup needed",
 			lowest, highest, currentCount, p.cfg.MaxBlocks)
-		return nil
+		return p.sweepBelowRetention(ctx, highest)
 	}
 
 	toPrune := currentCount - p.cfg.MaxBlocks
@@ -594,7 +601,7 @@ func (p *Pruner) startupCleanup(ctx context.Context) error {
 	logger.Sugar.Infof("Startup cleanup: pruning blocks %d-%d (%d blocks, keeping %d-%d)",
 		lowest, cutoffBlock, toPrune, cutoffBlock+1, highest)
 
-	totalPurged, err := p.pruneBlockRange(ctx, lowest, cutoffBlock)
+	totalPurged, err := p.pruneInBatches(ctx, lowest, cutoffBlock)
 	if err != nil {
 		// Blocks below the DB's floor were gone before this run, so their
 		// entries are drained and purged uncounted however the prune turned
@@ -608,14 +615,7 @@ func (p *Pruner) startupCleanup(ctx context.Context) error {
 	}
 
 	logger.Sugar.Infof("Startup cleanup complete: purged %d documents", totalPurged)
-
-	p.mu.Lock()
-	p.totalBlocksPruned += toPrune
-	p.totalDocsPruned += totalPurged
-	p.lastPruneTime = time.Now()
-	p.mu.Unlock()
-
-	return nil
+	return p.sweepBelowRetention(ctx, highest)
 }
 
 // filterBasedPrune checks the actual DB block count and prunes excess blocks.
@@ -640,24 +640,94 @@ func (p *Pruner) filterBasedPrune(ctx context.Context) error {
 	logger.Sugar.Infof("Filter-based prune: %d excess blocks (%d-%d), pruning %d-%d",
 		excess, lowest, highest, lowest, cutoff)
 
-	purged, err := p.pruneBlockRange(ctx, lowest, cutoff)
-	if err != nil {
-		return err
+	_, err = p.pruneInBatches(ctx, lowest, cutoff)
+	return err
+}
+
+// checkStopped returns an error once the context is cancelled or the pruner is stopping.
+func (p *Pruner) checkStopped(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.stopChan:
+		return errPruneStopped
+	default:
+		return nil
+	}
+}
+
+// sweepBelowRetention purges, uncounted, every document older than the retained window. Range
+// prunes start at the lowest visible block, so they miss documents whose block is already gone and
+// soft-deleted documents the queue lost track of. Indexing never resumes below the window, so
+// nothing live is in reach.
+func (p *Pruner) sweepBelowRetention(ctx context.Context, highest int64) error {
+	floor := highest - p.cfg.MaxBlocks + 1
+	var errs []error
+	for _, col := range p.converter.BlockRangeCollections() {
+		if err := p.sweepCollection(ctx, col, floor); err != nil {
+			errs = append(errs, fmt.Errorf("sweep %s below block %d: %w", col.Name, floor, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (p *Pruner) sweepCollection(ctx context.Context, col chains.BlockRangeCollection, floor int64) error {
+	previousFirst := ""
+	for {
+		if err := p.checkStopped(ctx); err != nil {
+			return err
+		}
+		docIDs, err := chains.QueryDocIDsBelow(ctx, p.defraNode, col, floor, sweepPageDocs)
+		if err != nil {
+			return err
+		}
+		if len(docIDs) == 0 {
+			return nil
+		}
+		// Without this a document the purge cannot remove would loop forever.
+		if docIDs[0] == previousFirst {
+			return fmt.Errorf("document %s is still there after its purge", previousFirst)
+		}
+		previousFirst = docIDs[0]
+		if _, err := p.purgeByDocIDs(ctx, col.Name, docIDs); err != nil {
+			return err
+		}
+	}
+}
+
+// pruneInBatches prunes [startBlock, endBlock] oldest first, holding the docIDs of one batch at a
+// time. A finished batch raises the lowest stored block, so a restart resumes after it.
+func (p *Pruner) pruneInBatches(ctx context.Context, startBlock, endBlock int64) (int64, error) {
+	batch := p.cfg.MaxBlocksPerCycle
+	if batch <= 0 {
+		batch = defaultPruneBatchBlocks
 	}
 
-	p.mu.Lock()
-	p.totalBlocksPruned += excess
-	p.totalDocsPruned += purged
-	p.lastPruneTime = time.Now()
-	p.mu.Unlock()
+	var total int64
+	for from := startBlock; from <= endBlock; from += batch {
+		if err := p.checkStopped(ctx); err != nil {
+			return total, err
+		}
 
-	return nil
+		to := min(from+batch-1, endBlock)
+		purged, err := p.pruneBlockRange(ctx, from, to)
+		total += purged
+		if err != nil {
+			return total, err
+		}
+
+		p.mu.Lock()
+		p.totalBlocksPruned += to - from + 1
+		p.totalDocsPruned += purged
+		p.lastPruneTime = time.Now()
+		p.mu.Unlock()
+	}
+	return total, nil
 }
 
 // pruneBlockRange removes all documents for blocks in [startBlock, endBlock].
-// Queries docIDs from the chain, then purges each collection in sorted-name
-// order (DefraDB has no FK enforcement; any orphans are cleaned by the next
-// prune run).
+// Queries docIDs from the chain, then purges each collection in purgeOrder, so
+// a range cut short by a kill keeps its blocks and is pruned again next run.
 //
 // On success the queue entries at or below endBlock are drained and their
 // docIDs hard-purged without counting. The range query only returns
@@ -682,7 +752,7 @@ func (p *Pruner) pruneBlockRange(ctx context.Context, startBlock, endBlock int64
 		return 0, fmt.Errorf("get docIDs by block range: %w", err)
 	}
 
-	totalPurged, purgeErr := p.purgeByDocIDsByCollection(ctx, docIDsByCollection)
+	totalPurged, purgeErr := p.purgeByDocIDsByCollection(ctx, docIDsByCollection, true)
 
 	// A joined purge error means at least one collection may still hold live
 	// documents, so the entries must survive for a later pass or Drain; only
@@ -695,23 +765,45 @@ func (p *Pruner) pruneBlockRange(ctx context.Context, startBlock, endBlock int64
 	return totalPurged, purgeErr
 }
 
+// purgeOrder returns the collection names sorted, with the block collection last. The next run finds
+// its starting point from the lowest stored block, so purging blocks first would hide any documents
+// a kill left behind.
+func (p *Pruner) purgeOrder(docIDsByCollection map[string][]string) []string {
+	cols := make([]string, 0, len(docIDsByCollection))
+	hasBlocks := false
+	for col := range docIDsByCollection {
+		if col == p.blockCollection {
+			hasBlocks = true
+			continue
+		}
+		cols = append(cols, col)
+	}
+	sort.Strings(cols)
+	if hasBlocks {
+		cols = append(cols, p.blockCollection)
+	}
+	return cols
+}
+
 // purgeByDocIDsByCollection purges documents from each collection in the map,
-// iterating collection names in sorted order. Returns the total purged count
+// in purgeOrder. Returns the total purged count
 // and a joined error of any per-collection failures.
-func (p *Pruner) purgeByDocIDsByCollection(ctx context.Context, docIDsByCollection map[string][]string) (int64, error) {
+//
+// keepBlocksOnError leaves the block documents in place when another collection failed. Range prunes
+// need it because the lowest stored block is their only record of the range. Queue purges don't,
+// since they park the failed docIDs and retry them.
+func (p *Pruner) purgeByDocIDsByCollection(ctx context.Context, docIDsByCollection map[string][]string, keepBlocksOnError bool) (int64, error) {
 	startTime := time.Now()
 	totalPurged := int64(0)
 	var errs []error
 
-	cols := make([]string, 0, len(docIDsByCollection))
-	for col := range docIDsByCollection {
-		cols = append(cols, col)
-	}
-	sort.Strings(cols)
-
-	for _, colName := range cols {
+	for _, colName := range p.purgeOrder(docIDsByCollection) {
 		docIDs := docIDsByCollection[colName]
 		if len(docIDs) == 0 {
+			continue
+		}
+		if keepBlocksOnError && colName == p.blockCollection && len(errs) > 0 {
+			logger.Sugar.Warnf("Keeping %d block docs so the range is retried: another collection failed to purge", len(docIDs))
 			continue
 		}
 		purged, err := p.purgeByDocIDs(ctx, colName, docIDs)

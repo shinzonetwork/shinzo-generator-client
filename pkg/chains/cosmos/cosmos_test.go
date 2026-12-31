@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/shinzonetwork/shinzo-generator-client/config"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
@@ -365,6 +366,24 @@ func TestStore_TestnetBlocksIntoDefra(t *testing.T) {
 	assert.Len(t, ids["Shinzohub__Testnet__CosmosMessage"], 1)
 	assert.NotEmpty(t, ids["Shinzohub__Testnet__CosmosEvent"])
 	assert.Len(t, ids["Shinzohub__Testnet__Block"], 1)
+
+	// The startup sweep finds the same documents through BlockRangeCollections.
+	// 5708559 and 5708560 are the two lowest stored blocks.
+	ids, err = conv.GetDocIDsByBlockRange(ctx, td.Node, 5708559, 5708560)
+	require.NoError(t, err)
+	require.NotEmpty(t, ids["Shinzohub__Testnet__CosmosEvent"])
+	swept := make(map[string][]string)
+	for _, col := range conv.BlockRangeCollections() {
+		docIDs, err := chains.QueryDocIDsBelow(ctx, td.Node, col, 5708561, 1000)
+		require.NoError(t, err, col.Name)
+		if len(docIDs) > 0 {
+			swept[col.Name] = docIDs
+		}
+	}
+	require.Len(t, swept, len(ids))
+	for name, want := range ids {
+		assert.ElementsMatch(t, want, swept[name], name)
+	}
 }
 
 // --- Kava (CometBFT v0.37) ---

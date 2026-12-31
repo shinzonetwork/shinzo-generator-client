@@ -229,6 +229,16 @@ type Converter interface {
 	// GetDocIDsByBlockRange returns the DefraDB docIDs for every relevant
 	// collection whose block-number field falls within [from, to] inclusive.
 	GetDocIDsByBlockRange(ctx context.Context, n *node.Node, from, to int64) (map[string][]string, error)
+
+	// BlockRangeCollections returns every collection GetDocIDsByBlockRange
+	// covers, with the field holding its block number.
+	BlockRangeCollections() []BlockRangeCollection
+}
+
+// BlockRangeCollection is a collection whose documents are pruned by block number.
+type BlockRangeCollection struct {
+	Name  string
+	Field string
 }
 
 // DocumentGroup is a batch of documents destined for a single collection.

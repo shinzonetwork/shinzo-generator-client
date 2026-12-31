@@ -321,6 +321,16 @@ func (c *Converter) GetDocIDsByBlockRange(ctx context.Context, n *node.Node, fro
 	return result, nil
 }
 
+// BlockRangeCollections implements chains.Converter: the EVM collections plus
+// the Cosmos ones, which all carry blockNumber.
+func (c *Converter) BlockRangeCollections() []chains.BlockRangeCollection {
+	cols := c.evm.BlockRangeCollections()
+	for _, name := range c.cols.cosmosCollections() {
+		cols = append(cols, chains.BlockRangeCollection{Name: name, Field: constants.BlockNumberFieldName})
+	}
+	return cols
+}
+
 // queryDocIDsByBlockRange returns the docIDs of colName whose blockNumber is
 // in [from, to], querying in chunks of heights to keep result sets bounded.
 func queryDocIDsByBlockRange(ctx context.Context, n *node.Node, colName string, from, to int64) ([]string, error) {
