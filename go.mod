@@ -6,7 +6,7 @@ require (
 	github.com/TBD54566975/ssi-sdk v0.0.4-alpha
 	github.com/btcsuite/btcd v0.28.0
 	github.com/btcsuite/btcd/chainhash/v2 v2.0.0
-	github.com/ethereum/go-ethereum v1.17.11
+	github.com/ethereum/go-ethereum v1.17.12
 	github.com/gagliardetto/binary v0.8.0
 	github.com/gagliardetto/solana-go v1.27.0
 	github.com/gorilla/websocket v1.5.3
