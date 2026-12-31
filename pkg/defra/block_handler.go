@@ -101,7 +101,7 @@ func NewBlockHandler(defraNode *node.Node, maxDocsPerTxn int) (*BlockHandler, er
 	return h, nil
 }
 
-// SetNodeIdentity sets the node identity used for block signing.
+// SetNodeIdentity sets the node identity that signs blocks and balance statements.
 func (h *BlockHandler) SetNodeIdentity(id identity.Identity) {
 	h.nodeIdentity = id
 }

@@ -29,10 +29,10 @@ var (
 // The block is not stored.
 var ErrAttestation = stderrors.New("block attestation failed")
 
-// signStatement signs statement with the node's key and returns the public key and the DER
+// SignStatement signs statement with the node's key and returns the public key and the DER
 // signature in hex, the ES256K form an attestation carries. A key that is not secp256k1 gives a
 // signature commitBlock rejects, so the block is not stored and the height is retried.
-func (h *BlockHandler) signStatement(ctx context.Context, statement []byte) (string, string, error) {
+func (h *BlockHandler) SignStatement(ctx context.Context, statement []byte) (string, string, error) {
 	fullIdent, err := h.fullIdentity(ctx)
 	if err != nil {
 		return "", "", err
@@ -123,7 +123,7 @@ func (h *BlockHandler) commitBlock(ctx context.Context, result chains.Conversion
 		return fmt.Errorf("add block document %d: %w", blockInt, err)
 	}
 
-	signer, signature, err := h.signStatement(ctx, result.Statement)
+	signer, signature, err := h.SignStatement(ctx, result.Statement)
 	if err != nil {
 		return fmt.Errorf("block %d: %w: %w", blockInt, ErrAttestation, err)
 	}

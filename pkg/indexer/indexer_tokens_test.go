@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/shinzonetwork/shinzo-generator-client/config"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/evm"
+	"github.com/shinzonetwork/shinzo-generator-client/pkg/chains/tron"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/constants"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/defra"
 	"github.com/shinzonetwork/shinzo-generator-client/pkg/logger"
@@ -372,4 +374,88 @@ func TestInitHealthServer_StateEndpoint(t *testing.T) {
 			}
 		})
 	}
+}
+
+// initHealthServer serves the fetcher's balance reads in tokens mode only, behind the schema routes'
+// authentication, and not at all when that authentication is none. The fetcher is not connected, so
+// an authenticated, well-formed read that reaches it is answered 502 with its error.
+func TestInitHealthServer_BalancesEndpoint(t *testing.T) {
+	t.Parallel()
+	logger.InitConsoleOnly(true)
+	cases := []struct {
+		name        string
+		mode        string
+		authMode    string
+		wantNoKey   int
+		wantWithKey int
+	}{
+		{"full", config.ChainModeFull, constants.SchemaAuthModeToken, http.StatusNotFound, http.StatusNotFound},
+		{"tokens", config.ChainModeTokens, constants.SchemaAuthModeToken, http.StatusUnauthorized, http.StatusBadGateway},
+		{"tokens, schema auth none", config.ChainModeTokens, constants.SchemaAuthModeNone, http.StatusNotFound, http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := &config.Config{
+				Chain: config.ChainConfig{
+					Name: "Tron", Network: "Mainnet", Adapter: "tron", Mode: tc.mode, StateCaptureInterval: 1,
+					Tokens: []config.Token{{Address: "a614f803b6fd780986a42c78ec9c7f77e6ded13c"}},
+				},
+				Indexer: config.IndexerConfig{
+					HealthServerPort: freeHealthPort(t),
+					SchemaAuthMode:   tc.authMode,
+					SchemaAPIKeys:    []string{"balances-key"},
+				},
+			}
+			fetcher, err := tron.NewFetcherFromConfig(cfg)
+			require.NoError(t, err)
+			indexer := &ChainIndexer{cfg: cfg, converter: tron.NewConverter(cfg), fetcher: fetcher}
+			require.NoError(t, indexer.initHealthServer(cfg))
+			t.Cleanup(func() { _ = indexer.healthServer.Stop(context.Background()) })
+
+			url := fmt.Sprintf("http://localhost:%d/api/v1/balances", cfg.Indexer.HealthServerPort)
+			body := `{"token":"a614f803b6fd780986a42c78ec9c7f77e6ded13c","accounts":["0fa695d6b065707cb4e0ef73b751c93347682bf2"]}`
+			post := func(key string) (int, string) {
+				req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, strings.NewReader(body))
+				if err != nil {
+					return 0, err.Error()
+				}
+				if key != "" {
+					req.Header.Set("Authorization", "Bearer "+key)
+				}
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					return 0, err.Error()
+				}
+				defer func() { _ = resp.Body.Close() }()
+				answer, _ := io.ReadAll(resp.Body)
+				return resp.StatusCode, string(answer)
+			}
+			assert.Eventually(t, func() bool { status, _ := post(""); return status == tc.wantNoKey },
+				5*time.Second, 50*time.Millisecond, "POST /api/v1/balances without credentials")
+			status, answer := post("balances-key")
+			assert.Equal(t, tc.wantWithKey, status)
+			if tc.wantWithKey == http.StatusBadGateway {
+				assert.Contains(t, answer, "fetcher not connected")
+			}
+		})
+	}
+}
+
+// StartIndexing gives the block handler the node identity, so a statement signed on a context that
+// carries none, as a balances request's does, is signed with the node's key.
+func TestStartIndexing_SignsStatementsWithNodeIdentity(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	logger.InitConsoleOnly(true)
+	indexer := startSignMessagesIndexer(t, "test-secret-for-statements-123", testDefraRandomURL, testDefraP2PDisabled,
+		func() *httptest.Server { return newMockRPCServerForIntegration(make(chan struct{}, 100)) })
+
+	signer, _, err := indexer.blockHandler.SignStatement(context.Background(), []byte("statement"))
+	require.NoError(t, err)
+	nodeKey, err := indexer.GetNodePublicKey()
+	require.NoError(t, err)
+	assert.Equal(t, nodeKey, signer)
 }
