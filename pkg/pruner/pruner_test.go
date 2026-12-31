@@ -759,6 +759,7 @@ func TestStartupCleanup_ReclaimsRangeKilledBetweenCollections(t *testing.T) {
 // failingRangeConverter records the ranges queried and fails on the failAt-th.
 type failingRangeConverter struct {
 	*testChain
+
 	ranges [][2]int64
 	failAt int
 }
