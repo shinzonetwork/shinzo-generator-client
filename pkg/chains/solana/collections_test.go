@@ -67,6 +67,15 @@ func TestNewCollectionNames(t *testing.T) {
 	assert.Equal(t, "Solana__Devnet__Reward", c.Reward)
 }
 
+func TestNewTokenCollectionNames(t *testing.T) {
+	t.Parallel()
+	c := NewTokenCollectionNames("Solana__Devnet")
+	assert.Equal(t, []string{"Solana__Devnet__Header", "Solana__Devnet__Evidence", "Solana__Devnet__StateCapture", "Solana__Devnet__BlockAttestation"}, c.AllCollections())
+	assert.Equal(t, "Solana__Devnet__Header", c.BlockCollection())
+	assert.Equal(t, "Solana__Devnet__BlockAttestation", c.BlockSignatureCollection())
+	assert.Empty(t, c.SnapshotSignatureCollection())
+}
+
 func TestAllCollections(t *testing.T) {
 	t.Parallel()
 

@@ -1,0 +1,11 @@
+# A Solana block has no header bytes, so raw is the RLP encoding of the slot, parent slot, blockhash, parent blockhash
+# and block time in seconds, and a statement's header hash is its SHA-256. hash and parentHash are in base58.
+# parentNumber is the parent's slot, below number - 1 when the slots between were skipped. timestamp is in milliseconds.
+type Solana__Mainnet__Header {
+    number: Int @index
+    hash: String @index
+    parentNumber: Int
+    parentHash: String
+    timestamp: Int @index
+    raw: Blob
+}

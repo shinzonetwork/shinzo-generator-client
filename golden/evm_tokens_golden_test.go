@@ -159,9 +159,13 @@ func requireAcceptedByRule(t *testing.T, tc chainCase, frozen map[string][]byte)
 	require.NoError(t, json.Unmarshal(frozen["evidence"], &evidence))
 	require.NoError(t, json.Unmarshal(frozen["stateCapture"], &captures))
 	require.NoError(t, json.Unmarshal(frozen["blockAttestation"], &attestations))
-	blob := func(s string) []byte {
+	decode := func(s string) []byte {
 		b, err := hex.DecodeString(s)
 		require.NoError(t, err)
+		return b
+	}
+	blob := func(s string) []byte {
+		b := decode(s)
 		require.NotEmpty(t, b)
 		return b
 	}
@@ -171,7 +175,8 @@ func requireAcceptedByRule(t *testing.T, tc chainCase, frozen map[string][]byte)
 		docs := rule.Documents{Headers: []rule.Header{{Hash: h.Hash, Raw: blob(h.Raw)}}}
 		for _, e := range evidence {
 			if e.BlockNumber == h.Number {
-				docs.Evidence = append(docs.Evidence, rule.Evidence{BlockHash: e.BlockHash, Asset: e.Asset, Records: blob(e.Records), Proof: blob(e.Proof)})
+				// Solana Evidence has no proof, so whether a proof may be empty is left to the rule.
+				docs.Evidence = append(docs.Evidence, rule.Evidence{BlockHash: e.BlockHash, Asset: e.Asset, Records: blob(e.Records), Proof: decode(e.Proof)})
 			}
 		}
 		for _, c := range captures {

@@ -64,6 +64,7 @@ var (
 	errBlockNotAvailable    = stderrors.New("block not available on node")
 	errBlockCleanedUp       = stderrors.New("block cleaned up from node ledger")
 	errArchiveNotConfigured = stderrors.New("archive RPC endpoint not configured")
+	errNoNextBlock          = stderrors.New("no block above the slot at the requested commitment yet")
 )
 
 // httpStatusSampleLimit bounds the body sample carried by httpStatusError:
@@ -338,6 +339,85 @@ func classifyBlockError(err error) error {
 	}
 }
 
+// NextBlock returns the lowest slot above slot that holds a block at the
+// configured commitment, and that block's parent slot. It returns
+// errNoNextBlock when the endpoint has no such block yet.
+func (c *Client) NextBlock(ctx context.Context, slot uint64) (next, parent uint64, err error) {
+	return c.nextBlock(ctx, slot, c.client)
+}
+
+// NextBlockFromArchive is NextBlock on the archive endpoint. Fails with
+// errArchiveNotConfigured when no archive endpoint is configured (no RPC is
+// issued).
+func (c *Client) NextBlockFromArchive(ctx context.Context, slot uint64) (next, parent uint64, err error) {
+	if c.archiveClient == nil {
+		return 0, 0, errArchiveNotConfigured
+	}
+	return c.nextBlock(ctx, slot, c.archiveClient)
+}
+
+// nextBlock finds the block with getBlocksWithLimit and reads its parent slot
+// with a getBlock call that returns no transactions.
+func (c *Client) nextBlock(ctx context.Context, slot uint64, client *rpc.Client) (uint64, uint64, error) {
+	slots, err := client.GetBlocksWithLimit(ctx, slot+1, 1, c.commitment)
+	c.countRPCError(ctx, "getBlocksWithLimit", err)
+	if err != nil {
+		return 0, 0, fmt.Errorf("getBlocksWithLimit %d failed: %w", slot+1, redactClientError(err))
+	}
+	if slots == nil || len(*slots) == 0 {
+		return 0, 0, errNoNextBlock
+	}
+	next := (*slots)[0]
+	rewards := false
+	out, err := client.GetBlockWithOpts(ctx, next, &rpc.GetBlockOpts{
+		TransactionDetails:             rpc.TransactionDetailsNone,
+		Commitment:                     c.commitment,
+		Rewards:                        &rewards,
+		MaxSupportedTransactionVersion: c.maxTxVersion,
+	})
+	if err != nil {
+		err = classifyBlockError(fmt.Errorf("getBlock %d failed: %w", next, redactClientError(err)))
+	}
+	c.countRPCError(ctx, "getBlock", err)
+	if err != nil {
+		return 0, 0, err
+	}
+	if out == nil {
+		return 0, 0, errNotConfirmed
+	}
+	return next, out.ParentSlot, nil
+}
+
+// Account is an account as getMultipleAccounts returns it: the program that
+// owns it, and its data.
+type Account struct {
+	Owner solana.PublicKey
+	Data  []byte
+}
+
+// GetFinalAccounts reads the accounts at keys from the newest finalized slot
+// and returns them in the order of keys, nil where an account does not exist.
+func (c *Client) GetFinalAccounts(ctx context.Context, keys []solana.PublicKey) ([]*Account, error) {
+	out, err := c.client.GetMultipleAccountsWithOpts(ctx, keys, &rpc.GetMultipleAccountsOpts{
+		Encoding:   solana.EncodingBase64,
+		Commitment: commitmentFinalized,
+	})
+	c.countRPCError(ctx, "getMultipleAccounts", err)
+	if err != nil {
+		return nil, fmt.Errorf("getMultipleAccounts failed: %w", redactClientError(err))
+	}
+	if len(out.Value) != len(keys) {
+		return nil, fmt.Errorf("getMultipleAccounts returned %d accounts for %d keys", len(out.Value), len(keys))
+	}
+	accounts := make([]*Account, len(keys))
+	for i, account := range out.Value {
+		if account != nil {
+			accounts[i] = &Account{Owner: account.Owner, Data: account.Data.GetBinary()}
+		}
+	}
+	return accounts, nil
+}
+
 // redactClientError routes an SDK error to the right redaction shape. The
 // SDK's jsonrpc client embeds the full endpoint URL as plain text in its
 // decode-failure and missing-response errors, where no *url.Error exists for
@@ -448,6 +528,7 @@ func (c *Client) convertBlock(result *rpc.GetBlockResult, slot uint64) (*Block, 
 
 	block := &Block{
 		Slot:              slot,
+		ParentSlot:        result.ParentSlot,
 		Blockhash:         result.Blockhash.String(),
 		PreviousBlockhash: result.PreviousBlockhash.String(),
 		Transactions:      transactions,

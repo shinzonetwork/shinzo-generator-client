@@ -6,6 +6,11 @@ chain:
   name: "Solana"       # Chain name (env: CHAIN_NAME)
   network: "Mainnet"     # Network name: Mainnet, Devnet, or Testnet (env: CHAIN_NETWORK); Connect pins the endpoint's genesis hash to it
   adapter: "solana"         # Chain adapter: "evm" (default) or "solana" (env: CHAIN_ADAPTER)
+  mode: "full"              # full: blocks, transactions, instructions, token balance changes and rewards; tokens: block headers, each token's Evidence and the signed statement (env: CHAIN_MODE)
+  # tokens:                 # tokens mode: each token's mint address in base58
+  #   - address: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"   # (env: CHAIN_TOKENS, comma-separated, each address followed by a colon; it replaces this list)
+  # finalized_poll_interval_ms: N  # tokens mode: milliseconds between polls of the final slot; unset or 0 means 1000 (env: CHAIN_FINALIZED_POLL_INTERVAL_MS)
+  # tokens mode refuses to start unless solana.commitment is finalized, snapshot.enabled is false, defradb.p2p.accept_incoming is false, indexer.start_height is above 0, pruner.max_blocks is at least twice indexer.concurrent_blocks, and the node identity's key is secp256k1
   hub: "testnet.shinzo.network"
 defradb:
   url: "http://localhost:9181"  # Empty = embedded DefraDB
@@ -61,9 +66,9 @@ solana:
   api_key: ""    # Solana endpoint API key (env: SOLANA_API_KEY)
   api_key_type: "" # Solana endpoint API key type (env: SOLANA_API_KEY_TYPE)
   archive_rpc_url: ""   # Optional archive endpoint for historical backfill below the full-node ledger floor (env: SOLANA_ARCHIVE_RPC_URL)
-  commitment: "confirmed"   # "confirmed" (default) or "finalized"; block RPC methods reject "processed" (env: SOLANA_COMMITMENT)
+  commitment: "confirmed"   # "confirmed" (default) or "finalized"; block RPC methods reject "processed"; tokens mode takes "finalized" only, its default when unset (env: SOLANA_COMMITMENT)
   max_supported_transaction_version: 1  # Passed to getBlock; blocks with versioned (v0+) txs fail with RPC error -32015 without it
-  rewards: true  # Fetch per-block rewards; omit (or nil) = enabled
+  rewards: true  # Fetch per-block rewards; omit (or nil) = enabled; tokens mode fetches none
   dial_timeout_seconds: 10     # Positive: bounds the startup RPC/WS dial (seconds); 0 or negative = 10s default
   skip_verify_delay_ms: 250    # Paces the refetches that verify a would-be skipped near-tip slot before the verdict (env: SOLANA_SKIP_VERIFY_DELAY_MS); 0 or negative = 250ms default
 indexer:

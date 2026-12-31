@@ -199,7 +199,8 @@ type Converter interface {
 	GetLowestStoredBlockNumber(ctx context.Context, n *node.Node) (int64, error)
 
 	// GetStoredBlockNumbers returns the number of every block persisted in
-	// DefraDB at or above from, in ascending order.
+	// DefraDB at or above from, in ascending order. On a chain that skips
+	// heights it also returns the heights a stored block shows were skipped.
 	GetStoredBlockNumbers(ctx context.Context, n *node.Node, from int64) ([]int64, error)
 
 	// GetDocIDsByBlockRange returns the DefraDB docIDs for every relevant

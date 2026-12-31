@@ -19,6 +19,8 @@ import (
 type rpcClient interface {
 	GetBlock(ctx context.Context, slot uint64) (*Block, error)
 	GetBlockFromArchive(ctx context.Context, slot uint64) (*Block, error)
+	NextBlock(ctx context.Context, slot uint64) (next, parent uint64, err error)
+	NextBlockFromArchive(ctx context.Context, slot uint64) (next, parent uint64, err error)
 	GetSlot(ctx context.Context) (uint64, error)
 	GetFinalizedSlot(ctx context.Context) (uint64, error)
 	GetGenesisHash(ctx context.Context) (string, error)
@@ -88,6 +90,14 @@ type Fetcher struct {
 	// the genesis-hash table. Empty defaults to Mainnet at construction.
 	network string
 
+	// tokensMode is set for a tokens-mode chain, which reads final blocks
+	// only and judges a missing slot by the parent of the block after it
+	// (fetchFinalBlock).
+	tokensMode bool
+
+	// tokens are the mints a tokens-mode chain lists.
+	tokens []config.Token
+
 	// skipAttempts and skipVerifyDelay carry the near-tip verification
 	// budget: how many refetches a would-be skip verdict must survive and
 	// how far apart they run. Attempts come from the package constant, the
@@ -135,9 +145,11 @@ func NewFetcherFromConfig(cfg *config.Config) (*Fetcher, error) {
 		wsURL:           cfg.Solana.WsURL,
 		commitment:      cfg.Solana.Commitment,
 		maxTxVersion:    maxTxVersion,
-		rewards:         cfg.Solana.RewardsEnabled(),
+		rewards:         cfg.Solana.RewardsEnabled() && cfg.Chain.Mode != config.ChainModeTokens,
 		dialTimeout:     time.Duration(cfg.Solana.DialTimeoutSeconds) * time.Second,
 		network:         network,
+		tokensMode:      cfg.Chain.Mode == config.ChainModeTokens,
+		tokens:          cfg.Chain.Tokens,
 		skipAttempts:    skipVerifyAttempts,
 		skipVerifyDelay: time.Duration(cfg.Solana.SkipVerifyDelayMs) * time.Millisecond,
 	}, nil
@@ -161,8 +173,9 @@ var errNetworkMismatch = stderrors.New("node serves another chain")
 // round trip validates URL, auth, and TLS reachability in a proactive call,
 // so HTTP dialing never sits idle until index time. The expected hash is
 // resolved before any request, so an unsupported network fails closed
-// without touching the endpoint. No-op when the fetcher was built via
-// NewFetcher.
+// without touching the endpoint. In tokens mode Connect also refuses a
+// listed token that is not a mint of the token program (checkMints). No-op
+// when the fetcher was built via NewFetcher.
 func (f *Fetcher) Connect(ctx context.Context) error {
 	if f.client != nil {
 		return nil
@@ -201,6 +214,12 @@ func (f *Fetcher) Connect(ctx context.Context) error {
 		_ = client.Close()
 		return fmt.Errorf("endpoint reports genesis hash %s, but network %q expects %s: %w",
 			genesis, f.network, expected, errNetworkMismatch)
+	}
+	if f.tokensMode {
+		if err := checkMints(ctx, client, f.tokens); err != nil {
+			_ = client.Close()
+			return err
+		}
 	}
 	f.client = client
 
@@ -253,6 +272,11 @@ func dialTimeoutSeconds(dialTimeout time.Duration) int {
 // On success the block's header fields are remembered for the generic reorg
 // walk-back (FetchBlockHeaderByHash); Solana has no header-only by-hash RPC,
 // so the walk-back consumes an in-process cache of already-fetched blocks.
+//
+// In tokens mode fetchFinalBlock replaces all of this except the archive
+// route: it does not wait on the WS gate, compares no tip and caches no
+// headers, and judges a missing slot by the parent of the first block above
+// it.
 func (f *Fetcher) FetchBlock(ctx context.Context, height int64) (any, error) {
 	return f.fetchBlock(ctx, height)
 }
@@ -267,6 +291,14 @@ func (f *Fetcher) fetchBlock(ctx context.Context, height int64) (any, error) {
 		return nil, fmt.Errorf("invalid height %d: slot numbers are non-negative", height)
 	}
 	slot := uint64(height) //nolint:gosec // guarded non-negative above
+
+	if f.tokensMode {
+		block, err := f.fetchFinalBlock(ctx, slot)
+		if err != nil {
+			return nil, err
+		}
+		return block, nil
+	}
 
 	if err := f.waitSlotHinted(ctx, slot); err != nil {
 		return nil, err
