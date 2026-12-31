@@ -82,6 +82,7 @@ type HealthChecker interface {
 	IsHealthy() bool
 	GetCurrentBlock() int64
 	GetLastProcessedTime() time.Time
+	GetLastReorg() (block, depth int64, occurred bool)
 	GetPeerInfo() (*P2PInfo, error)
 	GetSourceChainInfo() (string, uint64)
 	SignRegistrationMessage(message string) (DefraPKRegistration, error)
@@ -102,6 +103,12 @@ type PeerInfo struct {
 	PublicKey string   `json:"public_key,omitempty"`
 }
 
+// ReorgInfo describes the last reorg the indexer detected: the block whose continuity check failed, and the depth of the orphan range it rolled back. Depth 0 means the fork point was never resolved (the indexer stopped on detection instead of rolling back).
+type ReorgInfo struct {
+	Block int64 `json:"block"`
+	Depth int64 `json:"depth"`
+}
+
 // HealthResponse represents the health check response.
 type HealthResponse struct {
 	Status           string               `json:"status"`
@@ -113,6 +120,7 @@ type HealthResponse struct {
 	UptimeSeconds    float64              `json:"uptime_seconds"`
 	P2P              *P2PInfo             `json:"p2p,omitempty"`
 	Registration     *DisplayRegistration `json:"registration,omitempty"`
+	LastReorg        *ReorgInfo           `json:"last_reorg,omitempty"`
 	Version          string               `json:"version"`
 	BuildTags        string               `json:"build_tags,omitempty"`
 	SchemaType       string               `json:"schema_type,omitempty"`
@@ -225,6 +233,9 @@ func (hs *HealthServer) healthHandler(w http.ResponseWriter, r *http.Request) {
 		response.LastProcessed = hs.indexer.GetLastProcessedTime()
 		p2p, _ := hs.indexer.GetPeerInfo()
 		response.P2P = p2p
+		if block, depth, occurred := hs.indexer.GetLastReorg(); occurred {
+			response.LastReorg = &ReorgInfo{Block: block, Depth: depth}
+		}
 
 		if !hs.indexer.IsHealthy() {
 			response.Status = ServerUnhealthyStatus
